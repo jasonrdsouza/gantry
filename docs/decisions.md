@@ -1,0 +1,158 @@
+# Decisions
+
+Interview answers and design decisions, with the reasoning behind each.
+`docs/spec.md` is the source of truth; this file records how its open
+questions were answered and any deliberate deviation from it. Newest
+entries are appended at the bottom of each section.
+
+## Confirmed from the spec (2026-11-29)
+
+Jason confirmed the spec's "Decided" table as written:
+
+| Topic | Decision |
+| --- | --- |
+| Role | Hosts agent-written apps and experiments; runs alongside dsouza-server |
+| Base | Fedora bootc, pinned major via `ARG FEDORA_MAJOR` |
+| Name | Distro, repo and image are all `gantry`: `jasonrdsouza/gantry`, `ghcr.io/jasonrdsouza/gantry` |
+| Visibility | Public repo, public images, cosign-signed |
+| Apps | Built on the box by `launch` (manifest `launch.toml`), run as sandboxed `launch@<name>` units; toolchains baked into the image |
+| Exposure | 80/443 public from day one; SSH key-only from `ssh_from`; experiments behind basic auth unless `public = true` |
+| Updates | Stock `bootc-fetch-apply-updates.timer`, auto-reboot |
+| Alerts | GitHub issues (and their emails) plus the heartbeat variable |
+| Backups | Nightly age-encrypted tar.gz to a GCS bucket in another region |
+| Testing | No local VMs; bring-up on the GCP VM with local builds, then the switch to `:stable` |
+| Configuration | One declarative `host.toml`; nothing hand-edited on the box |
+| Agent | Claude Code on Jason's Mac mini (home IP, his SSH agent, `gh`) |
+
+## Decisions
+
+### D1. Toolchains install under `/usr/local`, as the spec says
+
+I first flagged `/usr/local` as a symlink into `/var` on bootc, which
+would have broken toolchain updates. Checking the sources showed that's
+wrong for Fedora bootc: the base image's `minimal/postprocess-conf.yaml`
+(gitlab.com/fedora/bootc/base-images) sets `opt-usrlocal: "root"`, so
+`/usr/local` and `/opt` are plain directories lifecycled with the image,
+which is also what the bootc upstream filesystem docs recommend for base
+images. The OSTree-era `/usr/local -> /var/usrlocal` symlink applies to
+Silverblue-style systems, not here. No spec change. The Containerfile
+still asserts `test ! -L /usr/local` so a future base-image change fails
+the build instead of silently shipping toolchains into `/var`.
+
+### D2. Go for `launch` and the renderer
+
+`launch` (CLI, `launch-sync`, `launch render`) and the build-time renderer
+that turns `host.toml` into sshd, firewalld, Caddy, journald and sysusers
+config are one Go program. Why: Go is already a baked-in toolchain, so it
+adds nothing to the image; it compiles to one static binary that runs the
+same on the box, in CI and on Jason's Mac (`launch add`); and TOML parsing
+and schema checks need a real parser, which shell can't do sanely. It's
+built in a builder stage of the Containerfile and copied to
+`/usr/bin/launch`. Dependencies stay minimal: a TOML library and the
+standard library.
+
+### D3. Validation lives in the same binary
+
+`launch validate host.toml` (and `launch validate launch.toml`) is the one
+schema implementation. CI runs it on every push; the box runs it before
+applying a config and alerts if it fails, keeping the previous config live.
+Why: one implementation means CI and the box can never disagree about
+what's valid, and it avoids adding a separate schema tool and a JSON
+Schema file to keep in sync with the Go types.
+
+### D4. Spec fixes
+
+- Architecture diagram: the broken embed is replaced with a text diagram.
+- Mangled formatting in the drift-check and journald retention bullets fixed.
+- GCP launchpad image: stock Fedora Cloud from the `fedora-cloud` project
+  instead of CentOS Stream 10, matching "Before handoff". The family name
+  is looked up at VM creation time (it may carry an arch suffix since F42),
+  with CentOS Stream 10 as a documented fallback.
+
+### D5. Backups upload with curl to the GCS JSON API; no rclone, no gcloud
+
+Jason preferred dropping rclone as a dependency. Options considered:
+
+- `gcloud storage cp`, Google's recommended client: not in Fedora's repos,
+  so it means adding Google's dnf repo and a large Python CLI to the image,
+  and its parallel composite uploads need `storage.buckets.get`, which the
+  create-only service account doesn't have (or a config tweak to turn them
+  off).
+- `curl` to the documented JSON API upload endpoint with a bearer token
+  from the VM metadata server. A single-request upload needs only
+  `storage.objects.create`, so it works with the write-only service account
+  as-is, and curl is already in the image. **Chosen** (Tenet 1).
+
+`[backup] bucket` is now the plain bucket name (`dsouza-lab-backups`)
+rather than rclone's `remote:bucket`. At home there's no metadata server:
+`credentials_file` will point to a service-account key and the box will
+mint the token with openssl (a signed JWT exchanged at Google's token
+endpoint). That's built at the move home, not in v1.
+
+### D6. Hostname: `dsouza-lab`
+
+The spec default. It matches `lab.dsouza.io` and the GCP names in the
+appendix, and appears in alert titles (`[dsouza-lab] launch@hello failed`).
+
+### D7. GCP: e2-medium in us-east4, 50 GB disk; backups in us-central1
+
+Jason chose e2-medium (2 shared vCPUs, 4 GB) over the spec's non-burstable
+8 GB default, for cost. Trade-off accepted knowingly: Go builds are fine
+at this size, but large npm builds may be slow or tight on memory, and the
+CPU is burstable. The fix is cheap and non-destructive: stop the VM,
+change the machine type, start it. Spec updated (open question 2,
+appendix).
+
+### D8. Toolchains: Go and Node; private experiment repos supported
+
+Go tracks the latest 1.x; Node is pinned to an LTS line (24 at time of
+writing) and takes its patches and minors automatically. The read-only
+token path (`[launch] git_token_file`) is built in v1 so private repos
+work; it stays empty if every experiment repo is public.
+
+### D9. Admin: `jason`, starting with the Mac mini's key
+
+`[admin] user = "jason"`. The agent reads the Mac mini's public key from
+`~/.ssh/*.pub` when it writes `host.toml` in milestone 1; Jason adds other
+devices' public keys in the same PR or later. Public keys only.
+
+### D10. Reboot window: none while iterating; 04:00-05:00 once stable
+
+Start with `[updates] reboot_window = ""` (stock bootc behavior: reboot when
+an update lands). While the system is being built, fast feedback matters
+more than avoiding a mid-day blip: a merge should reach the box within one
+stock timer cycle, not the next morning. Before the switch to `:stable` the
+window would be moot anyway, because local builds give the timer nothing
+to pull.
+
+The window drop-in is still built in milestone 3. Once things have
+stabilized, Jason sets `reboot_window = "04:00-05:00"` America/New_York,
+outside the 03:30 backup. How it works: the stock
+`bootc-fetch-apply-updates.service` fetches, stages and reboots in one
+step, so the drop-in moves its timer into the window (`OnCalendar` 04:00
+with a randomized delay inside the hour), and downloads move into the
+window too. Splitting "stage anytime" from "reboot in the window" would
+need a second unit, which isn't worth it (Tenet 8).
+
+### D11. GCP budget alert: $50/month
+
+Expected spend is about $34/month: e2-medium ~$25, a 50 GB disk ~$5 and an
+in-use static IPv4 ~$3.65. A $30 budget would fire its 100% alert every
+month. $50 leaves room for egress and a resize to e2-standard-2. Thresholds
+stay at 50% and 100%. Spec appendix updated.
+
+### D12. Home front door: deferred
+
+Plan of record for the move home: gantry replaces dsouza-server as the
+front door; check whether the home IP is static, and add a DDNS updater if
+it isn't. Nothing in v1 depends on this.
+
+### D13. Go source lives in `launch/`; `.dockerignore` allows it too
+
+The spec's layout places the binary at `files/usr/bin/launch`, but a
+compiled binary shouldn't be committed. Instead the Go module lives in
+`launch/` at the repo root, and a builder stage in the Containerfile
+compiles it into `/usr/bin/launch`. `.dockerignore` stays default-deny but
+allowlists `launch/` (Go sources only) and `host.toml` alongside `files/`,
+since the build compiles the one and renders the other. The units and
+scripts stay in `files/` exactly as the spec lays out.
