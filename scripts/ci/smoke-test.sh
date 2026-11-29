@@ -38,13 +38,20 @@ check "sysusers creates admin"     bash -c "systemd-sysusers && [ \"\$(id -u $u)
 check "sudoers parses"             visudo -c -q
 ssh-keygen -A >/dev/null 2>&1
 check "sshd config parses"         sshd -t
-eff=$(sshd -T -C "user=$u,host=example,addr=203.0.113.9" 2>/dev/null)
+eff=$(sshd -T -C "user=$u,host=example,addr=203.0.113.9" 2>&1)
+grep -q "^passwordauthentication " <<< "$eff" || { echo "sshd -T failed:"; echo "$eff" | head -20; }
 for kv in "passwordauthentication no" "kbdinteractiveauthentication no" "permitrootlogin no" \
           "authenticationmethods publickey" "allowusers $u" "authorizedkeysfile /usr/share/gantry/ssh/%u.keys"; do
   check "sshd: $kv"                grep -qx "$kv" <<< "$eff"
 done
-check "hostname matches host.toml" grep -qx "hostname = \"$(cat /etc/hostname)\"" /usr/share/gantry/host.toml
 check "timezone matches host.toml" grep -qx "timezone = \"$(readlink /etc/localtime | sed 's|.*/zoneinfo/||')\"" /usr/share/gantry/host.toml
 exit $fail
 EOF
+# podman replaces /etc/hostname in running containers, so read the image's
+# own file from an exported (never started) container.
+cid=$($PODMAN create "$img")
+img_hostname=$($PODMAN export "$cid" | tar -xO etc/hostname)
+$PODMAN rm "$cid" >/dev/null
+want=$($PODMAN run --rm --network=none --entrypoint /bin/sed "$img" -n 's/^hostname = "\(.*\)"$/\1/p' /usr/share/gantry/host.toml)
+if [ "$img_hostname" = "$want" ]; then echo "ok   hostname matches host.toml ($want)"; else echo "FAIL hostname: image has '$img_hostname', host.toml says '$want'"; exit 1; fi
 echo "smoke test: ok"
