@@ -66,7 +66,7 @@ RUN test ! -L /usr/local && test -d /usr/local
 RUN dnf -y install caddy age git-core firewalld \
  && dnf -y upgrade \
  && dnf clean all \
- && rm -rf /var/lib/dnf /var/cache/* /var/log/*
+ && rm -rf /var/lib/dnf /var/cache/* /var/log/* /run/dnf
 
 COPY --from=toolchains /toolchains/go /usr/local/go
 COPY --from=toolchains /toolchains/node /usr/local/node
