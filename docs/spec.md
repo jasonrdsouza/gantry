@@ -63,7 +63,17 @@ The host OS is an OCI image, and every design rule below follows from where boot
 
 ## Architecture
 
-&#91;embedded content: update pipeline · 6 steps, 1 decision\]
+```
+ push to main / daily ─▶ build.yml: gitleaks, build, ─▶ fingerprint ──same──▶ done (no push,
+                         lint + image checks, smoke      matches         no reboot)
+                         test                            :stable?
+                                                            │ differs
+                                                            ▼
+                              host reboots into it ◀── bootc timer ◀── push tags + cosign sign
+                                                       fetches :stable
+
+ weekly ─▶ fedora-version-check.yml ─▶ "Fedora N available" issue + bump PR ─▶ Jason merges ─▶ top row
+```
 
 The top row runs unattended on every push and every day. The bottom row runs weekly and stops at a PR, so a Fedora major upgrade reaches the host only after Jason merges it.
 
@@ -148,7 +158,7 @@ Jason has already settled most of the design. Confirm the decided items in one p
 | # | Ask | Proposed default |
 | --- | --- | --- |
 | 1 | Distro name and slug; hostname | Decided: gantry. Everywhere this spec says \<slug>, it means gantry (repo jasonrdsouza/gantry, image ghcr.io/jasonrdsouza/gantry). Hostname: dsouza-lab |
-| 2 | GCP machine type and region now; home hardware later | A non-burstable type with 2+ vCPUs and 8 GB (builds run on the box), 50 GB disk, nearest region; home hardware is deferred and the spec must not depend on it |
+| 2 | GCP machine type and region now; home hardware later | Decided: e2-medium (2 shared vCPUs, 4 GB), 50 GB disk, us-east4; resize up if builds outgrow it. Home hardware is deferred and the spec must not depend on it |
 | 3 | Name for the experiment tool and its manifest | Decided: `launch`, with a `launch.toml` manifest |
 | 4 | Which language toolchains to bake in; whether moonshots and other experiment repos are private | Go and Node to start; support private repos through a read-only token |
 | 5 | Bucket provider | Decided: a Google Cloud Storage bucket in a different region from the VM |
@@ -242,7 +252,7 @@ max_use = "2G"
 max_retention = "30day"
 
 [backup]
-bucket = "<remote>:<bucket>"
+bucket = "dsouza-lab-backups"   # GCS bucket name, no gs:// prefix
 schedule = "03:30"
 age_recipient = "age1..."    # public key, safe to commit
 paths = ["/var/lib/launch"]
@@ -287,7 +297,7 @@ Secrets are referenced by path, as \*\_file keys pointing into /etc/gantry/secre
 
 - **Render, don't edit.** Per-experiment Caddy routes, systemd drop-ins and the backup path list are rendered from `host.toml` and each `launch.toml` by `launch render`. They are outputs, never edited by hand.
 - **Never hand-edit `/etc` on the box.** bootc's 3-way merge stops updating a file that was changed locally, so it silently drifts from git. Services read config from `/usr` or from rendered files.
-- **Detect drift; don't prevent it with custom machinery.** `/etc` stays persistent, the bootc default; transient `/etc` is what upstream recommends where possible, but v1 keeps persistent /etc (the Fedora image default) to avoid relocating machine-local state such as SSH host keys and machine-id. Revisit later; keeping config in /usr makes that switch easier. Runtime-only changes (`firewall-cmd` without `--permanent`, `sysctl`, `systemctl set-property`, `bootc usr-overlay`) vanish at the next update reboot on their own. A d`rift-check on [drift] schedule (default daily)` covers what survives a reboot, using only read-only commands. It ships in the image as drift-check.timer (daily, Persistent=true) and a oneshot drift-check.service running a short script as root, sandboxed read-only (ProtectSystem=strict, ProtectHome=read-only). It prints each finding to the journal and exits non-zero, so the normal alert path opens one issue listing them all, and the next clean run closes it. It checks: (1) `/etc` files changed from the image (`ostree admin config-diff`), apart from the \[drift\] allowlist in host.toml (secrets, machine identity, SSH host keys); (2) the booted deployment isn't exactly `:stable`, has local package layers, or is pinned (`bootc status`); (3) `/var/lib` and `/var/cache` entries not declared by the image's `tmpfiles.d` or owned by a known service or `launch`; (4) anything in the admin and root home directories beyond \[drift\] home\_allow, especially `~/.config/systemd` or scripts; (5) enabled units that aren't the image's presets or `launch@*`; (6) `/proc/cmdline` differing from the image's `kargs.d`. Fixing a finding means putting the change into git or deleting it, never allowlisting it on the box.
+- **Detect drift; don't prevent it with custom machinery.** `/etc` stays persistent, the bootc default; transient `/etc` is what upstream recommends where possible, but v1 keeps persistent /etc (the Fedora image default) to avoid relocating machine-local state such as SSH host keys and machine-id. Revisit later; keeping config in /usr makes that switch easier. Runtime-only changes (`firewall-cmd` without `--permanent`, `sysctl`, `systemctl set-property`, `bootc usr-overlay`) vanish at the next update reboot on their own. A drift check on `[drift] schedule` (default daily) covers what survives a reboot, using only read-only commands. It ships in the image as drift-check.timer (daily, Persistent=true) and a oneshot drift-check.service running a short script as root, sandboxed read-only (ProtectSystem=strict, ProtectHome=read-only). It prints each finding to the journal and exits non-zero, so the normal alert path opens one issue listing them all, and the next clean run closes it. It checks: (1) `/etc` files changed from the image (`ostree admin config-diff`), apart from the \[drift\] allowlist in host.toml (secrets, machine identity, SSH host keys); (2) the booted deployment isn't exactly `:stable`, has local package layers, or is pinned (`bootc status`); (3) `/var/lib` and `/var/cache` entries not declared by the image's `tmpfiles.d` or owned by a known service or `launch`; (4) anything in the admin and root home directories beyond \[drift\] home\_allow, especially `~/.config/systemd` or scripts; (5) enabled units that aren't the image's presets or `launch@*`; (6) `/proc/cmdline` differing from the image's `kargs.d`. Fixing a finding means putting the change into git or deleting it, never allowlisting it on the box.
 - **Validate before applying.** CI validates `host.toml` against a schema on every push. The box validates again before applying, and an invalid config is rejected with an alert while the previous one stays live.
 - **Keep secrets out.** `host.toml` names secrets but never contains them. The age recipient and bucket name are public; the bucket credentials are not.
 - **Adding an experiment is a commit.** `launch add` is a convenience on Jason's laptop that edits `host.toml` in his checkout and commits. On the box, `launch` only reports and operates (`ls`, `logs`, `rebuild`, `render`).
@@ -378,7 +388,7 @@ Each night the box writes one age-encrypted tar.gz of its state and uploads it t
 - **What:** only what can't be rebuilt: each experiment's data (`/var/lib/launch`, archived with `tar --dereference` because `DynamicUser` makes those entries symlinks) and the host secrets (`/etc/<slug>/secrets`, including `caddy.env`), plus any other paths listed under `[backup]` in `host.toml`. Not backed up because they're rebuilt from git or regenerated: the OS, `host.toml` and experiment code, `/var/cache/launch` (clones and builds), and Caddy's certificates (reissued automatically).
 - **Logs, on by default (`[backup] logs = true`):** logs are kept for later analysis, in a separate, incremental archive. Each night `journalctl --rotate` closes the active journal files, so every archived file is complete and never changes again. Only journal files closed since the last backup go into `logs/<slug>-logs-<date>.tar.age`, encrypted to the same age key. Each night's log archive is small, and history outlives the 30-day local journal. To analyse logs, download, decrypt and untar, then run `journalctl --directory=<dir>` with the usual filters.
 - **Consistency:** before the tar, run each experiment's `backup` command if it has one. Experiments without one are stopped for the few seconds the tar takes.
-- **Pipeline:** `tar -cz … | age -r <public key> > <slug>-<date>.tar.gz.age`, then upload with rclone to a Google Cloud Storage bucket in a different region from the VM. Run from `backup.timer` nightly, staggered away from update reboots.
+- **Pipeline:** `tar -cz … | age -r <public key> > <slug>-<date>.tar.gz.age`, then upload it with `curl` to the Cloud Storage JSON API (a single-request upload, which needs only `storage.objects.create`) in a bucket in a different region from the VM. On GCP the bearer token comes from the VM metadata server for the attached service account; no Google CLI is installed. Run from `backup.timer` nightly, staggered away from update reboots.
 - **Retention:** bucket lifecycle rules delete data archives after 30 days and log archives (the logs/ prefix) after 365 days. On GCP the box uses the VM's attached service account, which can only create objects in that bucket: no key file, and it can't read or delete archives.
 - **Keys:** the age private key never touches the box. Jason keeps it in his password manager, plus one offline copy.
 - **Size:** every archive is a full copy, which is fine while the data is small. Revisit if an experiment starts storing media.
@@ -445,7 +455,7 @@ Every failure becomes a GitHub issue on the OS repo that closes itself on recove
 ### Logging
 
 - **journald only.** Experiments log to stdout and stderr, which land under `launch@<name>`. Builds, `launch-sync`, backups, bootc updates and Caddy access logs land there too. No log files, rotation config or log agents.
-- **Retention:** the image ships a journald drop-in with `Storage=persistent` (logs survive update reboots), `SystemMaxUse``  and MaxRetentionSec rendered from [logs] (defaults 2G and 30 days) `.
+- **Retention:** the image ships a journald drop-in with `Storage=persistent` (logs survive update reboots), and `SystemMaxUse` and `MaxRetentionSec` rendered from `[logs]` (defaults 2G and 30 days).
 - **Reading:** `launch logs <name>` wraps `journalctl -u launch@<name>`, with `-f` to follow and `--build` for the latest build output. From the laptop: `ssh <hostname> launch logs <name>`. Alert issues already include the relevant log tail, so this is rarely needed.
 - **Backed up, not streamed.** Logs are backed up nightly for later analysis (see Backups), but nothing streams them off the box. A web view can be an experiment later.
 
@@ -535,7 +545,7 @@ gcloud billing projects link $PROJECT --billing-account=$BILLING
 gcloud config set project $PROJECT
 gcloud services enable compute.googleapis.com storage.googleapis.com billingbudgets.googleapis.com
 gcloud billing budgets create --billing-account=$BILLING --display-name=dsouza-lab \
-  --budget-amount=30USD --threshold-rule=percent=0.5 --threshold-rule=percent=1.0
+  --budget-amount=50USD --threshold-rule=percent=0.5 --threshold-rule=percent=1.0
 
 # Backup bucket + lifecycle (data archives 30 days, logs 365)
 gcloud storage buckets create gs://dsouza-lab-backups \
@@ -566,8 +576,8 @@ gcloud compute firewall-rules delete default-allow-ssh default-allow-rdp
 
 # The VM (create when the agent is ready)
 gcloud compute instances create dsouza-lab --zone=$ZONE \
-  --machine-type=e2-standard-2 --boot-disk-size=50GB \
-  --image-family=centos-stream-10 --image-project=centos-cloud \
+  --machine-type=e2-medium --boot-disk-size=50GB \
+  --image-family=<FEDORA_FAMILY> --image-project=fedora-cloud \
   --address=dsouza-lab-ip --tags=gantry \
   --service-account=$SA --scopes=cloud-platform \
   --metadata=serial-port-enable=TRUE
@@ -576,8 +586,8 @@ gcloud compute instances create dsouza-lab --zone=$ZONE \
 **Notes**
 
 - **The default network allows SSH from anywhere.** New projects come with `default-allow-ssh` (and `default-allow-rdp`) open to the whole internet, which the script deletes so the cloud firewall matches the box's own rules.
-- **The starting image is only a launchpad.** It runs just long enough for the agent to do `bootc install to-existing-root` with the gantry image. CentOS Stream is always available on GCP. A Fedora image may also be published under the `fedora-cloud` project (`gcloud compute images list --project=fedora-cloud --no-standard-images`), and would be a closer match.
+- **The starting image is only a launchpad.** It runs just long enough for the agent to do `bootc install to-existing-root` with the gantry image. Use stock Fedora Cloud, which the Fedora Cloud SIG publishes in the `fedora-cloud` project. Find the current x86_64 family with `gcloud compute images list --project=fedora-cloud --no-standard-images --filter="architecture=X86_64"`; since Fedora 42 the family names may carry an architecture suffix, so don't guess it. If no current Fedora image is published, fall back to `--image-family=centos-stream-10 --image-project=centos-cloud`, which works the same way as a launchpad.
 - **First login:** before the switch, the stock image accepts SSH keys from GCP metadata, so `gcloud compute ssh dsouza-lab` gets the agent in once. After the switch, only the keys in `host.toml` work.
 - **Backup names must match the lifecycle prefixes:** data archives start with `gantry-` at the bucket root, and log archives live under `logs/`.
 - **Scopes vs. permissions:** `--scopes=cloud-platform` looks broad, but the service account's IAM role is the real limit: it can only create objects in this one bucket.
-- **Machine type:** `e2-standard-2` (2 vCPUs, 8 GB) matches the interview's default for builds on the box. Change it before creating the VM if the interview lands elsewhere.
+- **Machine type:** `e2-medium` (2 shared vCPUs, 4 GB), chosen in the interview for cost. If on-box builds get slow or hit memory limits, stop the VM, `gcloud compute instances set-machine-type dsouza-lab --machine-type=e2-standard-2`, and start it again; nothing on the box changes.
