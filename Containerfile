@@ -49,7 +49,8 @@ WORKDIR /src/launch
 RUN go vet ./... && go test ./... \
  && go build -trimpath -ldflags "-s -w -X main.version=${IMAGE_VERSION}" -o /out/launch . \
  && /out/launch validate /src/host.toml \
- && /out/launch host-config /src/host.toml > /out/host.toml
+ && /out/launch host-config /src/host.toml > /out/host.toml \
+ && /out/launch render-image /src/host.toml /out/rootfs
 
 # --- The OS image ------------------------------------------------------------
 FROM quay.io/fedora/fedora-bootc:${FEDORA_MAJOR}
@@ -61,10 +62,11 @@ ARG FEDORA_MAJOR GO_VERSION NODE_VERSION IMAGE_VERSION
 RUN test ! -L /usr/local && test -d /usr/local
 
 # One package layer. The upgrade picks up fixes published since the base
-# image was last rebuilt. libatomic is needed by upstream Node binaries.
+# image was last rebuilt. libatomic is needed by upstream Node binaries;
+# jq handles JSON for verify-host and the GitHub API (D23).
 # Removing dnf's /var and /run leftovers keeps them empty, as
 # the image checks require: /var is created on the host by tmpfiles.d.
-RUN dnf -y install caddy age git-core firewalld libatomic \
+RUN dnf -y install caddy age git-core firewalld jq libatomic \
  && dnf -y upgrade \
  && dnf clean all \
  && rm -rf /var/lib/dnf /var/cache/* /var/log/* /run/dnf
@@ -78,6 +80,9 @@ RUN mkdir -p /usr/local/bin \
 COPY files/ /
 COPY --from=launch /out/launch /usr/bin/launch
 COPY --from=launch /out/host.toml /usr/share/gantry/host.toml
+# Config rendered from host.toml: hostname, timezone, admin user, sshd,
+# sudo. See launch/internal/render/testdata/image/ for what it looks like.
+COPY --from=launch /out/rootfs/ /
 
 # Toolchain manifest: launch-sync rebuilds experiments when this changes,
 # and it's mirrored in an image label for a quick look at exposure.

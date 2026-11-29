@@ -217,3 +217,72 @@ action and no license key question. The image tag pins the version.
 
 The Mac mini key's comment was an email address. In the public repo it's
 `jason@mac-mini`. Comments don't affect authentication.
+
+## Milestone 2
+
+### D20. Admin access: sysusers user, keys in /usr, passwordless sudo
+
+`launch render-image` renders from `[admin]` at build time:
+- `sysusers.d`: user `jason` with a fixed UID 1000, home `/var/home/jason`,
+  a member of `wheel`, and a locked password. The fixed UID keeps file
+  ownership stable across reinstalls and restores. The home directory
+  comes from `tmpfiles.d`.
+- `/usr/share/gantry/ssh/jason.keys`: root-owned and read-only, replaced
+  with the image.
+- `sshd_config.d/40-gantry.conf`: key-only, `AllowUsers jason`, and
+  `AuthorizedKeysFile` pointing only at that file. It's numbered 40 so it
+  wins over Fedora's `50-redhat.conf`, because sshd keeps the first value
+  it reads for each keyword.
+- `sudoers.d/gantry-admin`: `NOPASSWD`. The account has no password (keys
+  are the only way in), so sudo can't ask for one. SSH access already
+  requires an allowed source IP plus a key, which is the same posture as
+  stock cloud images.
+
+Also `/etc/hostname` and the `/etc/localtime` symlink, from `hostname`
+and `timezone`.
+
+### D21. Milestone 2 does admin access before the first install
+
+The plan had users and sshd in milestone 3. But after
+`bootc install to-existing-root`, only the image's own users and keys
+work, so installing the milestone 1 image would have locked us out.
+Admin access moved into milestone 2, ahead of the install, and the smoke
+test now checks it in CI: `sshd -T` effective settings, `visudo -c`,
+`systemd-sysusers` creating the user. Firewall, Caddy, journald and the
+reboot window stay in milestone 3.
+
+### D22. GHCR package visibility follows the repo
+
+The spec said new packages start private and need setting to Public. Here
+the package was public as soon as the first build pushed it: a package
+published by a public repo's workflow, and linked to it by
+`org.opencontainers.image.source`, inherits the repo's visibility. Spec
+step changed to "confirm it's Public". An anonymous tag list and manifest
+fetch both returned 200 on 2026-11-29.
+
+### D23. jq in the image
+
+`verify-host.sh` reads `bootc status --format=json`, and the alert path
+(milestone 4) builds and parses GitHub API JSON with curl. jq is the
+small standard tool for that, and fedora-bootc has no python3. Shell
+string surgery on JSON would be the fragile alternative.
+
+### D24. First install: published `:stable`, signatures not yet enforced
+
+The VM is installed with `bootc install to-existing-root` from
+`ghcr.io/jasonrdsouza/gantry:stable`, once this milestone is merged and
+published. Iteration after that uses the spec's local-build flow
+(`podman build` on the box, then `bootc switch --transport
+containers-storage`). Signature enforcement stays off until the real switch
+in milestone 4, which is the one Jason approves.
+
+Found on the VM before installing:
+- Fedora Cloud 45 on GCE did **not** grow the root partition. It was 9.9 GB
+  of the 50 GB disk, which is too small for on-box image builds. It's
+  grown online first with `growpart` and `btrfs filesystem resize`.
+- The root is the btrfs subvolume `root` (`rootflags=subvol=root`).
+  `/var`, `/home` and `/boot` are separate subvolumes.
+- The appendix was updated: it enables `iam.googleapis.com`, scopes the
+  budget to the project (`--filter-projects`), and passes the Mac mini's
+  public key as `ssh-keys` metadata so the agent can reach the launchpad
+  as `jason`.

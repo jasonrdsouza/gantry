@@ -1,0 +1,3 @@
+# Rendered from host.toml at image build by `launch render-image`.
+# Do not edit: change host.toml in git.
+jason ALL=(ALL) NOPASSWD: ALL

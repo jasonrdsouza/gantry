@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/jasonrdsouza/gantry/launch/internal/hostcfg"
+	"github.com/jasonrdsouza/gantry/launch/internal/render"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -19,6 +20,8 @@ const usage = `usage: launch <command> [args]
 commands:
   validate <host.toml>     check host.toml; prints every problem, exits non-zero if any
   host-config <host.toml>  print host.toml without [[experiment]] entries (what the image ships)
+  render-image <host.toml> <root>
+                           write the build-time config files (users, sshd, ...) under <root>
   version                  print the launch version
 `
 
@@ -37,6 +40,14 @@ func main() {
 			fatal("host-config: %v", err)
 		}
 		os.Stdout.Write(out)
+	case "render-image":
+		if len(args) != 2 {
+			fatal("usage: launch render-image <host.toml> <output-root>")
+		}
+		h := mustLoad(args[:1])
+		if err := render.Write(args[1], render.Image(h)); err != nil {
+			fatal("render-image: %v", err)
+		}
 	case "version":
 		fmt.Println(version)
 	case "-h", "--help", "help":
