@@ -61,9 +61,10 @@ ARG FEDORA_MAJOR GO_VERSION NODE_VERSION IMAGE_VERSION
 RUN test ! -L /usr/local && test -d /usr/local
 
 # One package layer. The upgrade picks up fixes published since the base
-# image was last rebuilt. Removing dnf's /var leftovers keeps /var empty, as
+# image was last rebuilt. libatomic is needed by upstream Node binaries.
+# Removing dnf's /var and /run leftovers keeps them empty, as
 # the image checks require: /var is created on the host by tmpfiles.d.
-RUN dnf -y install caddy age git-core firewalld \
+RUN dnf -y install caddy age git-core firewalld libatomic \
  && dnf -y upgrade \
  && dnf clean all \
  && rm -rf /var/lib/dnf /var/cache/* /var/log/* /run/dnf

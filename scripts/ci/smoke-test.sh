@@ -4,18 +4,30 @@
 set -euo pipefail
 PODMAN=${PODMAN:-podman}   # CI sets PODMAN="sudo podman"
 img=${1:?usage: smoke-test.sh <image>}
-$PODMAN run --rm --network=none --entrypoint /bin/bash "$img" -euo pipefail -c '
-  . /usr/lib/os-release
-  check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; exit 1; fi; }
-  check "IMAGE_ID=gantry"            "[ \"$IMAGE_ID\" = gantry ]"
-  check "ID stays fedora"            "[ \"$ID\" = fedora ] && [ -n \"$VERSION_ID\" ]"
-  check "IMAGE_VERSION set"          "[ -n \"${IMAGE_VERSION:-}\" ]"
-  check "packages"                   "rpm -q caddy age git-core firewalld bootc >/dev/null"
-  check "/usr/local is in the image" "[ ! -L /usr/local ] && [ -x /usr/local/go/bin/go ]"
-  check "go"                         "go version | grep -q \"go$(sed -n \"s/^go //p\" /usr/share/gantry/toolchains.txt) \""
-  check "node"                       "[ \"$(node --version)\" = \"v$(sed -n \"s/^node //p\" /usr/share/gantry/toolchains.txt)\" ]"
-  check "launch"                     "launch version >/dev/null"
-  check "host.toml shipped, valid"   "launch validate /usr/share/gantry/host.toml >/dev/null"
-  check "no experiments in image"    "! grep -q \"^\[\[experiment\]\]\" /usr/share/gantry/host.toml"
-'
+
+# The checks run inside the image; the script is fed on stdin.
+$PODMAN run --rm -i --network=none --entrypoint /bin/bash "$img" -s <<'EOF'
+set -uo pipefail
+fail=0
+check() { # check <description> <command...>
+  local desc=$1; shift
+  if "$@" >/dev/null 2>&1; then echo "ok   $desc"; else echo "FAIL $desc"; fail=1; fi
+}
+want() { sed -n "s/^$1 //p" /usr/share/gantry/toolchains.txt; }
+
+. /usr/lib/os-release
+check "IMAGE_ID=gantry"            test "$IMAGE_ID" = gantry
+check "ID stays fedora"            test "$ID" = fedora
+check "VERSION_ID kept"            test -n "${VERSION_ID:-}"
+check "IMAGE_VERSION set"          test -n "${IMAGE_VERSION:-}"
+check "packages"                   rpm -q caddy age git-core firewalld bootc
+check "/usr/local is in the image" test ! -L /usr/local
+check "go $(want go)"              test "$(go version 2>&1 | awk '{print $3}')" = "go$(want go)"
+check "node $(want node)"          test "$(node --version 2>&1)" = "v$(want node)"
+check "npm runs"                   npm --version
+check "launch"                     launch version
+check "host.toml shipped, valid"   launch validate /usr/share/gantry/host.toml
+check "no experiments in image"    bash -c '! grep -q "^\[\[experiment\]\]" /usr/share/gantry/host.toml'
+exit $fail
+EOF
 echo "smoke test: ok"
