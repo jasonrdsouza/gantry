@@ -11,6 +11,8 @@ fail=0
 ok()   { echo "ok   $*"; }
 bad()  { echo "FAIL $*"; fail=1; }
 check() { local d=$1; shift; if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fi; }
+# sshd -T prints keywords in CamelCase on current OpenSSH, so its checks are
+# case-insensitive.
 # Value of a top-level or [section] key from the rendered host.toml.
 get() { awk -v sec="$1" -v key="$2" '
   /^\[/ { cur = $0; gsub(/[][ ]/, "", cur); next }
@@ -39,7 +41,7 @@ check "keys file in the image" test -s "/usr/share/gantry/ssh/$u.keys"
 eff=$(sshd -T -C "user=$u,host=verify,addr=203.0.113.9" 2>/dev/null)
 for kv in "passwordauthentication no" "kbdinteractiveauthentication no" "permitrootlogin no" \
           "authenticationmethods publickey" "allowusers $u" "authorizedkeysfile /usr/share/gantry/ssh/%u.keys"; do
-  check "sshd: $kv" grep -qx "$kv" <<< "$eff"
+  check "sshd: $kv" grep -qix "$kv" <<< "$eff"
 done
 check "sshd running" systemctl is-active --quiet sshd
 

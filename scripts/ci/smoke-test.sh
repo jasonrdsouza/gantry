@@ -39,10 +39,10 @@ check "sudoers parses"             visudo -c -q
 ssh-keygen -A >/dev/null 2>&1
 check "sshd config parses"         sshd -t
 eff=$(sshd -T -C "user=$u,host=example,addr=203.0.113.9" 2>&1)
-grep -q "^passwordauthentication " <<< "$eff" || { echo "sshd -T failed:"; echo "$eff" | head -20; }
+grep -qi "^passwordauthentication " <<< "$eff" || { echo "sshd -T failed:"; echo "$eff" | head -20; }
 for kv in "passwordauthentication no" "kbdinteractiveauthentication no" "permitrootlogin no" \
           "authenticationmethods publickey" "allowusers $u" "authorizedkeysfile /usr/share/gantry/ssh/%u.keys"; do
-  check "sshd: $kv"                grep -qx "$kv" <<< "$eff"
+  check "sshd: $kv"                grep -qix "$kv" <<< "$eff"
 done
 check "timezone matches host.toml" grep -qx "timezone = \"$(readlink /etc/localtime | sed 's|.*/zoneinfo/||')\"" /usr/share/gantry/host.toml
 exit $fail
