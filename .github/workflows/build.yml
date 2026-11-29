@@ -74,6 +74,22 @@ jobs:
       - name: Image checks (no secrets, empty /var)
         run: scripts/ci/check-image.sh localhost/gantry:build
 
+      # Prove the checks bite: a derived image with a secrets dir and a file
+      # in /var must fail them. Otherwise a broken check would pass silently.
+      - name: Image checks catch violations
+        run: |
+          printf '%s\n' 'FROM localhost/gantry:build' \
+            'RUN mkdir -p /etc/gantry/secrets && touch /var/lib/leaked-state' > "$RUNNER_TEMP/Containerfile.bad"
+          $PODMAN build -q -t localhost/gantry:bad -f "$RUNNER_TEMP/Containerfile.bad" "$RUNNER_TEMP" > /dev/null
+          if out=$(scripts/ci/check-image.sh localhost/gantry:bad); then
+            echo "::error::image checks passed an image with secrets and /var content"; exit 1
+          fi
+          echo "$out"
+          grep -q '/etc/gantry/secrets exists' <<< "$out"
+          grep -q '/var/lib/leaked-state' <<< "$out"
+          $PODMAN rmi localhost/gantry:bad > /dev/null
+          echo "image checks correctly rejected the bad image"
+
       - name: Smoke test
         run: scripts/ci/smoke-test.sh localhost/gantry:build
 
