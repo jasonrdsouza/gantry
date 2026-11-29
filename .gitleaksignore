@@ -1,0 +1,7 @@
+# Reviewed gitleaks false positives, by finding fingerprint
+# (commit:file:rule:line). Add an entry only after confirming the match is
+# not a secret, and say why.
+#
+# Public ed25519 test-fixture key fragment in a validation test case
+# (not a secret; the same line now carries an inline gitleaks:allow).
+e2fc16ae4ed6cc4feccd3d27b3647f7dc6ac4116:launch/internal/hostcfg/hostcfg_test.go:generic-api-key:44

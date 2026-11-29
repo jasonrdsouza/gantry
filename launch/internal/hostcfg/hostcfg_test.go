@@ -41,7 +41,7 @@ func TestInvalid(t *testing.T) {
 		name, old, new, want string
 	}{
 		{"empty ssh_keys", `ssh_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJmOTMA9nBu8bPJFNN8u5QYs5C8Ue2xxVsm6BXSH8TYf test@example"]`, `ssh_keys = []`, "admin.ssh_keys: at least one"},
-		{"garbage key", `AAAAC3NzaC1lZDI1NTE5AAAAIJmOTMA9nBu8bPJFNN8u5QYs5C8Ue2xxVsm6BXSH8TYf`, `AAAAnotakey`, "not a valid SSH public key"},
+		{"garbage key", `AAAAC3NzaC1lZDI1NTE5AAAAIJmOTMA9nBu8bPJFNN8u5QYs5C8Ue2xxVsm6BXSH8TYf`, `AAAAnotakey`, "not a valid SSH public key"}, // gitleaks:allow (public test-fixture key fragment)
 		{"private key", `"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJmOTMA9nBu8bPJFNN8u5QYs5C8Ue2xxVsm6BXSH8TYf test@example"`, `"-----BEGIN OPENSSH PRIVATE KEY-----"`, "looks like a private key"},
 		{"empty ssh_from", `ssh_from = ["203.0.113.7/32"]`, `ssh_from = []`, "firewall.ssh_from: at least one"},
 		{"ssh_from anywhere", `"203.0.113.7/32"`, `"0.0.0.0/0"`, "would allow SSH from anywhere"},
