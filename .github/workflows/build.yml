@@ -1,0 +1,206 @@
+# Builds the gantry OS image. Every push and pull request is built and
+# tested. Only main publishes, and only when the image actually changed.
+# Spec: docs/spec.md (CI workflows > build.yml).
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 9 * * *" # daily, ~04:23 America/New_York; picks up Fedora updates
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Publish even if the fingerprint matches :stable
+        type: boolean
+        default: false
+
+permissions: {} # each job asks for only what it needs
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/jasonrdsouza/gantry
+  FINGERPRINT_LABEL: io.github.jasonrdsouza.gantry.fingerprint
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1
+  PODMAN: sudo podman # rootful podman: avoids rootless storage limits on runners
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write # push to GHCR
+      id-token: write # keyless cosign signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks scans the full history
+          persist-credentials: false
+
+      - name: Scan for secrets (gitleaks)
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" "$GITLEAKS_IMAGE" \
+            git /repo --redact --no-banner --verbose
+
+      - name: Compute build metadata
+        id: meta
+        run: |
+          short=$(git rev-parse --short=7 HEAD)
+          major=$(sed -n 's/^ARG FEDORA_MAJOR=//p' Containerfile)
+          [ -n "$major" ] || { echo "::error::ARG FEDORA_MAJOR not found in Containerfile"; exit 1; }
+          publish=false
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            publish=true
+          fi
+          {
+            echo "short=$short"
+            echo "major=$major"
+            echo "version=$(date -u +%Y%m%d).$short"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: |
+          $PODMAN build --pull=newer \
+            --build-arg FEDORA_MAJOR=${{ steps.meta.outputs.major }} \
+            --build-arg IMAGE_VERSION=${{ steps.meta.outputs.version }} \
+            -t localhost/gantry:build .
+
+      - name: Image checks (no secrets, empty /var)
+        run: scripts/ci/check-image.sh localhost/gantry:build
+
+      - name: Smoke test
+        run: scripts/ci/smoke-test.sh localhost/gantry:build
+
+      - name: Fingerprint and label
+        id: fp
+        run: |
+          fp=$(scripts/ci/fingerprint.sh localhost/gantry:build)
+          echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
+          # A FROM-only build adds the label without changing any layer.
+          echo "FROM localhost/gantry:build" > "$RUNNER_TEMP/Containerfile.label"
+          $PODMAN build --label "$FINGERPRINT_LABEL=$fp" -t localhost/gantry:final \
+            -f "$RUNNER_TEMP/Containerfile.label" "$RUNNER_TEMP"
+
+      - name: Log in to GHCR
+        if: steps.meta.outputs.publish == 'true'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | $PODMAN login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin # for cosign
+
+      - name: Compare with :stable
+        id: cmp
+        if: steps.meta.outputs.publish == 'true'
+        env:
+          FP: ${{ steps.fp.outputs.fingerprint }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          current=$(sudo skopeo inspect --no-tags "docker://$IMAGE:stable" 2>/dev/null \
+            | jq -r --arg l "$FINGERPRINT_LABEL" '.Labels[$l] // ""') || current=""
+          echo "fingerprint: $FP"
+          echo ":stable:     ${current:-<none>}"
+          if [ "$FORCE" = true ] || [ "$FP" != "$current" ]; then
+            echo "push=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "push=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Image unchanged from :stable; nothing published, so the box won't reboot."
+          fi
+
+      - name: Install cosign
+        if: steps.cmp.outputs.push == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      # Order matters: push the immutable sha tag, sign that digest, and only
+      # then move :<major> and :stable to it, so the box can never see an
+      # unsigned :stable.
+      - name: Push, sign, tag
+        id: push
+        if: steps.cmp.outputs.push == 'true'
+        env:
+          SHORT: ${{ steps.meta.outputs.short }}
+          MAJOR: ${{ steps.meta.outputs.major }}
+        run: |
+          $PODMAN push --digestfile "$RUNNER_TEMP/digest" localhost/gantry:final "docker://$IMAGE:sha-$SHORT"
+          digest=$(cat "$RUNNER_TEMP/digest")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+          # Legacy sigstore attachments, not cosign v3's default bundle format:
+          # the host verifies with containers/image (policy.json +
+          # use-sigstore-attachments), which reads only the legacy format.
+          cosign sign --yes --new-bundle-format=false --use-signing-config=false "$IMAGE@$digest"
+
+          for tag in "$MAJOR" stable; do
+            sudo skopeo copy --preserve-digests "docker://$IMAGE@$digest" "docker://$IMAGE:$tag"
+          done
+
+      - name: Verify signature
+        if: steps.cmp.outputs.push == 'true'
+        run: |
+          cosign verify --new-bundle-format=false \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/build.yml@refs/heads/main" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "$IMAGE:stable" > /dev/null
+          echo "signature on :stable verified"
+
+      - name: Summary
+        if: always()
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          FP: ${{ steps.fp.outputs.fingerprint }}
+          PUBLISH: ${{ steps.meta.outputs.publish }}
+          PUSHED: ${{ steps.cmp.outputs.push }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          {
+            echo "### gantry $VERSION"
+            echo "- fingerprint: \`${FP:-n/a}\`"
+            if [ "$PUBLISH" != true ]; then echo "- not published (pull request or non-main ref)"
+            elif [ "$PUSHED" = true ]; then echo "- published and signed: \`$IMAGE@$DIGEST\` → \`sha-…\`, \`<major>\`, \`stable\`"
+            else echo "- unchanged from \`:stable\`; nothing published"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Fail loudly, recover quietly: a failed build on main opens (or comments
+  # on) one issue; the next good build closes it.
+  report:
+    needs: build
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RESULT: ${{ needs.build.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      TITLE: build failed on main
+    steps:
+      - name: Open, update or close the build-failed issue
+        run: |
+          existing=$(gh issue list --label build-failed --state open --json number,title \
+            --jq "map(select(.title == \"$TITLE\")) | .[0].number // empty")
+          case "$RESULT" in
+            failure)
+              gh label create build-failed --color B60205 --description "build.yml failed on main" --force
+              if [ -n "$existing" ]; then
+                gh issue comment "$existing" --body "Failed again ($GITHUB_EVENT_NAME): $RUN_URL"
+              else
+                gh issue create --title "$TITLE" --label build-failed --body "$(printf '%s\n' \
+                  "build.yml failed on \`main\` ($GITHUB_EVENT_NAME)." "" \
+                  "Run: $RUN_URL" "" \
+                  "Nothing was published, so the box keeps running the current \`:stable\`." \
+                  "This issue closes itself when the next build on main succeeds.")"
+              fi ;;
+            success)
+              if [ -n "$existing" ]; then
+                gh issue close "$existing" --comment "Recovered: $RUN_URL"
+              fi ;;
+          esac

@@ -1,0 +1,399 @@
+// Package hostcfg defines host.toml, the desired state of a gantry box, and
+// validates it. The same code runs in CI, in the image build, on the box
+// before it applies a config, and on Jason's laptop, so they never disagree
+// about what is valid.
+package hostcfg
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"net/netip"
+	"path"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+	_ "time/tzdata" // validate timezones without depending on the host's zoneinfo
+
+	"github.com/BurntSushi/toml"
+	"golang.org/x/crypto/ssh"
+)
+
+// SecretsDir is where every *_file key must point. Secrets are referenced by
+// path, never by value.
+const SecretsDir = "/etc/gantry/secrets/"
+
+type Host struct {
+	Hostname    string       `toml:"hostname"`
+	Timezone    string       `toml:"timezone"`
+	Admin       Admin        `toml:"admin"`
+	Updates     Updates      `toml:"updates"`
+	Caddy       Caddy        `toml:"caddy"`
+	Firewall    Firewall     `toml:"firewall"`
+	Logs        Logs         `toml:"logs"`
+	Backup      Backup       `toml:"backup"`
+	Drift       Drift        `toml:"drift"`
+	Alerts      Alerts       `toml:"alerts"`
+	Launch      Launch       `toml:"launch"`
+	Experiments []Experiment `toml:"experiment,omitempty"`
+}
+
+type Admin struct {
+	User    string   `toml:"user"`
+	SSHKeys []string `toml:"ssh_keys"`
+}
+
+type Updates struct {
+	Image           string `toml:"image"`
+	RebootWindow    string `toml:"reboot_window"`
+	MaxImageAgeDays int    `toml:"max_image_age_days"`
+}
+
+type Caddy struct {
+	Domain          string `toml:"domain"`
+	PrivateUser     string `toml:"private_user"`
+	PrivateHashFile string `toml:"private_hash_file"`
+}
+
+type Firewall struct {
+	PublicPorts []int    `toml:"public_ports"`
+	SSHFrom     []string `toml:"ssh_from"`
+}
+
+type Logs struct {
+	MaxUse       string `toml:"max_use"`
+	MaxRetention string `toml:"max_retention"`
+}
+
+type Backup struct {
+	Bucket          string   `toml:"bucket"`
+	Schedule        string   `toml:"schedule"`
+	AgeRecipient    string   `toml:"age_recipient"`
+	Paths           []string `toml:"paths"`
+	Logs            bool     `toml:"logs"`
+	CredentialsFile string   `toml:"credentials_file"`
+}
+
+type Drift struct {
+	Schedule  string   `toml:"schedule"`
+	EtcAllow  []string `toml:"etc_allow"`
+	VarAllow  []string `toml:"var_allow"`
+	HomeAllow []string `toml:"home_allow"`
+}
+
+type Alerts struct {
+	Repo      string `toml:"repo"`
+	TokenFile string `toml:"token_file"`
+}
+
+type Launch struct {
+	SyncInterval string `toml:"sync_interval"`
+	KeepReleases int    `toml:"keep_releases"`
+	GitTokenFile string `toml:"git_token_file"`
+	MemoryMax    string `toml:"memory_max"`
+	CPUQuota     string `toml:"cpu_quota"`
+}
+
+type Experiment struct {
+	Repo      string `toml:"repo"`
+	Path      string `toml:"path,omitempty"`
+	Branch    string `toml:"branch,omitempty"`
+	Public    bool   `toml:"public"`
+	MemoryMax string `toml:"memory_max,omitempty"`
+	CPUQuota  string `toml:"cpu_quota,omitempty"`
+}
+
+// required lists every key host.toml must set explicitly. Keys whose empty
+// value is meaningful (reboot_window = "", logs = false) are still required,
+// so the file always states the choice instead of inheriting a zero value.
+var required = [][]string{
+	{"hostname"}, {"timezone"},
+	{"admin", "user"}, {"admin", "ssh_keys"},
+	{"updates", "image"}, {"updates", "reboot_window"}, {"updates", "max_image_age_days"},
+	{"caddy", "domain"}, {"caddy", "private_user"}, {"caddy", "private_hash_file"},
+	{"firewall", "public_ports"}, {"firewall", "ssh_from"},
+	{"logs", "max_use"}, {"logs", "max_retention"},
+	{"backup", "bucket"}, {"backup", "schedule"}, {"backup", "age_recipient"},
+	{"backup", "paths"}, {"backup", "logs"}, {"backup", "credentials_file"},
+	{"drift", "schedule"}, {"drift", "etc_allow"}, {"drift", "var_allow"}, {"drift", "home_allow"},
+	{"alerts", "repo"}, {"alerts", "token_file"},
+	{"launch", "sync_interval"}, {"launch", "keep_releases"}, {"launch", "git_token_file"},
+	{"launch", "memory_max"}, {"launch", "cpu_quota"},
+}
+
+// Parse decodes and validates host.toml. On failure the error lists every
+// problem found, one per line, not just the first.
+func Parse(data []byte) (*Host, error) {
+	var h Host
+	md, err := toml.Decode(string(data), &h)
+	if err != nil {
+		return nil, fmt.Errorf("parse: %w", err)
+	}
+	var errs []string
+	for _, k := range md.Undecoded() {
+		errs = append(errs, fmt.Sprintf("%s: unknown key", k))
+	}
+	for _, k := range required {
+		if !md.IsDefined(k...) {
+			errs = append(errs, fmt.Sprintf("%s: required", strings.Join(k, ".")))
+		}
+	}
+	for i := range h.Experiments {
+		if h.Experiments[i].Branch == "" {
+			h.Experiments[i].Branch = "main"
+		}
+	}
+	errs = append(errs, h.validate()...)
+	if len(errs) > 0 {
+		return nil, errors.New(strings.Join(errs, "\n"))
+	}
+	return &h, nil
+}
+
+// HostConfig renders the host-level config: everything except the
+// [[experiment]] entries. This is what goes into the image at
+// /usr/share/gantry/host.toml and into the build fingerprint, so adding an
+// experiment never rebuilds the image or reboots the box.
+func (h *Host) HostConfig() ([]byte, error) {
+	c := *h
+	c.Experiments = nil
+	var b bytes.Buffer
+	b.WriteString("# Rendered from host.toml at image build, without [[experiment]] entries.\n# Do not edit: change host.toml in git.\n")
+	if err := toml.NewEncoder(&b).Encode(c); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}
+
+var (
+	reHostname   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	reUser       = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	reImage      = regexp.MustCompile(`^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+:[A-Za-z0-9._-]{1,128}$`)
+	reClock      = `([01][0-9]|2[0-3]):[0-5][0-9]`
+	reTime       = regexp.MustCompile(`^` + reClock + `$`)
+	reWindow     = regexp.MustCompile(`^` + reClock + `-` + reClock + `$`)
+	reDomain     = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
+	reSize       = regexp.MustCompile(`^[0-9]+[KMGT]?$`)
+	reTimespan   = regexp.MustCompile(`^[0-9]+(us|ms|s|sec|m|min|h|hr|d|day|w|week|M|month|y|year)?$`)
+	reBucket     = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$`)
+	reAge        = regexp.MustCompile(`^age1[02-9ac-hj-np-z]{58}$`)
+	reRepo       = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
+	reGitRepo    = regexp.MustCompile(`^[a-z0-9.-]+\.[a-z]+/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
+	reBranch     = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
+	reCPU        = regexp.MustCompile(`^[1-9][0-9]*%$`)
+	reCalendarOK = regexp.MustCompile(`^[A-Za-z0-9 *:.,/~-]+$`)
+)
+
+func (h *Host) validate() []string {
+	var errs []string
+	add := func(field, format string, a ...any) {
+		errs = append(errs, field+": "+fmt.Sprintf(format, a...))
+	}
+
+	if !reHostname.MatchString(h.Hostname) {
+		add("hostname", "%q is not a valid hostname (lowercase letters, digits, hyphens)", h.Hostname)
+	}
+	if h.Timezone == "" {
+		add("timezone", "required")
+	} else if _, err := time.LoadLocation(h.Timezone); err != nil {
+		add("timezone", "%q is not a known IANA timezone", h.Timezone)
+	}
+
+	// [admin]: CI refuses to build without a usable key (lockout safety).
+	if !reUser.MatchString(h.Admin.User) || h.Admin.User == "root" {
+		add("admin.user", "%q is not a valid non-root username", h.Admin.User)
+	}
+	if len(h.Admin.SSHKeys) == 0 {
+		add("admin.ssh_keys", "at least one public key is required (lockout safety)")
+	}
+	seenKey := map[string]bool{}
+	for i, k := range h.Admin.SSHKeys {
+		f := fmt.Sprintf("admin.ssh_keys[%d]", i)
+		if strings.Contains(k, "PRIVATE KEY") {
+			add(f, "looks like a private key; only public keys belong here")
+			continue
+		}
+		pk, _, _, _, err := ssh.ParseAuthorizedKey([]byte(k))
+		if err != nil {
+			add(f, "not a valid SSH public key: %v", err)
+			continue
+		}
+		fp := ssh.FingerprintSHA256(pk)
+		if seenKey[fp] {
+			add(f, "duplicate key %s", fp)
+		}
+		seenKey[fp] = true
+	}
+
+	// [updates]
+	if !reImage.MatchString(h.Updates.Image) {
+		add("updates.image", "%q must be a registry image reference with an explicit tag", h.Updates.Image)
+	}
+	if w := h.Updates.RebootWindow; w != "" {
+		if !reWindow.MatchString(w) {
+			add("updates.reboot_window", "%q must be empty or HH:MM-HH:MM", w)
+		} else if a, b, _ := strings.Cut(w, "-"); a == b {
+			add("updates.reboot_window", "%q is an empty window", w)
+		}
+	}
+	if h.Updates.MaxImageAgeDays < 1 {
+		add("updates.max_image_age_days", "must be at least 1")
+	}
+
+	// [caddy]
+	if !reDomain.MatchString(h.Caddy.Domain) {
+		add("caddy.domain", "%q is not a valid domain", h.Caddy.Domain)
+	}
+	if !reUser.MatchString(h.Caddy.PrivateUser) {
+		add("caddy.private_user", "%q is not a valid basic auth username", h.Caddy.PrivateUser)
+	}
+	errs = append(errs, secretPath("caddy.private_hash_file", h.Caddy.PrivateHashFile, false)...)
+
+	// [firewall]: SSH is never public (a v1 non-goal), so it's refused both as
+	// a public port and as an any-address source.
+	seenPort := map[int]bool{}
+	for _, p := range h.Firewall.PublicPorts {
+		switch {
+		case p < 1 || p > 65535:
+			add("firewall.public_ports", "%d is not a valid port", p)
+		case p == 22:
+			add("firewall.public_ports", "22 must not be public; SSH is allowed only from ssh_from")
+		case seenPort[p]:
+			add("firewall.public_ports", "duplicate port %d", p)
+		}
+		seenPort[p] = true
+	}
+	if len(h.Firewall.SSHFrom) == 0 {
+		add("firewall.ssh_from", "at least one source is required (lockout safety)")
+	}
+	for i, s := range h.Firewall.SSHFrom {
+		f := fmt.Sprintf("firewall.ssh_from[%d]", i)
+		p, err := netip.ParsePrefix(s)
+		switch {
+		case err != nil:
+			add(f, "%q is not a CIDR prefix (e.g. 203.0.113.7/32)", s)
+		case p.Masked() != p:
+			add(f, "%q has host bits set; did you mean %s?", s, p.Masked())
+		case p.Bits() == 0:
+			add(f, "%q would allow SSH from anywhere", s)
+		}
+	}
+
+	// [logs]
+	if !reSize.MatchString(h.Logs.MaxUse) {
+		add("logs.max_use", "%q must be a size like 2G", h.Logs.MaxUse)
+	}
+	if !reTimespan.MatchString(h.Logs.MaxRetention) {
+		add("logs.max_retention", "%q must be a systemd timespan like 30day", h.Logs.MaxRetention)
+	}
+
+	// [backup]
+	if strings.HasPrefix(h.Backup.Bucket, "gs://") {
+		add("backup.bucket", "use the bare bucket name, without gs://")
+	} else if !reBucket.MatchString(h.Backup.Bucket) {
+		add("backup.bucket", "%q is not a valid bucket name", h.Backup.Bucket)
+	}
+	if !reTime.MatchString(h.Backup.Schedule) {
+		add("backup.schedule", "%q must be HH:MM", h.Backup.Schedule)
+	}
+	if strings.HasPrefix(h.Backup.AgeRecipient, "AGE-SECRET-KEY") {
+		add("backup.age_recipient", "this is an age private key; only the public recipient belongs here")
+	} else if !reAge.MatchString(h.Backup.AgeRecipient) {
+		add("backup.age_recipient", "%q is not an age public key (age1...)", h.Backup.AgeRecipient)
+	}
+	for i, p := range h.Backup.Paths {
+		if !isCleanAbs(p) {
+			add(fmt.Sprintf("backup.paths[%d]", i), "%q must be a clean absolute path", p)
+		}
+	}
+	errs = append(errs, secretPath("backup.credentials_file", h.Backup.CredentialsFile, true)...)
+
+	// [drift]
+	if h.Drift.Schedule == "" || !reCalendarOK.MatchString(h.Drift.Schedule) {
+		add("drift.schedule", "%q must be a systemd calendar expression like daily", h.Drift.Schedule)
+	}
+	for i, p := range h.Drift.EtcAllow {
+		if !strings.HasPrefix(p, "/etc/") {
+			add(fmt.Sprintf("drift.etc_allow[%d]", i), "%q must be under /etc/", p)
+		}
+	}
+	for i, p := range h.Drift.VarAllow {
+		if !strings.HasPrefix(p, "/var/lib/") && !strings.HasPrefix(p, "/var/cache/") {
+			add(fmt.Sprintf("drift.var_allow[%d]", i), "%q must be under /var/lib/ or /var/cache/", p)
+		}
+	}
+	for i, p := range h.Drift.HomeAllow {
+		if p == "" || path.IsAbs(p) || path.Clean(p) != p || strings.HasPrefix(p, "..") {
+			add(fmt.Sprintf("drift.home_allow[%d]", i), "%q must be a clean path relative to the home directory", p)
+		}
+	}
+
+	// [alerts]
+	if !reRepo.MatchString(h.Alerts.Repo) {
+		add("alerts.repo", "%q must be owner/name", h.Alerts.Repo)
+	}
+	errs = append(errs, secretPath("alerts.token_file", h.Alerts.TokenFile, false)...)
+
+	// [launch]
+	if !reTimespan.MatchString(h.Launch.SyncInterval) {
+		add("launch.sync_interval", "%q must be a systemd timespan like 10min", h.Launch.SyncInterval)
+	}
+	if h.Launch.KeepReleases < 2 {
+		add("launch.keep_releases", "must be at least 2, so a rollback target exists")
+	}
+	errs = append(errs, secretPath("launch.git_token_file", h.Launch.GitTokenFile, true)...)
+	errs = append(errs, limits("launch", h.Launch.MemoryMax, h.Launch.CPUQuota, false)...)
+
+	// [[experiment]]
+	seenExp := map[string]int{}
+	for i, e := range h.Experiments {
+		f := fmt.Sprintf("experiment[%d]", i)
+		if !reGitRepo.MatchString(e.Repo) {
+			add(f+".repo", "%q must look like github.com/owner/repo, without a scheme", e.Repo)
+		}
+		if e.Path != "" && (path.IsAbs(e.Path) || path.Clean(e.Path) != e.Path || strings.HasPrefix(e.Path, "..")) {
+			add(f+".path", "%q must be a clean path relative to the repo root", e.Path)
+		}
+		if !reBranch.MatchString(e.Branch) || strings.Contains(e.Branch, "..") {
+			add(f+".branch", "%q is not a valid branch name", e.Branch)
+		}
+		errs = append(errs, limits(f, e.MemoryMax, e.CPUQuota, true)...)
+		key := e.Repo + "//" + e.Path
+		if j, ok := seenExp[key]; ok {
+			add(f, "same repo and path as experiment[%d]", j)
+		}
+		seenExp[key] = i
+	}
+
+	sort.Strings(errs)
+	return errs
+}
+
+func secretPath(field, p string, optional bool) []string {
+	if p == "" {
+		if optional {
+			return nil
+		}
+		return []string{field + ": required"}
+	}
+	if !isCleanAbs(p) || !strings.HasPrefix(p, SecretsDir) || p == strings.TrimSuffix(SecretsDir, "/") {
+		return []string{fmt.Sprintf("%s: %q must be a file under %s", field, p, SecretsDir)}
+	}
+	return nil
+}
+
+func limits(prefix, mem, cpu string, optional bool) []string {
+	var errs []string
+	if !(optional && mem == "") && mem != "infinity" && !reSize.MatchString(mem) {
+		errs = append(errs, fmt.Sprintf("%s.memory_max: %q must be a size like 512M", prefix, mem))
+	}
+	if !(optional && cpu == "") && !reCPU.MatchString(cpu) {
+		errs = append(errs, fmt.Sprintf("%s.cpu_quota: %q must be a percentage like 100%%", prefix, cpu))
+	}
+	return errs
+}
+
+func isCleanAbs(p string) bool {
+	return path.IsAbs(p) && path.Clean(p) == p
+}

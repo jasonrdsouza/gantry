@@ -1,0 +1,61 @@
+# Test fixture with example values (RFC 5737 IP, age spec test key). Desired state of the gantry box. Git is the source of truth; the box
+# reconciles to it. Secrets are referenced by path, never by value.
+# Spec: docs/spec.md (Configuration). Check with: launch validate host.toml
+#
+# Everything above [[experiment]] lands at the next update reboot.
+# [[experiment]] entries are read from main by launch-sync, with no reboot.
+
+hostname = "dsouza-lab"
+timezone = "America/New_York"   # every schedule below is in this zone
+
+[admin]
+user = "jason"
+ssh_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJmOTMA9nBu8bPJFNN8u5QYs5C8Ue2xxVsm6BXSH8TYf test@example"]
+
+[updates]
+image = "ghcr.io/jasonrdsouza/gantry:stable"
+reboot_window = ""              # empty while iterating (D10); later "04:00-05:00"
+max_image_age_days = 7          # alert if the booted image is older than this
+
+[caddy]
+domain = "lab.dsouza.io"        # experiments get <name>.lab.dsouza.io
+private_user = "jason"          # basic auth user for private experiments
+private_hash_file = "/etc/gantry/secrets/caddy.env"
+
+[firewall]
+public_ports = [80, 443]        # open to the internet
+ssh_from = ["203.0.113.7/32"]
+
+[logs]
+max_use = "2G"
+max_retention = "30day"
+
+[backup]
+bucket = "example-backups"
+schedule = "03:30"
+age_recipient = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+paths = ["/var/lib/launch"]
+logs = true                     # also archive journald logs, incrementally
+credentials_file = ""           # empty on GCP: the attached service account
+
+[drift]
+schedule = "daily"
+etc_allow = ["/etc/gantry/secrets/*", "/etc/machine-id", "/etc/ssh/ssh_host_*"]
+var_allow = []
+home_allow = [".bashrc", ".bash_profile", ".ssh/known_hosts"]
+
+[alerts]
+repo = "example/gantry"
+token_file = "/etc/gantry/secrets/alert-token"
+
+[launch]
+sync_interval = "10min"
+keep_releases = 3
+git_token_file = ""             # set to /etc/gantry/secrets/git-token if a repo is private
+memory_max = "512M"             # defaults for every experiment
+cpu_quota = "100%"
+
+[[experiment]]
+repo = "github.com/example/moonshots"
+path = "hello"
+public = false

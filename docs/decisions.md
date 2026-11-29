@@ -105,8 +105,11 @@ appendix).
 
 ### D8. Toolchains: Go and Node; private experiment repos supported
 
-Go tracks the latest 1.x; Node is pinned to an LTS line (24 at time of
-writing) and takes its patches and minors automatically. The read-only
+Go tracks the latest 1.x; Node is pinned to an LTS line and takes its
+patches and minors automatically. The line is Node 26 ("Lithium", Active
+LTS since October 2026, supported into 2029); the interview said 24, but 26
+had already become the current LTS, and starting on the newest line
+postpones the first major move the longest. The read-only
 token path (`[launch] git_token_file`) is built in v1 so private repos
 work; it stays empty if every experiment repo is public.
 
@@ -156,3 +159,61 @@ compiles it into `/usr/bin/launch`. `.dockerignore` stays default-deny but
 allowlists `launch/` (Go sources only) and `host.toml` alongside `files/`,
 since the build compiles the one and renders the other. The units and
 scripts stay in `files/` exactly as the spec lays out.
+
+## Milestone 1
+
+### D14. Fedora 45 is the pin; the highest numeric tag isn't a release
+
+quay.io/fedora/fedora-bootc publishes a `46` tag that is rawhide (same
+digest as `:rawhide`); Bodhi's current releases are 43-45. The spec's
+fedora-version-check ("find the highest numeric major version") would
+have opened "Fedora 46 available" for a development branch. Spec edited:
+the check takes the newest *released* major from Fedora's Bodhi API
+(`state=current`) and confirms the bootc tag exists for it.
+
+### D15. Sign before tagging, in the legacy signature format
+
+`build.yml` pushes the immutable `sha-<short>` tag, signs that digest,
+and only then moves `:<major>` and `:stable` to it (registry-side
+`skopeo copy --preserve-digests`). That way the box can never see an
+unsigned `:stable`. It's a small reorder of the spec's "push → sign".
+
+cosign v3 defaults to the new Sigstore bundle format. The host verifies
+with containers/image (`policy.json` plus `use-sigstore-attachments` in
+`registries.d`), which only reads the legacy attached-signature format. So
+CI signs with `--new-bundle-format=false --use-signing-config=false`, with
+cosign pinned to v3.1.6. Those flags are deprecated upstream. If a future
+cosign drops them, either the host's containers/image will have gained
+bundle support or we pin cosign. Milestone 4 shows the host refusing an
+unsigned image either way.
+
+### D16. The failure-issue job gets `issues: write`
+
+The spec gives build.yml `contents: read`, `packages: write` and
+`id-token: write`. Opening the `build-failed` issue needs `issues: write`,
+so a separate `report` job holds only that permission and the build job
+keeps exactly the spec's three. It runs only for main (push, schedule or
+dispatch), not for pull requests, whose failures are already visible on
+the PR. It also closes the issue on the next good build (Tenet 7).
+
+### D17. Fingerprint inputs
+
+The fingerprint hashes the sorted `rpm -qa` from the built image, the
+image's own `/usr/share/gantry/host.toml`, and the git blobs of
+`Containerfile`, `.dockerignore`, `files/` and `launch/`. `launch/` is
+added because the binary is built from it (D13). The image's `host.toml`
+copy already has `[[experiment]]` removed, so adding an experiment can't
+change the fingerprint. `IMAGE_VERSION` (the date) is deliberately
+excluded. The label is added by a FROM-only `podman build --label`, which
+changes no layers.
+
+### D18. gitleaks runs from its pinned container image
+
+`ghcr.io/gitleaks/gitleaks:v8.30.1` runs over the full git history,
+instead of `gitleaks-action`. It's the same scanner, but no third-party
+action and no license key question. The image tag pins the version.
+
+### D19. The SSH key's comment is neutral
+
+The Mac mini key's comment was an email address. In the public repo it's
+`jason@mac-mini`. Comments don't affect authentication.

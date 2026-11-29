@@ -1,0 +1,103 @@
+# gantry: Jason's image-based server OS. Spec: docs/spec.md.
+#
+# ---------------------------------------------------------------------------
+# Versions. Every version decision lives in this block, and bots edit only
+# these lines.
+#
+# FEDORA_MAJOR    Jason moves it, by merging fedora-version-check's bump PR.
+# GO_VERSION      toolchain-bump.yml moves it (latest Go 1.x; GOTOOLCHAIN=local
+# GO_SHA256       on the build units keeps builds on exactly this version).
+# NODE_MAJOR      Jason moves it (the pinned LTS line); a reminder issue opens
+#                 90 days before the line's end of life.
+# NODE_VERSION    toolchain-bump.yml moves them, within NODE_MAJOR only.
+# NODE_SHA256
+# Checksums are for the linux amd64 tarballs from go.dev and nodejs.org.
+# ---------------------------------------------------------------------------
+ARG FEDORA_MAJOR=45
+ARG GO_VERSION=1.27.4
+ARG GO_SHA256=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+ARG NODE_MAJOR=26
+ARG NODE_VERSION=26.13.1
+ARG NODE_SHA256=5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864
+# Set by CI to <date>.<short sha>; never a secret (no secrets as build args).
+ARG IMAGE_VERSION=dev
+
+# --- Toolchains: download and verify upstream tarballs ----------------------
+FROM quay.io/fedora/fedora:${FEDORA_MAJOR} AS toolchains
+ARG GO_VERSION GO_SHA256 NODE_MAJOR NODE_VERSION NODE_SHA256
+RUN dnf -y install tar xz gzip && dnf clean all
+RUN set -eu; \
+    case "${NODE_VERSION}" in "${NODE_MAJOR}".*) ;; \
+      *) echo "NODE_VERSION ${NODE_VERSION} is outside NODE_MAJOR ${NODE_MAJOR}" >&2; exit 1;; esac; \
+    mkdir -p /toolchains/go /toolchains/node; \
+    curl -fsSL -o /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"; \
+    echo "${GO_SHA256}  /tmp/go.tgz" | sha256sum -c -; \
+    tar -C /toolchains/go --strip-components=1 -xzf /tmp/go.tgz; \
+    curl -fsSL -o /tmp/node.txz "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz"; \
+    echo "${NODE_SHA256}  /tmp/node.txz" | sha256sum -c -; \
+    tar -C /toolchains/node --strip-components=1 -xJf /tmp/node.txz; \
+    rm /tmp/go.tgz /tmp/node.txz
+
+# --- launch: test, build, and render host.toml with the pinned Go -----------
+FROM toolchains AS launch
+ARG IMAGE_VERSION
+ENV PATH=/toolchains/go/bin:$PATH GOTOOLCHAIN=local CGO_ENABLED=0 \
+    GOCACHE=/tmp/gocache GOMODCACHE=/tmp/gomod GOFLAGS=-mod=readonly
+COPY launch/ /src/launch/
+COPY host.toml /src/host.toml
+WORKDIR /src/launch
+RUN go vet ./... && go test ./... \
+ && go build -trimpath -ldflags "-s -w -X main.version=${IMAGE_VERSION}" -o /out/launch . \
+ && /out/launch validate /src/host.toml \
+ && /out/launch host-config /src/host.toml > /out/host.toml
+
+# --- The OS image ------------------------------------------------------------
+FROM quay.io/fedora/fedora-bootc:${FEDORA_MAJOR}
+ARG FEDORA_MAJOR GO_VERSION NODE_VERSION IMAGE_VERSION
+
+# Toolchains go in /usr/local, which Fedora bootc keeps as a plain directory
+# inside the image (opt-usrlocal: root). If that ever becomes a symlink into
+# /var, toolchains would stop updating, so fail loudly instead (D1).
+RUN test ! -L /usr/local && test -d /usr/local
+
+# One package layer. The upgrade picks up fixes published since the base
+# image was last rebuilt. Removing dnf's /var leftovers keeps /var empty, as
+# the image checks require: /var is created on the host by tmpfiles.d.
+RUN dnf -y install caddy age git-core firewalld \
+ && dnf -y upgrade \
+ && dnf clean all \
+ && rm -rf /var/lib/dnf /var/cache/* /var/log/*
+
+COPY --from=toolchains /toolchains/go /usr/local/go
+COPY --from=toolchains /toolchains/node /usr/local/node
+RUN mkdir -p /usr/local/bin \
+ && ln -s ../go/bin/go ../go/bin/gofmt /usr/local/bin/ \
+ && ln -s ../node/bin/node ../node/bin/npm ../node/bin/npx /usr/local/bin/
+
+COPY files/ /
+COPY --from=launch /out/launch /usr/bin/launch
+COPY --from=launch /out/host.toml /usr/share/gantry/host.toml
+
+# Toolchain manifest: launch-sync rebuilds experiments when this changes,
+# and it's mirrored in an image label for a quick look at exposure.
+RUN printf 'go %s\nnode %s\n' "${GO_VERSION}" "${NODE_VERSION}" > /usr/share/gantry/toolchains.txt
+
+# Name the distro. Keep ID=fedora and VERSION_ID: dnf and image-builder key
+# on them. /etc/os-release is a symlink to this file.
+RUN sed -i -E '/^(NAME|PRETTY_NAME|VARIANT|VARIANT_ID|IMAGE_ID|IMAGE_VERSION)=/d' /usr/lib/os-release \
+ && printf '%s\n' \
+      'NAME="Gantry"' \
+      "PRETTY_NAME=\"Gantry ${IMAGE_VERSION} (Fedora ${FEDORA_MAJOR})\"" \
+      'VARIANT="Gantry"' \
+      'VARIANT_ID=gantry' \
+      'IMAGE_ID=gantry' \
+      "IMAGE_VERSION=${IMAGE_VERSION}" >> /usr/lib/os-release
+
+LABEL org.opencontainers.image.source="https://github.com/jasonrdsouza/gantry" \
+      org.opencontainers.image.title="gantry" \
+      org.opencontainers.image.description="Jason's image-based server OS (Fedora bootc)" \
+      org.opencontainers.image.version="${IMAGE_VERSION}" \
+      io.github.jasonrdsouza.gantry.toolchains="go=${GO_VERSION} node=${NODE_VERSION}" \
+      containers.bootc=1
+
+RUN bootc container lint --fatal-warnings
