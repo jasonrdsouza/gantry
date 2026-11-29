@@ -11,6 +11,10 @@ img=${1:?usage: fingerprint.sh <image>}
 {
   echo "## packages"
   $PODMAN run --rm --network=none --entrypoint /bin/sh "$img" -c 'rpm -qa | sort'
+  # Read from the built image, not the repo: the image's copy was written by
+  # `launch host-config` in the Containerfile's builder stage, which drops
+  # every [[experiment]] entry. The repo's host.toml (with experiments) is
+  # deliberately not an input below.
   echo "## host config"
   $PODMAN run --rm --network=none --entrypoint /bin/cat "$img" /usr/share/gantry/host.toml
   echo "## inputs"
