@@ -1,0 +1,118 @@
+package hostcfg
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func load(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("testdata/valid.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// The repo's real host.toml must always validate: it's what CI builds.
+func TestRepoHostTOML(t *testing.T) {
+	b, err := os.ReadFile("../../../host.toml")
+	if err != nil {
+		t.Skip("repo host.toml not present (e.g. inside the image build)")
+	}
+	if _, err := Parse(b); err != nil {
+		t.Fatalf("repo host.toml is invalid:\n%v", err)
+	}
+}
+
+func TestValid(t *testing.T) {
+	h, err := Parse([]byte(load(t)))
+	if err != nil {
+		t.Fatalf("unexpected error:\n%v", err)
+	}
+	if got := h.Experiments[0].Branch; got != "main" {
+		t.Errorf("default branch = %q, want main", got)
+	}
+}
+
+func TestInvalid(t *testing.T) {
+	cases := []struct {
+		name, old, new, want string
+	}{
+		{"empty ssh_keys", `ssh_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJmOTMA9nBu8bPJFNN8u5QYs5C8Ue2xxVsm6BXSH8TYf test@example"]`, `ssh_keys = []`, "admin.ssh_keys: at least one"},
+		{"garbage key", `AAAAC3NzaC1lZDI1NTE5AAAAIJmOTMA9nBu8bPJFNN8u5QYs5C8Ue2xxVsm6BXSH8TYf`, `AAAAnotakey`, "not a valid SSH public key"}, // gitleaks:allow (public test-fixture key fragment)
+		{"private key", `"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJmOTMA9nBu8bPJFNN8u5QYs5C8Ue2xxVsm6BXSH8TYf test@example"`, `"-----BEGIN OPENSSH PRIVATE KEY-----"`, "looks like a private key"},
+		{"empty ssh_from", `ssh_from = ["203.0.113.7/32"]`, `ssh_from = []`, "firewall.ssh_from: at least one"},
+		{"ssh_from anywhere", `"203.0.113.7/32"`, `"0.0.0.0/0"`, "would allow SSH from anywhere"},
+		{"ssh_from not cidr", `"203.0.113.7/32"`, `"203.0.113.7"`, "is not a CIDR prefix"},
+		{"ssh_from host bits", `"203.0.113.7/32"`, `"203.0.113.7/24"`, "has host bits set"},
+		{"public ssh", `public_ports = [80, 443]`, `public_ports = [22, 80, 443]`, "22 must not be public"},
+		{"root admin", `user = "jason"`, `user = "root"`, "admin.user"},
+		{"bad hostname", `hostname = "dsouza-lab"`, `hostname = "Dsouza_Lab"`, "hostname:"},
+		{"bad timezone", `America/New_York`, `Mars/Olympus`, "timezone:"},
+		{"untagged image", `gantry:stable"`, `gantry"`, "updates.image"},
+		{"bad window", `reboot_window = ""`, `reboot_window = "4am"`, "updates.reboot_window"},
+		{"secret outside dir", `"/etc/gantry/secrets/caddy.env"`, `"/home/jason/caddy.env"`, "caddy.private_hash_file"},
+		{"secret traversal", `"/etc/gantry/secrets/caddy.env"`, `"/etc/gantry/secrets/../shadow"`, "caddy.private_hash_file"},
+		{"age private key", `age_recipient = "age1`, `age_recipient = "AGE-SECRET-KEY-1`, "age private key"},
+		{"gs prefix", `bucket = "example-backups"`, `bucket = "gs://example-backups"`, "without gs://"},
+		{"unknown key (typo)", `max_use = "2G"`, "max_use = \"2G\"\nmax_usage = \"3G\"", "logs.max_usage: unknown key"},
+		{"missing required", `reboot_window = ""`, `# reboot_window removed`, "updates.reboot_window: required"},
+		{"keep one release", `keep_releases = 3`, `keep_releases = 1`, "launch.keep_releases"},
+		{"bad cpu override", `public = false`, "public = false\ncpu_quota = \"lots\"", "experiment[0].cpu_quota"},
+		{"exp path escape", `path = "hello"`, `path = "../hello"`, "experiment[0].path"},
+		{"exp url scheme", `repo = "github.com/example/moonshots"`, `repo = "https://github.com/example/moonshots"`, "experiment[0].repo"},
+	}
+	base := load(t)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if !strings.Contains(base, c.old) {
+				t.Fatalf("test setup: %q not found in testdata/valid.toml", c.old)
+			}
+			_, err := Parse([]byte(strings.Replace(base, c.old, c.new, 1)))
+			if err == nil {
+				t.Fatalf("expected error containing %q, got none", c.want)
+			}
+			if !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("error does not mention %q:\n%v", c.want, err)
+			}
+		})
+	}
+}
+
+func TestDuplicateExperiment(t *testing.T) {
+	src := load(t) + "\n[[experiment]]\nrepo = \"github.com/example/moonshots\"\npath = \"hello\"\npublic = true\n"
+	_, err := Parse([]byte(src))
+	if err == nil || !strings.Contains(err.Error(), "same repo and path") {
+		t.Fatalf("expected duplicate experiment error, got %v", err)
+	}
+}
+
+// HostConfig drops experiments and round-trips through validation, so the
+// copy in the image is itself a valid host.toml.
+func TestHostConfig(t *testing.T) {
+	h, err := Parse([]byte(load(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := h.HostConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains("\n"+string(out), "\n[[experiment]]") {
+		t.Fatalf("host config still contains experiments:\n%s", out)
+	}
+	h2, err := Parse(out)
+	if err != nil {
+		t.Fatalf("host config does not validate:\n%v\n%s", err, out)
+	}
+	if len(h2.Experiments) != 0 {
+		t.Fatalf("got %d experiments, want 0", len(h2.Experiments))
+	}
+	// Deterministic: the build fingerprint depends on it.
+	again, _ := h.HostConfig()
+	if string(again) != string(out) {
+		t.Fatal("HostConfig output is not deterministic")
+	}
+}

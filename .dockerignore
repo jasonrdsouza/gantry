@@ -1,0 +1,6 @@
+# Default-deny: only what the image build needs reaches the build context,
+# so nothing else in the repo can end up in the image by accident.
+*
+!files/
+!launch/
+!host.toml

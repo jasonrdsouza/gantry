@@ -410,7 +410,7 @@ Five workflows. Scheduled runs fail silently by default, so every failure opens 
 
 ### fedora-version-check.yml
 
-- **Weekly.** List the tags of `quay.io/fedora/fedora-bootc` with `skopeo list-tags` and find the highest numeric major version.
+- **Weekly.** Find the newest released Fedora major from Fedora's Bodhi API (`https://bodhi.fedoraproject.org/releases/?state=current`, `id_prefix` FEDORA), then confirm `quay.io/fedora/fedora-bootc` has that tag (`skopeo list-tags`). Don't take the highest numeric tag: the registry also publishes rawhide under its future number (e.g. `46` while 45 is current).
 - **Newer than the pinned major:** open one issue (dedupe by title) titled "Fedora N available", with an upgrade checklist, plus a PR that bumps `FEDORA_MAJOR`. The PR's build runs as a test. Merging it is the manual step, and the host follows on its own.
 - **Pinned major two behind the newest:** label the issue `urgent`. Fedora releases reach end of life about four weeks after release N+2 ships.
 
