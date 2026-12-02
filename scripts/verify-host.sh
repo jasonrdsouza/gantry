@@ -51,6 +51,23 @@ extra=$(ss -Hltnu | awk '{print $5}' | grep -Ev '^(127\.|\[::1\]|\[::ffff:127\.)
   | sed -E 's/.*:([0-9]+)$/\1/' | sort -un | grep -Evx '22|80|443' | tr '\n' ' ')
 if [ -z "$extra" ]; then ok "non-loopback listeners only on 22/80/443"; else bad "unexpected non-loopback listeners on: $extra"; fi
 
+echo "== firewall"
+check "firewalld active" systemctl is-active --quiet firewalld
+dz=$(firewall-cmd --get-default-zone 2>/dev/null)
+check "default zone $dz targets DROP" test "$(firewall-cmd --permanent --zone="$dz" --get-target 2>/dev/null)" = DROP
+check "no local zone overrides in /etc" bash -c '! ls /etc/firewalld/zones/*.xml >/dev/null 2>&1'
+check "ssh not open to all" bash -c "! firewall-cmd --zone='$dz' --list-services | grep -qw ssh"
+rules=$(firewall-cmd --zone="$dz" --list-rich-rules)
+while read -r src; do
+  [ -n "$src" ] && check "ssh allowed from $src" grep -q "source address=\"$src\" service name=\"ssh\" accept" <<< "$rules"
+done < <(sed -n 's/^ *ssh_from = \[\(.*\)\]/\1/p' "$cfg" | tr -d '" ' | tr ',' '\n')
+
+echo "== web and logs"
+check "caddy active" systemctl is-active --quiet caddy
+check "caddy runs gantry's Caddyfile" bash -c 'systemctl show caddy -p ExecStart --value | grep -q /usr/share/gantry/Caddyfile'
+check "journal is persistent" test -d /var/log/journal
+check "mDNS/LLMNR off" bash -c '[ "$(resolvectl mdns 2>/dev/null | grep -c yes)" = 0 ] && [ "$(resolvectl llmnr 2>/dev/null | grep -c yes)" = 0 ]'
+
 echo "== secrets"
 # Every *_file in host.toml must exist, root-owned, mode 0600.
 while read -r key path; do

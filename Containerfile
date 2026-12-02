@@ -84,6 +84,11 @@ COPY --from=launch /out/host.toml /usr/share/gantry/host.toml
 # sudo. See launch/internal/render/testdata/image/ for what it looks like.
 COPY --from=launch /out/rootfs/ /
 
+# Enable units through presets (files/usr/lib/systemd/system-preset/).
+# Package scriptlets only apply presets at install time, before files/ is
+# copied, so apply them here; enable-only never disables a base unit (D28).
+RUN systemctl preset-all --preset-mode=enable-only
+
 # Toolchain manifest: launch-sync rebuilds experiments when this changes,
 # and it's mirrored in an image label for a quick look at exposure.
 RUN printf 'go %s\nnode %s\n' "${GO_VERSION}" "${NODE_VERSION}" > /usr/share/gantry/toolchains.txt

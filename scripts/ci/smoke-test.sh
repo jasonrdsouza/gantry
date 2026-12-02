@@ -45,6 +45,20 @@ for kv in "passwordauthentication no" "kbdinteractiveauthentication no" "permitr
   check "sshd: $kv"                grep -qix "$kv" <<< "$eff"
 done
 check "timezone matches host.toml" grep -qx "timezone = \"$(readlink /etc/localtime | sed 's|.*/zoneinfo/||')\"" /usr/share/gantry/host.toml
+
+# Networking and services (milestone 3).
+check "firewalld config valid"     firewall-offline-cmd --check-config
+check "default zone drops"         bash -c 'firewall-offline-cmd --zone=public --get-target | grep -qx DROP'
+zone=$(firewall-offline-cmd --zone=public --list-all 2>/dev/null)
+check "zone: no open ssh service"  bash -c '! grep -E "^\s*services:.*\bssh\b" <<< "$0"' "$zone"
+check "zone: ssh only from ssh_from" bash -c 'grep -q "service name=\"ssh\"" <<< "$0" && ! grep -q "source address=\"0.0.0.0/0\"" <<< "$0"' "$zone"
+check "caddy enabled (preset)"     systemctl is-enabled --quiet caddy.service
+check "firewalld enabled (preset)" systemctl is-enabled --quiet firewalld.service
+hash=$(caddy hash-password --plaintext smoke-test-only 2>/dev/null)
+check "Caddyfile validates"        env PRIVATE_AUTH_HASH="$hash" caddy validate --config /usr/share/gantry/Caddyfile
+check "caddy unit uses gantry config" bash -c 'systemctl cat caddy.service | grep -qx "ExecStart=/usr/bin/caddy run --environ --config /usr/share/gantry/Caddyfile"'
+check "journald persistent"        grep -qx "Storage=persistent" /usr/lib/systemd/journald.conf.d/gantry.conf
+check "mDNS/LLMNR off"             bash -c 'grep -qx "MulticastDNS=no" /usr/lib/systemd/resolved.conf.d/gantry.conf && grep -qx "LLMNR=no" /usr/lib/systemd/resolved.conf.d/gantry.conf'
 exit $fail
 EOF
 # podman replaces /etc/hostname in running containers, so read the image's

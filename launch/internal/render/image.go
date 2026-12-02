@@ -71,6 +71,10 @@ func Image(h *hostcfg.Host) []File {
 		{Path: "etc/sudoers.d/gantry-admin", Mode: 0o440, Content: header +
 			u + " ALL=(ALL) NOPASSWD: ALL\n"},
 	}
+	files = append(files, FirewallZone(h), Caddyfile(h), Journald(h))
+	if f, ok := RebootWindow(h); ok {
+		files = append(files, f)
+	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	return files
 }

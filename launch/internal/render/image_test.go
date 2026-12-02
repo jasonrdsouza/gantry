@@ -104,3 +104,41 @@ func TestWrite(t *testing.T) {
 		t.Error("second Write should refuse to overwrite")
 	}
 }
+
+func TestFirewallZone(t *testing.T) {
+	h := fixture(t)
+	h.Firewall.SSHFrom = append(h.Firewall.SSHFrom, "2001:db8::/48")
+	z := FirewallZone(h).Content
+	for _, want := range []string{
+		`<zone target="DROP">`,
+		`<port protocol="tcp" port="80"/>`, `<port protocol="tcp" port="443"/>`,
+		`<rule family="ipv4">` + "\n" + `    <source address="203.0.113.7/32"/>` + "\n" + `    <service name="ssh"/>`,
+		`<rule family="ipv6">` + "\n" + `    <source address="2001:db8::/48"/>`,
+	} {
+		if !strings.Contains(z, want) {
+			t.Errorf("zone missing %q:\n%s", want, z)
+		}
+	}
+	if strings.Contains(z, `port="22"`) || strings.Contains(z, `<service name="ssh"/>`+"\n  </zone>") {
+		t.Errorf("ssh must only appear inside source-restricted rules:\n%s", z)
+	}
+}
+
+func TestRebootWindow(t *testing.T) {
+	h := fixture(t)
+	if _, ok := RebootWindow(h); ok {
+		t.Fatal("empty reboot_window must render nothing (stock timer)")
+	}
+	for _, c := range []struct{ window, cal, delay string }{
+		{"04:00-05:00", "OnCalendar=*-*-* 04:00:00", "RandomizedDelaySec=50min"},
+		{"23:30-01:00", "OnCalendar=*-*-* 23:30:00", "RandomizedDelaySec=80min"},
+		{"04:00-04:05", "OnCalendar=*-*-* 04:00:00", "RandomizedDelaySec=0min"},
+	} {
+		h.Updates.RebootWindow = c.window
+		f, ok := RebootWindow(h)
+		if !ok || !strings.Contains(f.Content, c.cal+"\n") || !strings.Contains(f.Content, c.delay+"\n") ||
+			!strings.Contains(f.Content, "OnBootSec=\nOnUnitInactiveSec=\n") {
+			t.Errorf("%s:\n%s", c.window, f.Content)
+		}
+	}
+}

@@ -1,0 +1,111 @@
+package render
+
+import (
+	"fmt"
+	"net/netip"
+	"strings"
+	"time"
+
+	"github.com/jasonrdsouza/gantry/launch/internal/hostcfg"
+)
+
+// FirewallZone renders [firewall] as firewalld's default zone. firewalld
+// reads its default zone name only from /etc/firewalld/firewalld.conf and
+// falls back to "public", so the zone ships as public.xml in /usr (D26):
+// no edit to a shared /etc file, and `firewall-cmd --list-all` shows it.
+func FirewallZone(h *hostcfg.Host) File {
+	var b strings.Builder
+	b.WriteString("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n")
+	b.WriteString("<!-- Rendered from host.toml [firewall] at image build by `launch render-image`.\n     Do not edit: change host.toml in git. -->\n")
+	b.WriteString("<zone target=\"DROP\">\n")
+	b.WriteString("  <short>gantry</short>\n")
+	b.WriteString("  <description>gantry: public_ports from anywhere, ssh only from ssh_from, everything else dropped.</description>\n")
+	for _, p := range h.Firewall.PublicPorts {
+		fmt.Fprintf(&b, "  <port protocol=\"tcp\" port=\"%d\"/>\n", p)
+	}
+	for _, s := range h.Firewall.SSHFrom {
+		family := "ipv4"
+		if p, err := netip.ParsePrefix(s); err == nil && p.Addr().Is6() {
+			family = "ipv6"
+		}
+		fmt.Fprintf(&b, "  <rule family=%q>\n    <source address=%q/>\n    <service name=\"ssh\"/>\n    <accept/>\n  </rule>\n", family, s)
+	}
+	b.WriteString("</zone>\n")
+	return File{Path: "usr/lib/firewalld/zones/public.xml", Mode: 0o644, Content: b.String()}
+}
+
+// Caddyfile renders the host's Caddy config. Per-experiment routes are
+// added by `launch render` in milestone 5; until then the only site is the
+// host's own private status page, which proves certificates, the port-80
+// redirect and basic auth end to end (D27).
+func Caddyfile(h *hostcfg.Host) File {
+	c := `# Rendered from host.toml [caddy] at image build by ` + "`launch render-image`" + `.
+# Do not edit: change host.toml in git. Check with: caddy validate --config <this file>
+{
+	# TCP only: the firewall and the cloud firewall open tcp/443, not udp,
+	# so don't advertise HTTP/3.
+	servers {
+		protocols h1 h2
+	}
+}
+
+# Every site: HSTS keeps browsers on HTTPS after the first visit, and
+# access logs go to stderr, which is the journal.
+(gantry_common) {
+	header Strict-Transport-Security "max-age=31536000"
+	log
+}
+
+# Private sites: one shared credential. The bcrypt hash comes from
+# ` + h.Caddy.PrivateHashFile + ` (EnvironmentFile=), never from git.
+(gantry_private) {
+	basic_auth {
+		` + h.Caddy.PrivateUser + ` {$PRIVATE_AUTH_HASH}
+	}
+}
+
+# Host status page (private).
+` + h.Hostname + `.` + h.Caddy.Domain + ` {
+	import gantry_common
+	import gantry_private
+	respond "` + h.Hostname + ` ok" 200
+}
+`
+	return File{Path: "usr/share/gantry/Caddyfile", Mode: 0o644, Content: c}
+}
+
+// Journald renders [logs]. Persistent storage keeps logs across update
+// reboots.
+func Journald(h *hostcfg.Host) File {
+	return File{Path: "usr/lib/systemd/journald.conf.d/gantry.conf", Mode: 0o644, Content: header +
+		"[Journal]\nStorage=persistent\n" +
+		"SystemMaxUse=" + h.Logs.MaxUse + "\n" +
+		"MaxRetentionSec=" + h.Logs.MaxRetention + "\n"}
+}
+
+// RebootWindow renders [updates] reboot_window, or nothing when it's empty
+// (stock bootc timer). The stock service fetches, stages and reboots in
+// one step, so the timer moves into the window: it fires at the window's
+// start with a random delay that leaves 10 minutes before the end (D10).
+func RebootWindow(h *hostcfg.Host) (File, bool) {
+	w := h.Updates.RebootWindow
+	if w == "" {
+		return File{}, false
+	}
+	start, end, _ := strings.Cut(w, "-")
+	s, _ := time.Parse("15:04", start)
+	e, _ := time.Parse("15:04", end)
+	length := e.Sub(s)
+	if length <= 0 {
+		length += 24 * time.Hour // window crosses midnight
+	}
+	delay := max(length-10*time.Minute, 0)
+	return File{Path: "usr/lib/systemd/system/bootc-fetch-apply-updates.timer.d/gantry-reboot-window.conf", Mode: 0o644, Content: header +
+		"# reboot_window = \"" + w + "\" (" + h.Timezone + ")\n" +
+		"[Timer]\n" +
+		"OnBootSec=\n" +
+		"OnUnitInactiveSec=\n" +
+		"OnCalendar=*-*-* " + start + ":00\n" +
+		fmt.Sprintf("RandomizedDelaySec=%dmin\n", int(delay.Minutes())) +
+		"Persistent=false\n"}, true
+}

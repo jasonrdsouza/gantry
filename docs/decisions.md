@@ -286,3 +286,61 @@ Found on the VM before installing:
   budget to the project (`--filter-projects`), and passes the Mac mini's
   public key as `ssh-keys` metadata so the agent can reach the launchpad
   as `jason`.
+
+### D25. GCP install keeps `--cleanup`, plus two post-boot steps
+
+`bootc install to-existing-root --cleanup` is the upstream path for
+installing alongside an existing OS, and it stays in the procedure. On
+Fedora Cloud for GCE, `/var` and `/home` are separate btrfs subvolumes.
+`fedora-bootc-destructive-cleanup` assumes the old `/var` is inside the
+old root. It removes the old packages, then fails at the container prune.
+It never deletes its flag file `/sysroot/etc/bootc-destructive-cleanup`,
+so it would fail on every boot, and each failure becomes an alert.
+
+After the first boot on GCP: delete that flag file, and delete the old
+`var` and `home` subvolumes from the btrfs top level (`subvolid=5`).
+Never delete the `boot` subvolume: GRUB loads the kernel from it. Done on
+2026-12-02; it freed 2.9 GB, and a reboot showed 0 failed units. A home
+install from the ISO goes onto a fresh disk and doesn't hit this. Worth
+an upstream bootc issue.
+
+## Milestone 3
+
+### D26. The firewall zone ships as `public.xml` in /usr
+
+firewalld reads the default zone name only from
+`/etc/firewalld/firewalld.conf`, a shared /etc file we don't edit, and
+falls back to `public`. So the rendered zone ships as
+`/usr/lib/firewalld/zones/public.xml`, replacing the package's version
+of that file in the image. It's still the spec's zone: target DROP, the
+`public_ports` open to all, and SSH only as source-restricted rich rules.
+Every build copies it after the package layer, so package updates can't
+win. `firewall-offline-cmd --check-config` runs in CI, and `verify-host`
+fails if anything appears in `/etc/firewalld/zones/`.
+
+### D27. A private host status page: `<hostname>.<domain>`
+
+The spec says names with no experiment get no site block. The one
+exception is `dsouza-lab.lab.dsouza.io`, which answers "dsouza-lab ok"
+behind the shared basic auth. Without any site, Caddy listens on nothing
+until milestone 5, so certificates, the port-80 redirect, HSTS and the
+401 can't be shown working. With it, they can, now and after every
+update. It's private and returns a fixed string.
+
+### D28. Presets are applied at build with `preset-all --preset-mode=enable-only`
+
+Package scriptlets apply presets only when a package is installed, which
+happens before `files/` (and our preset file) are copied. So the image
+build runs `systemctl preset-all --preset-mode=enable-only` after the
+copy. The enablement symlinks then ship in the image and reach existing
+hosts through the /etc merge. `enable-only` never disables anything the
+base image enabled. It's the native way to apply presets, rather than
+ad-hoc `systemctl enable` lines.
+
+### D29. Caddy serves HTTP/1.1 and HTTP/2 only; no mDNS or LLMNR
+
+HTTP/3 runs over UDP 443, which neither the box's zone nor the cloud
+firewall opens, so Caddy doesn't advertise it. systemd-resolved's mDNS
+(5353) and LLMNR (5355) listened on every interface; a resolved drop-in
+turns both off, so only 22, 80 and 443 listen. `verify-host` found the
+listeners on the first install.

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rendered from host.toml [firewall] at image build by `launch render-image`.
+     Do not edit: change host.toml in git. -->
+<zone target="DROP">
+  <short>gantry</short>
+  <description>gantry: public_ports from anywhere, ssh only from ssh_from, everything else dropped.</description>
+  <port protocol="tcp" port="80"/>
+  <port protocol="tcp" port="443"/>
+  <rule family="ipv4">
+    <source address="203.0.113.7/32"/>
+    <service name="ssh"/>
+    <accept/>
+  </rule>
+</zone>

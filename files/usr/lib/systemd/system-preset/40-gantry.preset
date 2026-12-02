@@ -1,0 +1,5 @@
+# Units gantry enables. Applied at image build with
+# `systemctl preset-all --preset-mode=enable-only` (D28), which only ever
+# enables, so the base image's own presets stay as they are.
+enable firewalld.service
+enable caddy.service

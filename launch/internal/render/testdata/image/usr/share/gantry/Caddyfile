@@ -1,0 +1,31 @@
+# Rendered from host.toml [caddy] at image build by `launch render-image`.
+# Do not edit: change host.toml in git. Check with: caddy validate --config <this file>
+{
+	# TCP only: the firewall and the cloud firewall open tcp/443, not udp,
+	# so don't advertise HTTP/3.
+	servers {
+		protocols h1 h2
+	}
+}
+
+# Every site: HSTS keeps browsers on HTTPS after the first visit, and
+# access logs go to stderr, which is the journal.
+(gantry_common) {
+	header Strict-Transport-Security "max-age=31536000"
+	log
+}
+
+# Private sites: one shared credential. The bcrypt hash comes from
+# /etc/gantry/secrets/caddy.env (EnvironmentFile=), never from git.
+(gantry_private) {
+	basic_auth {
+		jason {$PRIVATE_AUTH_HASH}
+	}
+}
+
+# Host status page (private).
+dsouza-lab.lab.dsouza.io {
+	import gantry_common
+	import gantry_private
+	respond "dsouza-lab ok" 200
+}
