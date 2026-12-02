@@ -62,6 +62,11 @@ check "caddy admin API off"        grep -qxE "[[:space:]]*admin off" /usr/share/
 check "avahi disabled (preset)"    bash -c '! systemctl is-enabled --quiet avahi-daemon.service && ! systemctl is-enabled --quiet avahi-daemon.socket'
 check "journald persistent"        grep -qx "Storage=persistent" /usr/lib/systemd/journald.conf.d/gantry.conf
 check "mDNS/LLMNR off"             bash -c 'grep -qx "MulticastDNS=no" /usr/lib/systemd/resolved.conf.d/gantry.conf && grep -qx "LLMNR=no" /usr/lib/systemd/resolved.conf.d/gantry.conf'
+check "admin has subuid range"     grep -qx "$u:524288:65536" /etc/subuid
+check "admin has subgid range"     grep -qx "$u:524288:65536" /etc/subgid
+check "gantry-debug installed"     bash -c 'test -x /usr/bin/gantry-debug && bash -n /usr/bin/gantry-debug'
+check "gantry-sandbox installed"   bash -c 'test -x /usr/bin/gantry-sandbox && bash -n /usr/bin/gantry-sandbox'
+check "gantry-sandbox refuses root" bash -c '! gantry-sandbox true 2>/dev/null'
 exit $fail
 EOF
 # podman replaces /etc/hostname in running containers, so read the image's

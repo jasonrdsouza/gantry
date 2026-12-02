@@ -1,0 +1,33 @@
+#!/usr/bin/bash
+# gantry-sandbox: a throwaway, UNPRIVILEGED Fedora shell for one-off
+# experiments.
+#
+# Rootless (it runs as you, not root), with its own processes, network and
+# filesystem, confined by SELinux. Nothing on the host is visible, and
+# nothing you do inside survives exit. With -p PORT, PORT is published on
+# 127.0.0.1 only: reach it from your laptop with
+#   ssh -L PORT:localhost:PORT <box>
+# Worth keeping? Put it in a repo or a moonshots folder and `launch add` it.
+#
+# usage: gantry-sandbox [-p PORT]... [command...]   (default: bash)
+set -euo pipefail
+usage() { sed -n '2,12s/^# \{0,1\}//p' "$0"; }
+ports=()
+while getopts ":p:h" opt; do
+  case $opt in
+    p) [[ $OPTARG =~ ^[0-9]+$ ]] && (( OPTARG >= 1 && OPTARG <= 65535 )) \
+         || { echo "gantry-sandbox: -p needs a port number" >&2; exit 2; }
+       ports+=(-p "127.0.0.1:${OPTARG}:${OPTARG}") ;;
+    h) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+shift $((OPTIND - 1))
+if [ "$(id -u)" = 0 ]; then
+  echo "gantry-sandbox: run it as yourself, not root; the sandbox is rootless on purpose" >&2
+  exit 2
+fi
+. /usr/lib/os-release
+image="quay.io/fedora/fedora:${VERSION_ID}"
+echo "gantry-sandbox: rootless ${image}; nothing persists after exit." >&2
+exec podman run --rm -it --hostname "$(hostname)-sandbox" "${ports[@]}" "$image" "${@:-bash}"

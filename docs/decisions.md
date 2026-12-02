@@ -384,3 +384,33 @@ Two problems surfaced when the milestone 3 image ran on the box.
   only at image build or when `launch render` writes routes, and a restart
   (well under a second, certificates kept in `/var/lib/caddy`) covers both.
   `ExecReload` is cleared, so `launch` restarts Caddy instead.
+
+### D32. The image owns /etc/subuid and /etc/subgid
+
+Rootless podman (`gantry-sandbox`) needs subordinate ID ranges for the
+admin. sysusers doesn't create them, so `jason` had none, and rootless
+podman fell back to a single ID mapping that can't even unpack a normal
+image. Both files come from the `setup` package, ship empty, and were
+unchanged on the host. Like `/etc/hostname`, the image now owns their
+whole contents, rendered from `[admin]`: `jason:524288:65536`, Fedora's
+`useradd` default for the first user. Rootless podman keeps its image
+cache in `~/.local/share/containers`, which is added to
+`[drift] home_allow`.
+
+### D33. Host conveniences are `gantry-*` scripts, not `launch` subcommands
+
+`launch` stays the experiment tool. Host conveniences ship as small,
+readable scripts:
+
+- `gantry-debug`: a privileged, throwaway Fedora shell (`--privileged
+  --pid=host --net=host`, host `/` read-only at `/host`). It's root on the
+  host with a different toolbox, and says so every time.
+- `gantry-sandbox`: a rootless, unprivileged, throwaway Fedora shell for
+  one-off experiments, with `-p PORT` published on 127.0.0.1 only. It
+  refuses to run as root.
+
+Both use `quay.io/fedora/fedora:<VERSION_ID>`, so the userspace matches
+the host's Fedora. The one experiment-scoped helper, `launch shell
+<name>` (a shell inside an experiment's own systemd sandbox, via
+`systemd-run` with the same properties), belongs in `launch` and comes in
+milestone 5.
