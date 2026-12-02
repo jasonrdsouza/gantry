@@ -327,23 +327,26 @@ until milestone 5, so certificates, the port-80 redirect, HSTS and the
 401 can't be shown working. With it, they can, now and after every
 update. It's private and returns a fixed string.
 
-### D28. Presets are applied at build with `preset-all --preset-mode=enable-only`
+### D28. Presets are applied at build to the units our preset file names
 
 Package scriptlets apply presets only when a package is installed, which
 happens before `files/` (and our preset file) are copied. So the image
-build runs `systemctl preset-all --preset-mode=enable-only` after the
-copy. The enablement symlinks then ship in the image and reach existing
-hosts through the /etc merge. `enable-only` never disables anything the
-base image enabled. It's the native way to apply presets, rather than
-ad-hoc `systemctl enable` lines.
+build runs `systemctl preset` on exactly the units that
+`40-gantry.preset` names, enabling or disabling each. The resulting
+symlinks ship in the image and reach existing hosts through the /etc
+merge. Every other unit keeps the base image's presets. (The first
+version used `preset-all --preset-mode=enable-only`, which can't apply
+a `disable` line; avahi needed one, see D29.)
 
 ### D29. Caddy serves HTTP/1.1 and HTTP/2 only; no mDNS or LLMNR
 
 HTTP/3 runs over UDP 443, which neither the box's zone nor the cloud
 firewall opens, so Caddy doesn't advertise it. systemd-resolved's mDNS
 (5353) and LLMNR (5355) listened on every interface; a resolved drop-in
-turns both off, so only 22, 80 and 443 listen. `verify-host` found the
-listeners on the first install.
+turns both off. The base image also runs avahi-daemon, a second mDNS
+responder on 5353, which the preset file disables. With both changes
+only 22, 80 and 443 listen. `verify-host` found the listeners on the
+first install, and found avahi on the milestone 3 test build.
 
 ### D30. Admin conveniences: which, tmux, htop; heavier tools come from a container
 
@@ -355,3 +358,29 @@ alive across a dropped SSH connection. Occasional heavy debugging tools
 throwaway container (`podman run --rm -it ... fedora:45`), documented in
 the README. The image stays small, and nothing installed for one session
 outlives it.
+
+### D31. Caddy: no admin API, and never `--environ`
+
+Two problems surfaced when the milestone 3 image ran on the box.
+
+- **`--environ` leaked the basic-auth hash.** Fedora's `caddy.service`
+  runs `caddy run --environ`, which prints the whole environment,
+  including `PRIVATE_AUTH_HASH`, to the journal at every start. Our drop-in
+  copied that line, and the hash was written once per restart attempt.
+  Journal lines are quoted in alert issues (milestone 4, a public repo) and
+  archived nightly (milestone 6), so it would have spread further. Fixed:
+  `ExecStart` has no `--environ`. The smoke test asserts that, and
+  `verify-host` fails if any `*HASH=`/`*TOKEN=`/`*SECRET=`/`*PASSWORD=` line
+  appears in the current boot's journal. It counts matches and never prints
+  them. The exposed hash was rotated (2026-12-02), and so was the earlier one
+  that a careless check printed. Rule for the agent: never read a secret
+  file or a secret-loading unit's logs with anything that can print values.
+- **The admin API couldn't bind, and shouldn't exist.** SELinux runs Caddy
+  as `httpd_t`, which may bind only web ports, so the default
+  `localhost:2019` admin endpoint was denied and Caddy crash-looped. Rather
+  than add SELinux policy: `admin off`. On TCP loopback, every local
+  process, including every experiment, could have used the admin API to
+  reconfigure Caddy, for example to drop basic auth. Caddy's config changes
+  only at image build or when `launch render` writes routes, and a restart
+  (well under a second, certificates kept in `/var/lib/caddy`) covers both.
+  `ExecReload` is cleared, so `launch` restarts Caddy instead.

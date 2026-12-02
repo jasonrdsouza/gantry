@@ -56,7 +56,10 @@ check "caddy enabled (preset)"     systemctl is-enabled --quiet caddy.service
 check "firewalld enabled (preset)" systemctl is-enabled --quiet firewalld.service
 hash=$(caddy hash-password --plaintext smoke-test-only 2>/dev/null)
 check "Caddyfile validates"        env PRIVATE_AUTH_HASH="$hash" caddy validate --config /usr/share/gantry/Caddyfile
-check "caddy unit uses gantry config" bash -c 'systemctl cat caddy.service | grep -qx "ExecStart=/usr/bin/caddy run --environ --config /usr/share/gantry/Caddyfile"'
+check "caddy unit uses gantry config" bash -c 'systemctl cat caddy.service | grep -qx "ExecStart=/usr/bin/caddy run --config /usr/share/gantry/Caddyfile"'
+check "caddy never logs its environment" bash -c '! systemctl show caddy.service -p ExecStart --value | grep -q -- --environ'
+check "caddy admin API off"        grep -qxE "[[:space:]]*admin off" /usr/share/gantry/Caddyfile
+check "avahi disabled (preset)"    bash -c '! systemctl is-enabled --quiet avahi-daemon.service && ! systemctl is-enabled --quiet avahi-daemon.socket'
 check "journald persistent"        grep -qx "Storage=persistent" /usr/lib/systemd/journald.conf.d/gantry.conf
 check "mDNS/LLMNR off"             bash -c 'grep -qx "MulticastDNS=no" /usr/lib/systemd/resolved.conf.d/gantry.conf && grep -qx "LLMNR=no" /usr/lib/systemd/resolved.conf.d/gantry.conf'
 exit $fail

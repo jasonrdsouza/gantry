@@ -1,5 +1,9 @@
-# Units gantry enables. Applied at image build with
-# `systemctl preset-all --preset-mode=enable-only` (D28), which only ever
-# enables, so the base image's own presets stay as they are.
+# Units gantry enables or disables. At image build, `systemctl preset` is
+# applied to exactly the units named here (D28); every other unit keeps
+# the base image's own presets.
 enable firewalld.service
 enable caddy.service
+
+# mDNS responder: only 22, 80 and 443 may listen beyond loopback (D29).
+disable avahi-daemon.service
+disable avahi-daemon.socket

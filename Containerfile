@@ -85,10 +85,12 @@ COPY --from=launch /out/host.toml /usr/share/gantry/host.toml
 # sudo. See launch/internal/render/testdata/image/ for what it looks like.
 COPY --from=launch /out/rootfs/ /
 
-# Enable units through presets (files/usr/lib/systemd/system-preset/).
-# Package scriptlets only apply presets at install time, before files/ is
-# copied, so apply them here; enable-only never disables a base unit (D28).
-RUN systemctl preset-all --preset-mode=enable-only
+# Enable and disable units through presets (files/usr/lib/systemd/
+# system-preset/40-gantry.preset). Package scriptlets only apply presets at
+# install time, before files/ is copied, so apply ours here, to exactly the
+# units the file names (D28).
+RUN awk '$1 == "enable" || $1 == "disable" { print $2 }' \
+      /usr/lib/systemd/system-preset/40-gantry.preset | xargs systemctl preset
 
 # Toolchain manifest: launch-sync rebuilds experiments when this changes,
 # and it's mirrored in an image label for a quick look at exposure.

@@ -66,6 +66,10 @@ echo "== web and logs"
 check "caddy active" systemctl is-active --quiet caddy
 check "caddy runs gantry's Caddyfile" bash -c 'systemctl show caddy -p ExecStart --value | grep -q /usr/share/gantry/Caddyfile'
 check "journal is persistent" test -d /var/log/journal
+# A secret must never reach the journal (alerts quote it, backups keep it).
+# Count matches only; never print them.
+check "no secret values in this boot's journal" \
+  bash -c '[ "$(journalctl -b -o cat | grep -cE "^[A-Z_]*(HASH|TOKEN|SECRET|PASSWORD)=")" = 0 ]'
 check "mDNS/LLMNR off" bash -c '[ "$(resolvectl mdns 2>/dev/null | grep -c yes)" = 0 ] && [ "$(resolvectl llmnr 2>/dev/null | grep -c yes)" = 0 ]'
 
 echo "== secrets"

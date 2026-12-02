@@ -42,6 +42,11 @@ func Caddyfile(h *hostcfg.Host) File {
 	c := `# Rendered from host.toml [caddy] at image build by ` + "`launch render-image`" + `.
 # Do not edit: change host.toml in git. Check with: caddy validate --config <this file>
 {
+	# No admin API: on TCP loopback any local process (every experiment)
+	# could reconfigure Caddy, and SELinux denies it anyway (httpd_t may only
+	# bind web ports). Config changes restart Caddy instead (D31).
+	admin off
+
 	# TCP only: the firewall and the cloud firewall open tcp/443, not udp,
 	# so don't advertise HTTP/3.
 	servers {
