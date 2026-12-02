@@ -465,7 +465,7 @@ GHCR needs almost no setup: the workflow's built-in token publishes, and a publi
 
 1. **Repo:** done. Jason created it, public and empty, at [github.com/jasonrdsouza/gantry](https://github.com/jasonrdsouza/gantry). The repo and its images are public by decision.
 2. Run `build.yml` once from `main`. The package appears under Jason's GitHub profile in Packages, linked to the repo through the `org.opencontainers.image.source` label.
-3. In the package settings, set visibility to Public. New packages start private.
+3. In the package settings, confirm visibility is Public. A package pushed by a public repo's workflow and linked to it inherits the repo's visibility (D22); if it shows Private, set it to Public.
 4. Verify an anonymous pull from a machine that isn't logged in: `podman pull ghcr.io/jasonrdsouza/<slug>:stable`.
 5. Verify the signature: `cosign verify` against the workflow identity succeeds.
 6. **No pull credentials anywhere:** the image is public, so the box pulls anonymously, and `/etc/ostree/auth.json` is never created.
@@ -543,9 +543,10 @@ HOME_IP=<home-ip>
 gcloud projects create $PROJECT
 gcloud billing projects link $PROJECT --billing-account=$BILLING
 gcloud config set project $PROJECT
-gcloud services enable compute.googleapis.com storage.googleapis.com billingbudgets.googleapis.com
+gcloud services enable compute.googleapis.com storage.googleapis.com iam.googleapis.com billingbudgets.googleapis.com
 gcloud billing budgets create --billing-account=$BILLING --display-name=dsouza-lab \
-  --budget-amount=50USD --threshold-rule=percent=0.5 --threshold-rule=percent=1.0
+  --budget-amount=50USD --filter-projects=projects/$PROJECT \
+  --threshold-rule=percent=0.5 --threshold-rule=percent=1.0
 
 # Backup bucket + lifecycle (data archives 30 days, logs 365)
 gcloud storage buckets create gs://dsouza-lab-backups \
@@ -577,17 +578,18 @@ gcloud compute firewall-rules delete default-allow-ssh default-allow-rdp
 # The VM (create when the agent is ready)
 gcloud compute instances create dsouza-lab --zone=$ZONE \
   --machine-type=e2-medium --boot-disk-size=50GB \
-  --image-family=<FEDORA_FAMILY> --image-project=fedora-cloud \
+  --image-family=fedora-cloud-45-x86-64 --image-project=fedora-cloud \
   --address=dsouza-lab-ip --tags=gantry \
   --service-account=$SA --scopes=cloud-platform \
-  --metadata=serial-port-enable=TRUE
+  --metadata=serial-port-enable=TRUE,ssh-keys="jason:$(cat ~/.ssh/id_ed25519.pub)"
 ```
 
 **Notes**
 
 - **The default network allows SSH from anywhere.** New projects come with `default-allow-ssh` (and `default-allow-rdp`) open to the whole internet, which the script deletes so the cloud firewall matches the box's own rules.
 - **The starting image is only a launchpad.** It runs just long enough for the agent to do `bootc install to-existing-root` with the gantry image. Use stock Fedora Cloud, which the Fedora Cloud SIG publishes in the `fedora-cloud` project. Find the current x86_64 family with `gcloud compute images list --project=fedora-cloud --no-standard-images --filter="architecture=X86_64"`; since Fedora 42 the family names may carry an architecture suffix, so don't guess it. If no current Fedora image is published, fall back to `--image-family=centos-stream-10 --image-project=centos-cloud`, which works the same way as a launchpad.
-- **First login:** before the switch, the stock image accepts SSH keys from GCP metadata, so `gcloud compute ssh dsouza-lab` gets the agent in once. After the switch, only the keys in `host.toml` work.
+- **First login:** before the install, the stock image accepts SSH keys from GCP metadata. The `ssh-keys` entry above lets the agent in as `jason` from the Mac mini. After the install, only the keys in `host.toml` work.
+- **Grow the root first:** Fedora Cloud on GCE does not grow its root partition to the disk size (it stays ~10 GB). Before installing, grow it online: `sudo growpart /dev/sda 3 && sudo btrfs filesystem resize max /`.
 - **Backup names must match the lifecycle prefixes:** data archives start with `gantry-` at the bucket root, and log archives live under `logs/`.
 - **Scopes vs. permissions:** `--scopes=cloud-platform` looks broad, but the service account's IAM role is the real limit: it can only create objects in this one bucket.
 - **Machine type:** `e2-medium` (2 shared vCPUs, 4 GB), chosen in the interview for cost. If on-box builds get slow or hit memory limits, stop the VM, `gcloud compute instances set-machine-type dsouza-lab --machine-type=e2-standard-2`, and start it again; nothing on the box changes.

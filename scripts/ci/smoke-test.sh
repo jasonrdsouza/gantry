@@ -20,7 +20,7 @@ check "IMAGE_ID=gantry"            test "$IMAGE_ID" = gantry
 check "ID stays fedora"            test "$ID" = fedora
 check "VERSION_ID kept"            test -n "${VERSION_ID:-}"
 check "IMAGE_VERSION set"          test -n "${IMAGE_VERSION:-}"
-check "packages"                   rpm -q caddy age git-core firewalld bootc
+check "packages"                   rpm -q caddy age git-core firewalld jq bootc
 check "/usr/local is in the image" test ! -L /usr/local
 check "go $(want go)"              test "$(go version 2>&1 | awk '{print $3}')" = "go$(want go)"
 check "node $(want node)"          test "$(node --version 2>&1)" = "v$(want node)"
@@ -28,6 +28,30 @@ check "npm runs"                   npm --version
 check "launch"                     launch version
 check "host.toml shipped, valid"   launch validate /usr/share/gantry/host.toml
 check "no experiments in image"    bash -c '! grep -q "^\[\[experiment\]\]" /usr/share/gantry/host.toml'
+
+# Rendered admin access (lockout guards). The container is throwaway, so
+# creating users and host keys here changes nothing that ships.
+u=$(awk '$1 == "u" {print $2}' /usr/lib/sysusers.d/gantry-admin.conf)
+check "admin user rendered ($u)"   test -n "$u"
+check "keys file has a key"        grep -q '^ssh-' "/usr/share/gantry/ssh/$u.keys"
+check "sysusers creates admin"     bash -c "systemd-sysusers && [ \"\$(id -u $u)\" = 1000 ] && id -nG $u | grep -qw wheel"
+check "sudoers parses"             visudo -c -q
+ssh-keygen -A >/dev/null 2>&1
+check "sshd config parses"         sshd -t
+eff=$(sshd -T -C "user=$u,host=example,addr=203.0.113.9" 2>&1)
+grep -qi "^passwordauthentication " <<< "$eff" || { echo "sshd -T failed:"; echo "$eff" | head -20; }
+for kv in "passwordauthentication no" "kbdinteractiveauthentication no" "permitrootlogin no" \
+          "authenticationmethods publickey" "allowusers $u" "authorizedkeysfile /usr/share/gantry/ssh/%u.keys"; do
+  check "sshd: $kv"                grep -qix "$kv" <<< "$eff"
+done
+check "timezone matches host.toml" grep -qx "timezone = \"$(readlink /etc/localtime | sed 's|.*/zoneinfo/||')\"" /usr/share/gantry/host.toml
 exit $fail
 EOF
+# podman replaces /etc/hostname in running containers, so read the image's
+# own file from an exported (never started) container.
+cid=$($PODMAN create "$img")
+img_hostname=$($PODMAN export "$cid" | tar -xO etc/hostname)
+$PODMAN rm "$cid" >/dev/null
+want=$($PODMAN run --rm --network=none --entrypoint /bin/sed "$img" -n 's/^hostname = "\(.*\)"$/\1/p' /usr/share/gantry/host.toml)
+if [ "$img_hostname" = "$want" ]; then echo "ok   hostname matches host.toml ($want)"; else echo "FAIL hostname: image has '$img_hostname', host.toml says '$want'"; exit 1; fi
 echo "smoke test: ok"

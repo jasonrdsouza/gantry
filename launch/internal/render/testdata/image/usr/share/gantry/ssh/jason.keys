@@ -1,0 +1,3 @@
+# Rendered from host.toml at image build by `launch render-image`.
+# Do not edit: change host.toml in git.
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJmOTMA9nBu8bPJFNN8u5QYs5C8Ue2xxVsm6BXSH8TYf test@example
