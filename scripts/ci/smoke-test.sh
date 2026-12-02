@@ -20,7 +20,7 @@ check "IMAGE_ID=gantry"            test "$IMAGE_ID" = gantry
 check "ID stays fedora"            test "$ID" = fedora
 check "VERSION_ID kept"            test -n "${VERSION_ID:-}"
 check "IMAGE_VERSION set"          test -n "${IMAGE_VERSION:-}"
-check "packages"                   rpm -q caddy age git-core firewalld jq bootc
+check "packages"                   rpm -q caddy age git-core firewalld jq which tmux htop bootc
 check "/usr/local is in the image" test ! -L /usr/local
 check "go $(want go)"              test "$(go version 2>&1 | awk '{print $3}')" = "go$(want go)"
 check "node $(want node)"          test "$(node --version 2>&1)" = "v$(want node)"

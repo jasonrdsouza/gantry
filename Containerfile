@@ -63,10 +63,11 @@ RUN test ! -L /usr/local && test -d /usr/local
 
 # One package layer. The upgrade picks up fixes published since the base
 # image was last rebuilt. libatomic is needed by upstream Node binaries;
-# jq handles JSON for verify-host and the GitHub API (D23).
+# jq handles JSON for verify-host and the GitHub API (D23); which, tmux and
+# htop are for the admin at the shell (D30).
 # Removing dnf's /var and /run leftovers keeps them empty, as
 # the image checks require: /var is created on the host by tmpfiles.d.
-RUN dnf -y install caddy age git-core firewalld jq libatomic \
+RUN dnf -y install caddy age git-core firewalld jq libatomic which tmux htop \
  && dnf -y upgrade \
  && dnf clean all \
  && rm -rf /var/lib/dnf /var/cache/* /var/log/* /run/dnf

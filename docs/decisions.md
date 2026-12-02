@@ -344,3 +344,14 @@ firewall opens, so Caddy doesn't advertise it. systemd-resolved's mDNS
 (5353) and LLMNR (5355) listened on every interface; a resolved drop-in
 turns both off, so only 22, 80 and 443 listen. `verify-host` found the
 listeners on the first install.
+
+### D30. Admin conveniences: which, tmux, htop; heavier tools come from a container
+
+fedora-bootc is minimal, and the host can't `dnf install` (`/usr` is the
+image). Three small tools ship in the image for everyday use at the
+shell: `which`, `htop`, and `tmux`, which keeps long-running commands
+alive across a dropped SSH connection. Occasional heavy debugging tools
+(`strace`, `perf`, ...) don't go in the image. They come from a
+throwaway container (`podman run --rm -it ... fedora:45`), documented in
+the README. The image stays small, and nothing installed for one session
+outlives it.
