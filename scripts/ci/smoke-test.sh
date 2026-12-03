@@ -72,7 +72,8 @@ for u in gantry-alert-flush.timer gantry-heartbeat.timer gantry-update-check.tim
   check "$u enabled (preset)"      systemctl is-enabled --quiet "$u"
 done
 for u in bootc-fetch-apply-updates.service ostree-boot-complete.service gantry-heartbeat.service gantry-update-check.service gantry-secrets-check.service caddy.service; do
-  check "$u alerts on failure"     bash -c "systemctl show -p OnFailure --value $u | grep -qx 'alert@$u.service'"
+  # systemctl show needs a running manager; cat reads the unit and drop-ins.
+  check "$u alerts on failure"     bash -c "systemctl cat $u 2>/dev/null | grep -qx 'OnFailure=alert@%n.service'"
 done
 check "units pass systemd-analyze verify" systemd-analyze verify --man=no \
   alert@caddy.service.service recover@caddy.service.service gantry-alert-flush.service \
