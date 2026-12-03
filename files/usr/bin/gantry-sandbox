@@ -2,16 +2,20 @@
 # gantry-sandbox: a throwaway, UNPRIVILEGED Fedora shell for one-off
 # experiments.
 #
-# Rootless (it runs as you, not root), with its own processes, network and
-# filesystem, confined by SELinux. Nothing on the host is visible, and
-# nothing you do inside survives exit. With -p PORT, PORT is published on
+# Rootless: "root" inside is you (jason) on the host, and other users inside
+# map to an unused subordinate ID range, never to real host users. It has
+# its own processes and filesystem and is confined by SELinux. Host files
+# are not visible, and nothing you do inside survives exit. It does have
+# network access, including the box's own services via
+# host.containers.internal: it isolates the host from your experiment, not
+# your experiment from the host's services. With -p PORT, PORT is published on
 # 127.0.0.1 only: reach it from your laptop with
 #   ssh -L PORT:localhost:PORT <box>
 # Worth keeping? Put it in a repo or a moonshots folder and `launch add` it.
 #
 # usage: gantry-sandbox [-p PORT]... [command...]   (default: bash)
 set -euo pipefail
-usage() { sed -n '2,12s/^# \{0,1\}//p' "$0"; }
+usage() { sed -n '2,16s/^# \{0,1\}//p' "$0"; }
 ports=()
 while getopts ":p:h" opt; do
   case $opt in

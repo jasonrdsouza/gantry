@@ -394,8 +394,15 @@ image. Both files come from the `setup` package, ship empty, and were
 unchanged on the host. Like `/etc/hostname`, the image now owns their
 whole contents, rendered from `[admin]`: `jason:524288:65536`, Fedora's
 `useradd` default for the first user. Rootless podman keeps its image
-cache in `~/.local/share/containers`, which is added to
-`[drift] home_allow`.
+cache in `~/.local/share/containers` (199 MB for one Fedora image), which
+is added to `[drift] home_allow`.
+
+Tested on the box: inside the sandbox, `root` maps to `jason` (uid 1000),
+and uids 1-65536 map to 524288-589823, never to another real host user.
+The sandbox has internet access, and it can reach the box's own services
+through `host.containers.internal` (22 and 443 answered). That's no
+escalation, since `jason` can reach them anyway. It means the sandbox
+protects the host from the experiment, not the reverse.
 
 ### D33. Host conveniences are `gantry-*` scripts, not `launch` subcommands
 
@@ -403,8 +410,13 @@ cache in `~/.local/share/containers`, which is added to
 readable scripts:
 
 - `gantry-debug`: a privileged, throwaway Fedora shell (`--privileged
-  --pid=host --net=host`, host `/` read-only at `/host`). It's root on the
-  host with a different toolbox, and says so every time.
+  --pid=host --net=host`). It's root on the host with a different toolbox,
+  and says so every time. The first version mounted host `/` "read-only"
+  at `/host`. On the box, `/var` under it was writable (a submount), and in
+  any case a privileged container with host PIDs can write anywhere
+  through `/proc/1/root`. So the mount was dropped: host files are at
+  `/proc/1/root`, read-write, and the banner says so. A protection that
+  doesn't protect is worse than none.
 - `gantry-sandbox`: a rootless, unprivileged, throwaway Fedora shell for
   one-off experiments, with `-p PORT` published on 127.0.0.1 only. It
   refuses to run as root.

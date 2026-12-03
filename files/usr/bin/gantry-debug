@@ -2,19 +2,20 @@
 # gantry-debug: a throwaway, PRIVILEGED Fedora shell for debugging the host.
 #
 # You are root on the host with a different toolbox. The container sees the
-# host's processes (--pid=host) and network (--net=host), has every
-# capability, and mounts the host's / read-only at /host. dnf works inside
-# it (strace, perf, tcpdump, ...). On exit, the container and anything
-# installed in it are deleted; anything you did to host processes or the
-# kernel (signals, sysctls, firewall rules) is not undone.
+# host's processes (--pid=host) and network (--net=host) and has every
+# capability. The host's files are at /proc/1/root, READ-WRITE: nothing
+# here protects them, so treat it like a root shell on the box. dnf works
+# inside (strace, perf, tcpdump, ...). On exit, the container and anything
+# installed in it are deleted; anything you did to host files, processes
+# or the kernel (signals, sysctls, firewall rules) is not undone.
 #
 # For experiments, use gantry-sandbox instead (isolated, unprivileged).
 # usage: gantry-debug [command...]      (default: bash)
 set -euo pipefail
-case "${1:-}" in -h|--help) sed -n '2,12s/^# \{0,1\}//p' "$0"; exit 0;; esac
+case "${1:-}" in -h|--help) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 0;; esac
 . /usr/lib/os-release
 image="quay.io/fedora/fedora:${VERSION_ID}"
-echo "gantry-debug: privileged ${image} shell; root on the host, host / at /host (read-only)." >&2
-echo "gantry-debug: changes to host processes and the kernel are real. Exit to discard the container." >&2
+echo "gantry-debug: privileged ${image} shell; you are root on the host." >&2
+echo "gantry-debug: host files are at /proc/1/root (read-write). Changes to host files, processes and the kernel are real." >&2
 exec sudo podman run --rm -it --privileged --pid=host --net=host --ipc=host \
-  --hostname "$(hostname)-debug" -v /:/host:ro "$image" "${@:-bash}"
+  --hostname "$(hostname)-debug" "$image" "${@:-bash}"
