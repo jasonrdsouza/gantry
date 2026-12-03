@@ -30,6 +30,13 @@ const header = "# Rendered from host.toml at image build by `launch render-image
 // and restores.
 const AdminUID = 1000
 
+// SubIDStart and SubIDCount are the admin's subordinate UID/GID range,
+// Fedora's useradd defaults for the first user.
+const (
+	SubIDStart = 524288
+	SubIDCount = 65536
+)
+
 // KeysDir holds the admin's authorized keys, inside the read-only image.
 // sshd reads keys only from here, so a key added on the box does nothing.
 const KeysDir = "usr/share/gantry/ssh"
@@ -67,9 +74,19 @@ func Image(h *hostcfg.Host) []File {
 			"AuthorizedKeysFile /" + KeysDir + "/%u.keys\n" +
 			"AuthorizedKeysCommand none\n"},
 
+		// Subordinate IDs so the admin can run rootless podman
+		// (gantry-sandbox). sysusers doesn't create them, and setup ships
+		// both files empty, so the image owns their contents (D32).
+		{Path: "etc/subuid", Mode: 0o644, Content: fmt.Sprintf("%s:%d:%d\n", u, SubIDStart, SubIDCount)},
+		{Path: "etc/subgid", Mode: 0o644, Content: fmt.Sprintf("%s:%d:%d\n", u, SubIDStart, SubIDCount)},
+
 		// The admin has no password, so sudo can't ask for one (D20).
 		{Path: "etc/sudoers.d/gantry-admin", Mode: 0o440, Content: header +
 			u + " ALL=(ALL) NOPASSWD: ALL\n"},
+	}
+	files = append(files, FirewallZone(h), Caddyfile(h), Journald(h))
+	if f, ok := RebootWindow(h); ok {
+		files = append(files, f)
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	return files

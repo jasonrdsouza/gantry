@@ -20,7 +20,7 @@ check "IMAGE_ID=gantry"            test "$IMAGE_ID" = gantry
 check "ID stays fedora"            test "$ID" = fedora
 check "VERSION_ID kept"            test -n "${VERSION_ID:-}"
 check "IMAGE_VERSION set"          test -n "${IMAGE_VERSION:-}"
-check "packages"                   rpm -q caddy age git-core firewalld jq bootc
+check "packages"                   rpm -q caddy age git-core firewalld jq which tmux htop bootc
 check "/usr/local is in the image" test ! -L /usr/local
 check "go $(want go)"              test "$(go version 2>&1 | awk '{print $3}')" = "go$(want go)"
 check "node $(want node)"          test "$(node --version 2>&1)" = "v$(want node)"
@@ -45,6 +45,28 @@ for kv in "passwordauthentication no" "kbdinteractiveauthentication no" "permitr
   check "sshd: $kv"                grep -qix "$kv" <<< "$eff"
 done
 check "timezone matches host.toml" grep -qx "timezone = \"$(readlink /etc/localtime | sed 's|.*/zoneinfo/||')\"" /usr/share/gantry/host.toml
+
+# Networking and services (milestone 3).
+check "firewalld config valid"     firewall-offline-cmd --check-config
+check "default zone drops"         bash -c 'firewall-offline-cmd --zone=public --get-target | grep -qx DROP'
+zone=$(firewall-offline-cmd --zone=public --list-all 2>/dev/null)
+check "zone: no open ssh service"  bash -c '! grep -E "^\s*services:.*\bssh\b" <<< "$0"' "$zone"
+check "zone: ssh only from ssh_from" bash -c 'grep -q "service name=\"ssh\"" <<< "$0" && ! grep -q "source address=\"0.0.0.0/0\"" <<< "$0"' "$zone"
+check "caddy enabled (preset)"     systemctl is-enabled --quiet caddy.service
+check "firewalld enabled (preset)" systemctl is-enabled --quiet firewalld.service
+hash=$(caddy hash-password --plaintext smoke-test-only 2>/dev/null)
+check "Caddyfile validates"        env PRIVATE_AUTH_HASH="$hash" caddy validate --config /usr/share/gantry/Caddyfile
+check "caddy unit uses gantry config" bash -c 'systemctl cat caddy.service | grep -qx "ExecStart=/usr/bin/caddy run --config /usr/share/gantry/Caddyfile"'
+check "caddy never logs its environment" bash -c '! systemctl show caddy.service -p ExecStart --value | grep -q -- --environ'
+check "caddy admin API off"        grep -qxE "[[:space:]]*admin off" /usr/share/gantry/Caddyfile
+check "avahi disabled (preset)"    bash -c '! systemctl is-enabled --quiet avahi-daemon.service && ! systemctl is-enabled --quiet avahi-daemon.socket'
+check "journald persistent"        grep -qx "Storage=persistent" /usr/lib/systemd/journald.conf.d/gantry.conf
+check "mDNS/LLMNR off"             bash -c 'grep -qx "MulticastDNS=no" /usr/lib/systemd/resolved.conf.d/gantry.conf && grep -qx "LLMNR=no" /usr/lib/systemd/resolved.conf.d/gantry.conf'
+check "admin has subuid range"     grep -qx "$u:524288:65536" /etc/subuid
+check "admin has subgid range"     grep -qx "$u:524288:65536" /etc/subgid
+check "gantry-debug installed"     bash -c 'test -x /usr/bin/gantry-debug && bash -n /usr/bin/gantry-debug'
+check "gantry-sandbox installed"   bash -c 'test -x /usr/bin/gantry-sandbox && bash -n /usr/bin/gantry-sandbox'
+check "gantry-sandbox refuses root" bash -c '! gantry-sandbox true 2>/dev/null'
 exit $fail
 EOF
 # podman replaces /etc/hostname in running containers, so read the image's

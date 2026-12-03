@@ -286,3 +286,131 @@ Found on the VM before installing:
   budget to the project (`--filter-projects`), and passes the Mac mini's
   public key as `ssh-keys` metadata so the agent can reach the launchpad
   as `jason`.
+
+### D25. GCP install keeps `--cleanup`, plus two post-boot steps
+
+`bootc install to-existing-root --cleanup` is the upstream path for
+installing alongside an existing OS, and it stays in the procedure. On
+Fedora Cloud for GCE, `/var` and `/home` are separate btrfs subvolumes.
+`fedora-bootc-destructive-cleanup` assumes the old `/var` is inside the
+old root. It removes the old packages, then fails at the container prune.
+It never deletes its flag file `/sysroot/etc/bootc-destructive-cleanup`,
+so it would fail on every boot, and each failure becomes an alert.
+
+After the first boot on GCP: delete that flag file, and delete the old
+`var` and `home` subvolumes from the btrfs top level (`subvolid=5`).
+Never delete the `boot` subvolume: GRUB loads the kernel from it. Done on
+2026-12-02; it freed 2.9 GB, and a reboot showed 0 failed units. A home
+install from the ISO goes onto a fresh disk and doesn't hit this. Worth
+an upstream bootc issue.
+
+## Milestone 3
+
+### D26. The firewall zone ships as `public.xml` in /usr
+
+firewalld reads the default zone name only from
+`/etc/firewalld/firewalld.conf`, a shared /etc file we don't edit, and
+falls back to `public`. So the rendered zone ships as
+`/usr/lib/firewalld/zones/public.xml`, replacing the package's version
+of that file in the image. It's still the spec's zone: target DROP, the
+`public_ports` open to all, and SSH only as source-restricted rich rules.
+Every build copies it after the package layer, so package updates can't
+win. `firewall-offline-cmd --check-config` runs in CI, and `verify-host`
+fails if anything appears in `/etc/firewalld/zones/`.
+
+### D27. A private host status page: `<hostname>.<domain>`
+
+The spec says names with no experiment get no site block. The one
+exception is `dsouza-lab.lab.dsouza.io`, which answers "dsouza-lab ok"
+behind the shared basic auth. Without any site, Caddy listens on nothing
+until milestone 5, so certificates, the port-80 redirect, HSTS and the
+401 can't be shown working. With it, they can, now and after every
+update. It's private and returns a fixed string.
+
+### D28. Presets are applied at build to the units our preset file names
+
+Package scriptlets apply presets only when a package is installed, which
+happens before `files/` (and our preset file) are copied. So the image
+build runs `systemctl preset` on exactly the units that
+`40-gantry.preset` names, enabling or disabling each. The resulting
+symlinks ship in the image and reach existing hosts through the /etc
+merge. Every other unit keeps the base image's presets. (The first
+version used `preset-all --preset-mode=enable-only`, which can't apply
+a `disable` line; avahi needed one, see D29.)
+
+### D29. Caddy serves HTTP/1.1 and HTTP/2 only; no mDNS or LLMNR
+
+HTTP/3 runs over UDP 443, which neither the box's zone nor the cloud
+firewall opens, so Caddy doesn't advertise it. systemd-resolved's mDNS
+(5353) and LLMNR (5355) listened on every interface; a resolved drop-in
+turns both off. The base image also runs avahi-daemon, a second mDNS
+responder on 5353, which the preset file disables. With both changes
+only 22, 80 and 443 listen. `verify-host` found the listeners on the
+first install, and found avahi on the milestone 3 test build.
+
+### D30. Admin conveniences: which, tmux, htop; heavier tools come from a container
+
+fedora-bootc is minimal, and the host can't `dnf install` (`/usr` is the
+image). Three small tools ship in the image for everyday use at the
+shell: `which`, `htop`, and `tmux`, which keeps long-running commands
+alive across a dropped SSH connection. Occasional heavy debugging tools
+(`strace`, `perf`, ...) don't go in the image. They come from a
+throwaway container (`podman run --rm -it ... fedora:45`), documented in
+the README. The image stays small, and nothing installed for one session
+outlives it.
+
+### D31. Caddy: no admin API, and never `--environ`
+
+Two problems surfaced when the milestone 3 image ran on the box.
+
+- **`--environ` leaked the basic-auth hash.** Fedora's `caddy.service`
+  runs `caddy run --environ`, which prints the whole environment,
+  including `PRIVATE_AUTH_HASH`, to the journal at every start. Our drop-in
+  copied that line, and the hash was written once per restart attempt.
+  Journal lines are quoted in alert issues (milestone 4, a public repo) and
+  archived nightly (milestone 6), so it would have spread further. Fixed:
+  `ExecStart` has no `--environ`. The smoke test asserts that, and
+  `verify-host` fails if any `*HASH=`/`*TOKEN=`/`*SECRET=`/`*PASSWORD=` line
+  appears in the current boot's journal. It counts matches and never prints
+  them. The exposed hash was rotated (2026-12-02), and so was the earlier one
+  that a careless check printed. Rule for the agent: never read a secret
+  file or a secret-loading unit's logs with anything that can print values.
+- **The admin API couldn't bind, and shouldn't exist.** SELinux runs Caddy
+  as `httpd_t`, which may bind only web ports, so the default
+  `localhost:2019` admin endpoint was denied and Caddy crash-looped. Rather
+  than add SELinux policy: `admin off`. On TCP loopback, every local
+  process, including every experiment, could have used the admin API to
+  reconfigure Caddy, for example to drop basic auth. Caddy's config changes
+  only at image build or when `launch render` writes routes, and a restart
+  (well under a second, certificates kept in `/var/lib/caddy`) covers both.
+  `ExecReload` is cleared, so `launch` restarts Caddy instead.
+
+### D32. The image owns /etc/subuid and /etc/subgid
+
+Rootless podman (`gantry-sandbox`) needs subordinate ID ranges for the
+admin. sysusers doesn't create them, so `jason` had none, and rootless
+podman fell back to a single ID mapping that can't even unpack a normal
+image. Both files come from the `setup` package, ship empty, and were
+unchanged on the host. Like `/etc/hostname`, the image now owns their
+whole contents, rendered from `[admin]`: `jason:524288:65536`, Fedora's
+`useradd` default for the first user. Rootless podman keeps its image
+cache in `~/.local/share/containers`, which is added to
+`[drift] home_allow`.
+
+### D33. Host conveniences are `gantry-*` scripts, not `launch` subcommands
+
+`launch` stays the experiment tool. Host conveniences ship as small,
+readable scripts:
+
+- `gantry-debug`: a privileged, throwaway Fedora shell (`--privileged
+  --pid=host --net=host`, host `/` read-only at `/host`). It's root on the
+  host with a different toolbox, and says so every time.
+- `gantry-sandbox`: a rootless, unprivileged, throwaway Fedora shell for
+  one-off experiments, with `-p PORT` published on 127.0.0.1 only. It
+  refuses to run as root.
+
+Both use `quay.io/fedora/fedora:<VERSION_ID>`, so the userspace matches
+the host's Fedora. The one experiment-scoped helper, `launch shell
+<name>` (a shell inside an experiment's own systemd sandbox, via
+`systemd-run` with the same properties), belongs in `launch` and comes in
+milestone 5.
