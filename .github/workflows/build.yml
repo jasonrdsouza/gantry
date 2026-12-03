@@ -47,6 +47,12 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" "$GITLEAKS_IMAGE" \
             git /repo --redact --no-banner --verbose
 
+      - name: Lint shell scripts (shellcheck)
+        run: |
+          shellcheck --version | head -2
+          shellcheck -x -S warning -P files/usr/libexec/gantry \
+            files/usr/libexec/gantry/* files/usr/bin/gantry-* scripts/*.sh scripts/ci/*.sh
+
       - name: Compute build metadata
         id: meta
         run: |

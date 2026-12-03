@@ -426,3 +426,59 @@ the host's Fedora. The one experiment-scoped helper, `launch shell
 <name>` (a shell inside an experiment's own systemd sandbox, via
 `systemd-run` with the same properties), belongs in `launch` and comes in
 milestone 5.
+
+## Milestone 4
+
+### D34. Caddy alerts too
+
+The spec lists which units alert (updates, ostree-boot-complete,
+launch-sync, launch@, builds, backup, drift check). Caddy isn't on the
+list, but if Caddy is down, every site is down. So it gets
+`OnFailure=alert@`. Caddy runs continuously, so "recovered" means
+"started": an `ExecStartPost=` starts `recover@caddy.service`, which
+makes no API call unless an alert is actually open.
+
+### D35. The image-age alert checks for unapplied updates, not the image's age
+
+The spec says to warn when the booted image is older than `[updates]
+max_image_age_days`. But builds skip unchanged images (the fingerprint),
+so a quiet week leaves the box correctly on an old image. That would be
+a false alarm every quiet week. The failure worth catching is a newer
+`:stable` the box isn't applying. So `gantry-update-check` (daily) fails
+when the registry's `:stable` differs from the booted digest *and* was
+published more than `max_image_age_days` ago. It's skipped while booted
+from a local build. Spec and `host.toml` comment updated.
+
+### D36. How alerts work
+
+- **Code:** `alert@.service` and `recover@.service` run
+  `/usr/libexec/gantry/alert`, about 150 lines of bash with curl and jq. It
+  isn't part of `launch`, which stays the experiment tool (D33).
+- **The token** comes in through `LoadCredential=`, and reaches curl as a
+  config line on stdin. It's never in argv, the environment or a log.
+- **One issue per unit,** found by its exact title (`[dsouza-lab] <unit>
+  failed`) among open issues, and labelled `alert`. A repeat failure
+  comments at most once per hour per unit: a per-unit timestamp lives
+  under `/var/lib/gantry/alerts/last/`.
+- **Recovery** closes the issue with a "Recovered" comment. A marker
+  under `/var/lib/gantry/alerts/open/` means a frequently succeeding unit
+  (launch-sync every 10 minutes) makes no API call unless an alert is open.
+- **Offline queue:** if GitHub is unreachable, the operation is queued as
+  JSON under `/var/lib/gantry/alerts/queue/`. Every alert run, and
+  `gantry-alert-flush.timer` (every 15 minutes, skipped when the queue is
+  empty), sends the queue oldest first before anything new, so an open
+  can never overtake an older close.
+- **Log tails** are the last 50 journal lines. They go through `redact`
+  first, which blanks token-shaped, bcrypt-shaped and `NAME=value` secret
+  lines (D31), and lines are capped at 300 characters.
+- **`gantry-secrets-check`** runs at boot. It can't alert if the alert
+  token itself is the missing secret. That case shows in `verify-host`,
+  and after 26 hours, as a missing heartbeat.
+
+### D37. Alert token expiry: 2027-03-03
+
+The token placed on 2026-12-02 expires on 2027-03-03, about 90 days
+later. The heartbeat reads the expiry from GitHub's
+`github-authentication-token-expiration` response header and opens
+`[dsouza-lab] alert token expires soon` 30 days ahead, around
+2027-02-01. The next heartbeat after a new token is in place closes it.

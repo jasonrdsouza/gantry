@@ -81,6 +81,17 @@ while read -r key path; do
   else ok "$key: $path"; fi
 done < <(sed -nE 's/^[[:space:]]*([a-z_]+_file) = "(\/.*)"$/\1 \2/p' "$cfg")
 
+echo "== alerts"
+for t in gantry-heartbeat.timer gantry-update-check.timer gantry-alert-flush.timer; do
+  check "$t active" systemctl is-active --quiet "$t"
+done
+check "alert queue empty" bash -c '[ -z "$(ls -A /var/lib/gantry/alerts/queue 2>/dev/null)" ]'
+for s in gantry-heartbeat gantry-secrets-check gantry-update-check; do
+  r=$(systemctl show -p Result --value "$s.service")
+  last=$(systemctl show -p ExecMainExitTimestamp --value "$s.service")
+  if [ -z "$last" ]; then ok "$s: not run yet this boot"; elif [ "$r" = success ]; then ok "$s: last run succeeded"; else bad "$s: last run $r"; fi
+done
+
 echo "== units"
 failed=$(systemctl --failed --no-legend --plain | awk '{print $1}' | tr '\n' ' ')
 if [ -z "$failed" ]; then ok "no failed units"; else bad "failed units: $failed"; fi

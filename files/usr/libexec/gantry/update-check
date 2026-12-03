@@ -1,0 +1,38 @@
+#!/usr/bin/bash
+# update-check: is the box actually following :stable? (spec: Host updates
+# > host-side alerts, "warns when the booted image is older than
+# [updates] max_image_age_days").
+#
+# The booted image's own age isn't the signal: builds skip unchanged images
+# (the fingerprint), so a quiet week leaves the box correctly on an old
+# image. What matters is a newer :stable the box hasn't applied. So this
+# fails when the registry's :stable differs from the booted image and was
+# published more than max_image_age_days ago (D35).
+set -euo pipefail
+# shellcheck source=lib.sh
+. /usr/libexec/gantry/lib.sh
+max=$(cfg updates max_image_age_days)
+
+st=$(bootc status --format=json)
+transport=$(jq -r '.status.booted.image.image.transport' <<< "$st")
+ref=$(jq -r '.status.booted.image.image.image' <<< "$st")
+booted=$(jq -r '.status.booted.image.imageDigest' <<< "$st")
+if [ "$transport" != registry ]; then
+  echo "update-check: booted from $transport:$ref (bring-up/dev), not a registry; nothing to compare"
+  exit 0
+fi
+
+remote=$(skopeo inspect --no-tags "docker://$ref")
+latest=$(jq -r .Digest <<< "$remote")
+created=$(jq -r .Created <<< "$remote")
+if [ "$latest" = "$booted" ]; then
+  echo "update-check: up to date with $ref ($booted)"
+  exit 0
+fi
+age=$(( ( $(date +%s) - $(date -d "$created" +%s) ) / 86400 ))
+if [ "$age" -gt "$max" ]; then
+  echo "update-check: $ref moved to $latest $age days ago (published $created), but the box still runs $booted."
+  echo "update-check: updates aren't being applied; see journalctl -u bootc-fetch-apply-updates"
+  exit 1
+fi
+echo "update-check: a newer $ref ($latest) was published $age days ago; within $max days, waiting for the update timer"
