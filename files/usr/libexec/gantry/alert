@@ -18,7 +18,7 @@ set -euo pipefail
 
 STATE=/var/lib/gantry/alerts
 QUEUE=$STATE/queue
-OPEN=$STATE/open        # marker per key with an open (or queued) issue
+OPEN=$STATE/open        # per key with an open (or queued) issue; holds its number once known
 LAST=$STATE/last        # mtime = last time we posted for that key
 RATE_LIMIT_SECONDS=3600
 HOST=$(cfg '' hostname)
@@ -29,9 +29,20 @@ mkdir -p "$QUEUE" "$OPEN" "$LAST"
 
 log() { echo "alert: $*" >&2; }
 
-# Find the open issue with exactly this title; prints its number or nothing.
+# Find the open issue for a key: first by the number remembered when we
+# opened it (GitHub's issue list lags new issues by a few seconds, so a
+# title search right after creating one can miss it), then by exact title.
+# Prints the number, or nothing if there's no open issue.
 find_issue() {
-  local title=$1 status
+  local key=$1 title=$2 num status
+  num=$(cat "$OPEN/$key" 2>/dev/null || true)
+  if [ -n "$num" ]; then
+    status=$(gh_api GET "/repos/$REPO/issues/$num")
+    [ "$status" = 200 ] || return 1
+    if jq -e --arg t "$title" '.state == "open" and .title == $t' "$GH_BODY" >/dev/null; then
+      echo "$num"; return 0
+    fi
+  fi
   status=$(gh_api GET "/repos/$REPO/issues?state=open&per_page=100")
   [ "$status" = 200 ] || return 1
   jq -r --arg t "$title" 'map(select(.title == $t and (.pull_request | not))) | .[0].number // empty' "$GH_BODY"
@@ -43,28 +54,31 @@ json() { jq -n "$@" > "$GH_BODY.req"; echo "$GH_BODY.req"; }
 # Returns 1 if GitHub couldn't be reached (the caller queues).
 post_open() {
   local key=$1 title=$2 body=$3 num status
-  num=$(find_issue "$title") || return 1
+  num=$(find_issue "$key" "$title") || return 1
   if [ -n "$num" ]; then
     if [ -e "$LAST/$key" ] && [ $(( $(date +%s) - $(stat -c %Y "$LAST/$key") )) -lt $RATE_LIMIT_SECONDS ]; then
       log "#$num already open and updated within the hour; not commenting again"
-      touch "$OPEN/$key"; return 0
+      echo "$num" > "$OPEN/$key"; return 0
     fi
     status=$(gh_api POST "/repos/$REPO/issues/$num/comments" "$(json --rawfile b "$body" '{body: $b}')")
     [ "$status" = 201 ] || { log "comment on #$num failed: HTTP $status"; return 1; }
     log "commented on #$num"
+    echo "$num" > "$OPEN/$key"
   else
     status=$(gh_api POST "/repos/$REPO/issues" \
       "$(json --arg t "$title" --rawfile b "$body" '{title: $t, body: $b, labels: ["alert"]}')")
     [ "$status" = 201 ] || { log "creating issue failed: HTTP $status"; return 1; }
-    log "opened #$(jq -r .number "$GH_BODY"): $title"
+    num=$(jq -r .number "$GH_BODY")
+    log "opened #$num: $title"
   fi
-  touch "$OPEN/$key" "$LAST/$key"
+  echo "$num" > "$OPEN/$key"
+  touch "$LAST/$key"
 }
 
 # post_resolve <key> <title> <comment>: close the open issue, if any.
 post_resolve() {
   local key=$1 title=$2 comment=$3 num status
-  num=$(find_issue "$title") || return 1
+  num=$(find_issue "$key" "$title") || return 1
   if [ -n "$num" ]; then
     status=$(gh_api POST "/repos/$REPO/issues/$num/comments" "$(json --arg b "$comment" '{body: $b}')")
     [ "$status" = 201 ] || return 1
@@ -80,7 +94,7 @@ enqueue() { # enqueue <op> <key> <title> <body-file>
   f="$QUEUE/$(date +%s%N)-$1-$2.json"
   jq -n --arg op "$1" --arg key "$2" --arg title "$3" --rawfile body "$4" \
     '{op: $op, key: $key, title: $title, body: $body}' > "$f"
-  touch "$OPEN/$2"
+  [ -e "$OPEN/$2" ] || : > "$OPEN/$2"   # keep a known issue number if we have one
   log "GitHub unreachable; queued $1 for $2"
 }
 
