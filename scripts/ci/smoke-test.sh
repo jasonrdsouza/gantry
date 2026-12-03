@@ -81,6 +81,7 @@ check "units pass systemd-analyze verify" systemd-analyze verify --man=no \
 for s in alert heartbeat update-check secrets-check; do
   check "/usr/libexec/gantry/$s"   test -x "/usr/libexec/gantry/$s"
 done
+check "alert units pass the raw unit name (%i)" bash -c 'grep -q "alert fail %i$" /usr/lib/systemd/system/alert@.service && grep -q "alert recover %i$" /usr/lib/systemd/system/recover@.service'
 check "redact hides secret values" bash -c '. /usr/libexec/gantry/lib.sh; out=$(printf "%s\n" "PRIVATE_AUTH_HASH=abc" "token github_pat_ABC123 x" | redact); ! grep -qE "abc|ABC123" <<< "$out"'
 exit $fail
 EOF

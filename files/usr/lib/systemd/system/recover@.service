@@ -1,14 +1,14 @@
-# Close the GitHub alert issue for unit %I, if one is open. Pulled in by
+# Close the GitHub alert issue for unit %i, if one is open. Pulled in by
 # OnSuccess=recover@%n.service, or started when a long-running unit comes up.
-# Makes no API call unless an alert for %I is open.
+# Makes no API call unless an alert for %i is open.
 [Unit]
-Description=Close GitHub alert for %I
+Description=Close GitHub alert for %i
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/libexec/gantry/alert recover %I
+ExecStart=/usr/libexec/gantry/alert recover %i
 LoadCredential=alert-token:/etc/gantry/secrets/alert-token
 ProtectSystem=strict
 ReadWritePaths=/var/lib/gantry/alerts
