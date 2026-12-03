@@ -8,6 +8,10 @@
 # image. What matters is a newer :stable the box hasn't applied. So this
 # fails when the registry's :stable differs from the booted image and was
 # published more than max_image_age_days ago (D35).
+#
+# Booted from a local build (the bring-up/test flow) also fails: that's fine
+# for a test, but must not quietly become the norm (D38). The alert closes
+# itself once the box is back on the registry image.
 set -euo pipefail
 # shellcheck source=lib.sh
 . /usr/libexec/gantry/lib.sh
@@ -18,8 +22,11 @@ transport=$(jq -r '.status.booted.image.image.transport' <<< "$st")
 ref=$(jq -r '.status.booted.image.image.image' <<< "$st")
 booted=$(jq -r '.status.booted.image.imageDigest' <<< "$st")
 if [ "$transport" != registry ]; then
-  echo "update-check: booted from $transport:$ref (bring-up/dev), not a registry; nothing to compare"
-  exit 0
+  want=$(cfg updates image)
+  echo "update-check: booted from a local build ($transport:$ref), not $want."
+  echo "update-check: fine while testing; when done: sudo bootc switch $want && sudo systemctl reboot,"
+  echo "update-check: then clean up: sudo podman image rm localhost/gantry:dev; sudo podman system prune -f; rm -rf /var/tmp/gantry-src"
+  exit 1
 fi
 
 remote=$(skopeo inspect --no-tags "docker://$ref")

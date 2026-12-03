@@ -9,6 +9,7 @@ set -uo pipefail
 cfg=/usr/share/gantry/host.toml
 fail=0
 ok()   { echo "ok   $*"; }
+warn() { echo "warn $*"; }
 bad()  { echo "FAIL $*"; fail=1; }
 check() { local d=$1; shift; if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fi; }
 # sshd -T prints keywords in CamelCase on current OpenSSH, so its checks are
@@ -28,6 +29,14 @@ booted=$(bootc status --format=json 2>/dev/null \
   | jq -r '.status.booted.image.image | "\(.transport):\(.image)"' 2>/dev/null)
 if [ -n "$booted" ]; then ok "booted via bootc: $booted"; else bad "bootc status: no booted image"; fi
 check "/usr is read-only" bash -c '! touch /usr/.gantry-rw-test 2>/dev/null'
+# Local builds are for testing only (D38): warn while booted from one, and
+# once back on the registry, fail on anything the test left behind.
+if [[ "$booted" == registry:* ]]; then
+  check "no leftover local gantry images" bash -c '[ -z "$(podman images -q localhost/gantry 2>/dev/null)" ]'
+  check "no leftover /var/tmp/gantry-src" test ! -e /var/tmp/gantry-src
+else
+  warn "booted from a local build; switch back to $(get updates image) when testing is done"
+fi
 
 echo "== identity"
 check "hostname is $(get '' hostname)" test "$(hostname)" = "$(get '' hostname)"

@@ -482,3 +482,26 @@ later. The heartbeat reads the expiry from GitHub's
 `github-authentication-token-expiration` response header and opens
 `[dsouza-lab] alert token expires soon` 30 days ahead, around
 2027-02-01. The next heartbeat after a new token is in place closes it.
+
+### D38. Local builds are for testing, and can't be left behind
+
+Testing a PR on the box uses the spec's bring-up flow: `podman build` on
+the box, then `bootc switch --transport containers-storage
+localhost/gantry:dev`. Nothing unmerged is published, and the previous
+deployment stays as the rollback. Jason's condition (2026-12-03): fine,
+as long as it's cleaned up and the box can't accidentally be left that
+way.
+
+- **Can't be left that way:** `gantry-update-check` (daily) fails while
+  booted from anything but a registry. The resulting alert issue says how
+  to switch back, and closes itself once the box is on `:stable` again.
+  The milestone 6 drift check covers it as well.
+- **Cleaned up:** after switching back, run `podman image rm
+  localhost/gantry:dev`, `podman system prune -f`, and `rm -rf
+  /var/tmp/gantry-src`. `verify-host` fails if those leftovers remain while
+  booted from the registry, and warns (rather than fails) while booted
+  from a local build mid-test.
+- **Signature enforcement (milestone 4b)** keeps allowing the
+  `containers-storage` transport, so this flow keeps working. Only root on
+  the box can use it, and root could change the policy anyway. The alert
+  above is what keeps it honest.
