@@ -505,3 +505,27 @@ way.
   `containers-storage` transport, so this flow keeps working. Only root on
   the box can use it, and root could change the policy anyway. The alert
   above is what keeps it honest.
+
+### D39. Bash for thin glue, Go once a script holds state or logic
+
+The host scripts started out as bash. They're mostly glue over native
+tools, readable on the box, need no build step, and fedora-bootc has no
+python. The rule since 2026-12-04:
+
+- **Bash** for scripts under ~100 lines that keep no state of their own
+  and mostly call other tools: `secrets-check`, `update-check`,
+  `heartbeat`.
+- **Go** once a script keeps state, does real logic on JSON or HTTP, or
+  needs tests to be trustworthy. The toolchain and builder stage already
+  exist, so this adds nothing to the image.
+
+`alert` crossed that line: queue, markers, rate limits, ordering, and
+two bugs that only the box caught. It's now `launch/cmd/gantry-alert`,
+installed at the same path (`/usr/libexec/gantry/alert`), with the same
+command-line interface and the same on-disk state, so units, the
+heartbeat and the box's existing state carry over unchanged. Its tests
+run against an in-memory fake of the GitHub API, which simulates the list
+lag and outages. Disabling the remembered-number lookup (the #10 bug)
+makes three of them fail. It's a separate binary from `launch`, which
+stays the experiment tool (D33). The milestone 6 drift check will likely
+start in Go for the same reasons.
