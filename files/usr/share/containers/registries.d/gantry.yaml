@@ -1,0 +1,6 @@
+# gantry images carry sigstore signatures as OCI attachments (cosign's
+# legacy format, D15); containers/image only looks for them when told to.
+# The policy that requires them is /usr/share/containers/policy.json (D40).
+docker:
+  ghcr.io/jasonrdsouza/gantry:
+    use-sigstore-attachments: true

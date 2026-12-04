@@ -32,6 +32,12 @@ check "/usr is read-only" bash -c '! touch /usr/.gantry-rw-test 2>/dev/null'
 # Local builds are for testing only (D38): warn while booted from one, and
 # once back on the registry, fail on anything the test left behind.
 if [[ "$booted" == registry:* ]]; then
+  # The box enforces signatures once switched with --enforce-container-sigpolicy (D40).
+  sig=$(bootc status --format=json 2>/dev/null | jq -r '.spec.image.signature // "none"')
+  if [ "$sig" = containerPolicy ]; then ok "signature enforcement on (containerPolicy)"
+  else bad "signature enforcement off (signature: $sig); switch with --enforce-container-sigpolicy"; fi
+  check "policy default rejects" jq -e '.default == [{"type": "reject"}]' /usr/share/containers/policy.json
+  check "no /etc policy overrides /usr" test ! -e /etc/containers/policy.json
   check "no leftover local gantry images" bash -c '[ -z "$(podman images -q localhost/gantry 2>/dev/null)" ]'
   check "no leftover /var/tmp/gantry-src" test ! -e /var/tmp/gantry-src
 else

@@ -529,3 +529,91 @@ lag and outages. Disabling the remembered-number lookup (the #10 bug)
 makes three of them fail. It's a separate binary from `launch`, which
 stays the experiment tool (D33). The milestone 6 drift check will likely
 start in Go for the same reasons.
+
+### D40. Signing with a cosign key pair, because the box can't verify keyless signatures
+
+The spec prefers keyless signing and names a key pair as the fallback
+"if keyless verification isn't supported on the host's version". It
+isn't supported. bootc verifies through containers/image (`policy.json`),
+whose keyless (`fulcio`) option can only match a certificate's
+`subjectEmail` (`prSigstoreSignedFulcio` in `policy_types.go`, and
+`fulcio_cert.go` checks only `EmailAddresses`). A GitHub Actions
+certificate identifies the workflow by a URI, with no email. An upstream
+PR adding URI support for exactly this case (containers/image#2235,
+"Accept URI for Sigstore Signed Images") was opened in January 2024,
+never merged, and closed in the August 2025 monorepo move. `cosign verify
+--certificate-identity` *does* handle such certificates, but bootc
+doesn't use cosign.
+
+So:
+- **Keys:** Jason generated the pair (2026-12-03) with a password. The
+  private key and password are the Actions secrets `COSIGN_PRIVATE_KEY` and
+  `COSIGN_PASSWORD`, with a copy of both in his password manager. The
+  public key ships in the image at `/usr/share/gantry/cosign.pub`.
+- **CI** signs with `--key env://COSIGN_PRIVATE_KEY`, still in the legacy
+  attachment format (D15), and no longer needs `id-token: write`. After
+  publishing it verifies twice: with cosign, and with the box's own
+  `policy.json` via `skopeo` (`scripts/ci/verify-signature.sh`). On every
+  run, PRs included, it confirms that policy *rejects* `sha-60a645b`, an
+  image signed keylessly before this change.
+- **Revisit** if containers/image gains URI identities: going keyless
+  again would be a `policy.json` and `build.yml` change.
+
+**Rotating the key** (if it leaks, or periodically). The box trusts only
+the key in the image it's running, so the new key has to be trusted
+before anything is signed with it:
+1. Generate a new pair. Commit the new public key alongside the old one,
+   and change the policy entry to `keyPaths: [old, new]`. CI signs this
+   image with the old key, and the box takes it.
+2. Switch the secrets to the new key. The next image is signed with the
+   new one, which the box now accepts.
+3. Remove the old public key from the policy and the image.
+
+If the key leaks, use the same procedure, but fast. A stolen key alone
+isn't enough to get an image onto the box: the attacker would also need
+write access to the GHCR package.
+
+### D41. The signature policy lives in /usr, rejects by default, and allows two exceptions
+
+Fedora 45's containers-common keeps the default policy at
+`/usr/share/containers/policy.json`, with no `/etc` copy. Lookup order is
+`~/.config`, then `/etc/containers`, then `/usr/share/containers`. Ours
+replaces that `/usr` file, as with firewalld (D26): it's immutable on the
+box, and `verify-host` fails if an `/etc/containers/policy.json` ever
+appears to shadow it. The `registries.d` entry enabling sigstore
+attachments for our repo is a new file in
+`/usr/share/containers/registries.d/`. The spec said `/etc`; spec
+updated.
+
+The policy:
+- **`default: reject`.** `bootc --enforce-container-sigpolicy` requires
+  a default that refuses unsigned images.
+- **`ghcr.io/jasonrdsouza/gantry`:** `sigstoreSigned` with our key,
+  `signedIdentity: matchRepository`. cosign signs the digest, and the box
+  pulls by tag (`:stable`), so the identity has to match the repository,
+  not the exact tag. Residual risk: someone with write access to the GHCR
+  package could point `:stable` at an *older* signed image (a rollback).
+  Signing tags wouldn't help, since every past `:stable` would carry the
+  same identity. Accepted; it needs a compromised GitHub account.
+- **`containers-storage`:** accept anything. Local builds for testing
+  (D38) need it. Only root can use it, and the daily update check alerts
+  while the box is on one.
+- **`quay.io/fedora/fedora` and `quay.io/fedora/fedora-bootc` only:**
+  accept anything. Image builds (`FROM`), `gantry-sandbox` and
+  `gantry-debug` pull these, and Fedora doesn't sign them (no `.sig` tags
+  in either repo, checked 2026-12-04), so there's no key to pin. Other
+  repos under `quay.io/fedora/` are rejected. This isn't new trust: CI
+  already builds every gantry image on an unverified
+  `fedora-bootc:<major>` and signs the result. Our signature means "built
+  by gantry's CI", not "the Fedora base is genuine", which holds for any
+  Fedora-based OS. Pinning bases by digest was rejected: it would add a
+  bump bot and delay Fedora's security fixes (Tenet 8). **Revisit** if
+  Fedora starts signing these images: switch both to `sigstoreSigned`
+  with Fedora's key.
+- The Red Hat registry entries from Fedora's default policy are kept
+  as-is. Everything else, docker.io included, is refused.
+
+`signature-test.yml` (manual only) publishes a throwaway `:sigtest`
+tag, signed or deliberately unsigned (a new digest each run), so the
+box can be shown refusing an unsigned image on **upgrade**, not just on
+switch.
