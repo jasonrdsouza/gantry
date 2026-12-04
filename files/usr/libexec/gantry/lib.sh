@@ -30,10 +30,3 @@ gh_init() {
   GH_BODY=$(mktemp) GH_HEADERS=$(mktemp)
   trap 'rm -f "$GH_BODY" "$GH_BODY.req" "$GH_HEADERS"' EXIT
 }
-
-# Lines that look like secret values never leave the box (D31).
-redact() {
-  sed -E 's/(github_pat_|ghp_|gho_|ghs_)[A-Za-z0-9_]+/[redacted]/g;
-          s/\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}/[redacted]/g;
-          s/^(.*[A-Z_]*(HASH|TOKEN|SECRET|PASSWORD|KEY)=).*/\1[redacted]/'
-}

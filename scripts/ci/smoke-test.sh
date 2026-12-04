@@ -82,7 +82,7 @@ for s in alert heartbeat update-check secrets-check; do
   check "/usr/libexec/gantry/$s"   test -x "/usr/libexec/gantry/$s"
 done
 check "alert units pass the raw unit name (%i)" bash -c 'grep -q "alert fail %i$" /usr/lib/systemd/system/alert@.service && grep -q "alert recover %i$" /usr/lib/systemd/system/recover@.service'
-check "redact hides secret values" bash -c '. /usr/libexec/gantry/lib.sh; out=$(printf "%s\n" "PRIVATE_AUTH_HASH=abc" "token github_pat_ABC123 x" | redact); ! grep -qE "abc|ABC123" <<< "$out"'
+check "alert is the Go binary"      bash -c 'head -c4 /usr/libexec/gantry/alert | grep -q ELF && /usr/libexec/gantry/alert 2>&1 | grep -q "^alert: usage:"'
 exit $fail
 EOF
 # podman replaces /etc/hostname in running containers, so read the image's
