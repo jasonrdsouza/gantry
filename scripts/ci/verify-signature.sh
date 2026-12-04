@@ -17,7 +17,10 @@ jq --arg k "$PWD/$pub" '(.transports.docker["ghcr.io/jasonrdsouza/gantry"][0].ke
   files/usr/share/containers/policy.json > "$tmp/policy.json"
 mkdir "$tmp/registries.d"
 cp files/usr/share/containers/registries.d/gantry.yaml "$tmp/registries.d/"
-pull() { skopeo --policy "$tmp/policy.json" --registries.d "$tmp/registries.d" copy --quiet "docker://$ref" "dir:$tmp/image"; }
+# Anonymous, like the box: the image is public and the box has no registry
+# credentials (spec: GHCR setup). It also keeps skopeo away from the root-
+# owned auth file that `sudo podman login` leaves in CI.
+pull() { skopeo --policy "$tmp/policy.json" --registries.d "$tmp/registries.d" copy --quiet --src-no-creds "docker://$ref" "dir:$tmp/image"; }
 
 case $mode in
   accept)
