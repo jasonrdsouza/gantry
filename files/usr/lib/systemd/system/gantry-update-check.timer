@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily check that updates are being applied
+
+[Timer]
+OnBootSec=30min
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

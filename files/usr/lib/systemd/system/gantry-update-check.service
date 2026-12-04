@@ -1,0 +1,15 @@
+# Alert if a newer :stable has gone unapplied for [updates] max_image_age_days.
+[Unit]
+Description=Check the box is following :stable
+Wants=network-online.target
+After=network-online.target
+OnFailure=alert@%n.service
+OnSuccess=recover@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/gantry/update-check
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

@@ -1,0 +1,18 @@
+# Open or update the GitHub alert issue for unit %i. (%i, not %I: %I
+# unescapes the instance, turning every "-" into "/".)
+# Pulled in by OnFailure=alert@%n.service (spec: Alerts and logging).
+# No OnFailure here: an alert about the alerter would loop.
+[Unit]
+Description=GitHub alert for %i
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/gantry/alert fail %i
+LoadCredential=alert-token:/etc/gantry/secrets/alert-token
+ProtectSystem=strict
+ReadWritePaths=/var/lib/gantry/alerts
+ProtectHome=read-only
+PrivateTmp=yes
+NoNewPrivileges=yes

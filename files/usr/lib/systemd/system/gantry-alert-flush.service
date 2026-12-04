@@ -1,0 +1,16 @@
+# Send alerts queued while GitHub was unreachable, oldest first.
+[Unit]
+Description=Send queued GitHub alerts
+Wants=network-online.target
+After=network-online.target
+ConditionDirectoryNotEmpty=/var/lib/gantry/alerts/queue
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/gantry/alert flush
+LoadCredential=alert-token:/etc/gantry/secrets/alert-token
+ProtectSystem=strict
+ReadWritePaths=/var/lib/gantry/alerts
+ProtectHome=read-only
+PrivateTmp=yes
+NoNewPrivileges=yes

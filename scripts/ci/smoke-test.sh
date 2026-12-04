@@ -67,6 +67,22 @@ check "admin has subgid range"     grep -qx "$u:524288:65536" /etc/subgid
 check "gantry-debug installed"     bash -c 'test -x /usr/bin/gantry-debug && bash -n /usr/bin/gantry-debug'
 check "gantry-sandbox installed"   bash -c 'test -x /usr/bin/gantry-sandbox && bash -n /usr/bin/gantry-sandbox'
 check "gantry-sandbox refuses root" bash -c '! gantry-sandbox true 2>/dev/null'
+# Alerts and checks (milestone 4).
+for u in gantry-alert-flush.timer gantry-heartbeat.timer gantry-update-check.timer gantry-secrets-check.service; do
+  check "$u enabled (preset)"      systemctl is-enabled --quiet "$u"
+done
+for u in bootc-fetch-apply-updates.service ostree-boot-complete.service gantry-heartbeat.service gantry-update-check.service gantry-secrets-check.service caddy.service; do
+  # systemctl show needs a running manager; cat reads the unit and drop-ins.
+  check "$u alerts on failure"     bash -c "systemctl cat $u 2>/dev/null | grep -qx 'OnFailure=alert@%n.service'"
+done
+check "units pass systemd-analyze verify" systemd-analyze verify --man=no \
+  alert@caddy.service.service recover@caddy.service.service gantry-alert-flush.service \
+  gantry-heartbeat.service gantry-update-check.service gantry-secrets-check.service
+for s in alert heartbeat update-check secrets-check; do
+  check "/usr/libexec/gantry/$s"   test -x "/usr/libexec/gantry/$s"
+done
+check "alert units pass the raw unit name (%i)" bash -c 'grep -q "alert fail %i$" /usr/lib/systemd/system/alert@.service && grep -q "alert recover %i$" /usr/lib/systemd/system/recover@.service'
+check "redact hides secret values" bash -c '. /usr/libexec/gantry/lib.sh; out=$(printf "%s\n" "PRIVATE_AUTH_HASH=abc" "token github_pat_ABC123 x" | redact); ! grep -qE "abc|ABC123" <<< "$out"'
 exit $fail
 EOF
 # podman replaces /etc/hostname in running containers, so read the image's

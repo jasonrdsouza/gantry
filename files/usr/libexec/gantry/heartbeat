@@ -1,0 +1,59 @@
+#!/usr/bin/bash
+# heartbeat: daily proof of life (spec: Alerts and logging > Heartbeat).
+#  1. Write the HEARTBEAT repo variable: time, booted image digest and
+#     version. heartbeat-check.yml opens an issue if it goes stale (> 26 h),
+#     which covers what the box can't report itself: dead hardware, an
+#     outage, an update that never booted.
+#  2. Re-enable any disabled workflow. GitHub disables schedules in a
+#     public repo after 60 days without activity (variable writes don't
+#     count), and the box's timer runs outside GitHub's scheduler.
+#  3. Open an issue 30 days before the alert token expires; close it once
+#     a renewed token is in place.
+set -euo pipefail
+# shellcheck source=lib.sh
+. /usr/libexec/gantry/lib.sh
+gh_init
+REPO=$(cfg alerts repo)
+HOST=$(cfg '' hostname)
+
+digest=$(bootc status --format=json | jq -r '.status.booted.image.imageDigest // "unknown"')
+version=$(. /usr/lib/os-release && echo "${IMAGE_VERSION:-unknown}")
+value="$(date -u +%Y-%m-%dT%H:%M:%SZ) $digest $version"
+req=$(mktemp); trap 'rm -f "$req" "$GH_BODY" "$GH_HEADERS"' EXIT
+jq -n --arg v "$value" '{name: "HEARTBEAT", value: $v}' > "$req"
+
+status=$(gh_api PATCH "/repos/$REPO/actions/variables/HEARTBEAT" "$req")
+if [ "$status" = 404 ]; then status=$(gh_api POST "/repos/$REPO/actions/variables" "$req"); fi
+case "$status" in
+  204|201) echo "heartbeat: HEARTBEAT = $value" ;;
+  *) echo "heartbeat: writing HEARTBEAT failed: HTTP $status" >&2; exit 1 ;;
+esac
+
+# Token expiry, from the header GitHub sends with every fine-grained token call.
+expires=$(sed -n 's/^github-authentication-token-expiration: *//Ip' "$GH_HEADERS" | tr -d '\r')
+title="[$HOST] alert token expires soon"
+if [ -n "$expires" ]; then
+  days=$(( ( $(date -d "$expires" +%s) - $(date +%s) ) / 86400 ))
+  echo "heartbeat: alert token expires $expires ($days days)"
+  if [ "$days" -le 30 ]; then
+    body=$(mktemp)
+    printf '%s\n' "The box's alert token expires on **$expires** ($days days)." "" \
+      "Create a new fine-grained token with the same scope (repo \`$REPO\` only; Issues, Variables and Actions read/write) and replace \`$(cfg alerts token_file)\` on the box. Steps: README, \"Secrets\"." \
+      "" "This issue closes itself at the next heartbeat after the new token is in place." > "$body"
+    /usr/libexec/gantry/alert open token-expiry "$title" "$body"; rm -f "$body"
+  else
+    /usr/libexec/gantry/alert resolve token-expiry "$title" "Renewed: the alert token now expires $expires."
+  fi
+fi
+
+# Re-enable disabled workflows.
+status=$(gh_api GET "/repos/$REPO/actions/workflows?per_page=100")
+[ "$status" = 200 ] || { echo "heartbeat: listing workflows failed: HTTP $status" >&2; exit 1; }
+jq -r '.workflows[] | select(.state != "active") | "\(.id)\t\(.path)\t\(.state)"' "$GH_BODY" > "$req.wf"
+while IFS=$'\t' read -r id path state; do
+  status=$(gh_api PUT "/repos/$REPO/actions/workflows/$id/enable")
+  if [ "$status" = 204 ]; then echo "heartbeat: re-enabled $path (was $state)"
+  else echo "heartbeat: re-enabling $path failed: HTTP $status" >&2; rm -f "$req.wf"; exit 1; fi
+done < "$req.wf"
+rm -f "$req.wf"
+echo "heartbeat: workflows all active"

@@ -236,7 +236,7 @@ ssh_keys = ["ssh-ed25519 AAAA... jason@laptop"]  # public keys, safe to commit
 [updates]
 image = "ghcr.io/jasonrdsouza/<slug>:stable"
 reboot_window = ""           # empty: reboot whenever an update lands; e.g. "04:00-05:00"
-max_image_age_days = 7       # alert if the booted image is older than this
+max_image_age_days = 7       # alert if a newer :stable has gone unapplied this long (D35)
 
 [caddy]
 domain = "lab.dsouza.io"     # experiments get <name>.<domain>
@@ -435,7 +435,7 @@ The host tracks `ghcr.io/jasonrdsouza/<slug>:stable` and updates itself on the s
 - **Timer:** keep `bootc-fetch-apply-updates.timer` enabled with its defaults. If \[updates\] reboot\_window is set, a rendered drop-in limits update reboots to that window; empty keeps the stock behavior.
 - **Signature enforcement:** the host accepts only images signed by this repo's workflow. The image ships `/etc/containers/policy.json` and a `registries.d` entry requiring a sigstore signature for `ghcr.io/jasonrdsouza/<slug>`; bootc's docs call enabling signatures a very good idea, but it isn't the default. The first switch uses `bootc switch --enforce-container-sigpolicy`. Confirm in the VM that an unsigned image is refused, both on switch and on upgrade. If keyless verification isn't supported on the host's version, use a cosign key pair: the public key goes in the image, the private key in a GitHub Actions secret.
 - **Services come back on their own:** every unit is enabled, uses `Restart=on-failure`, and network-dependent units wait on `network-online.target`.
-- **Host-side alerts:** add `OnFailure=` to the update service, plus a daily check that warns when the booted image is older than \[updates\] max\_image\_age\_days. Both go through the alert path in Alerts and logging.
+- **Host-side alerts:** add `OnFailure=` to the update service, plus a daily check that warns when a newer `:stable` has gone unapplied for more than \[updates\] max\_image\_age\_days (not the booted image's own age, which is legitimately old after a quiet week; D35). Both go through the alert path in Alerts and logging.
 - **Health and rollback:** no greenboot. bootc's docs describe no automatic rollback, so this stays on the well-traveled path. `ostree-boot-complete.service` fails when a staged update didn't finalize, and that failure goes through the alert path like any other unit; the heartbeat covers a box that never comes back. Rollback is manual: `bootc rollback`, or the previous entry in the boot menu.
 - **Measure the reboot:** record the time from reboot to all services ready in the README, and note the BIOS settings that shorten it.
 

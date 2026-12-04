@@ -1,0 +1,70 @@
+# Opens an alert issue when the box's daily heartbeat goes stale, and
+# closes it when the heartbeat resumes. Covers what the box can't report
+# itself: dead hardware, a power outage, an update that never booted.
+# Spec: docs/spec.md (CI workflows > heartbeat-check.yml).
+name: heartbeat-check
+
+on:
+  schedule:
+    - cron: "17 */6 * * *" # every 6 hours
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: heartbeat-check
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # host.toml, for the hostname
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      HEARTBEAT: ${{ vars.HEARTBEAT }}
+      MAX_AGE_HOURS: 26
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: host.toml
+          sparse-checkout-cone-mode: false
+
+      - name: Check the heartbeat
+        run: |
+          host=$(sed -n 's/^hostname = "\(.*\)".*/\1/p' host.toml)
+          title="[$host] heartbeat missing"
+          # HEARTBEAT = "<UTC time> <image digest> <image version>", written daily by the box.
+          beat=${HEARTBEAT%% *}
+          if [ -n "$beat" ] && ts=$(date -u -d "$beat" +%s 2>/dev/null); then
+            age=$(( ( $(date -u +%s) - ts ) / 3600 ))
+          else
+            age=-1
+          fi
+          echo "heartbeat: ${HEARTBEAT:-<unset>} (age ${age}h, limit ${MAX_AGE_HOURS}h)"
+
+          existing=$(gh issue list --state open --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+
+          if [ "$age" -ge 0 ] && [ "$age" -le "$MAX_AGE_HOURS" ]; then
+            if [ -n "$existing" ]; then
+              gh issue close "$existing" --comment "Heartbeat resumed: \`$HEARTBEAT\` ($RUN_URL)"
+            fi
+            exit 0
+          fi
+
+          if [ "$age" -lt 0 ]; then why="No readable HEARTBEAT variable."; else why="Last heartbeat was ${age} hours ago."; fi
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "Still missing. $why ($RUN_URL)"
+          else
+            gh label create alert --color D93F0B --description "Something on the box is broken right now" --force
+            gh issue create --title "$title" --label alert --body "$(printf '%s\n' \
+              "**$host** hasn't sent its daily heartbeat in over ${MAX_AGE_HOURS} hours. $why" "" \
+              "Last value: \`${HEARTBEAT:-<unset>}\`" "" \
+              "Likely causes: the box is off or unreachable, an update didn't boot, or the alert token is missing or expired." \
+              "Check the serial console (README, \"Recovery\") or \`ssh $host journalctl -u gantry-heartbeat\`." "" \
+              "This issue closes itself when the heartbeat resumes. Run: $RUN_URL")"
+          fi
