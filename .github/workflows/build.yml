@@ -145,15 +145,15 @@ jobs:
         with:
           cosign-release: v3.1.6
 
-      # Order matters: push the immutable sha tag, sign that digest, and only
-      # then move :<major> and :stable to it, so the box can never see an
-      # unsigned :stable.
-      - name: Push, sign, tag
+      # Order matters (D42): push the immutable sha tag, sign that digest,
+      # verify it the way the box will, and only then move :<major> and
+      # :stable. An image the enforcing box would refuse is never published
+      # where the box looks; the box keeps running and this build fails loudly.
+      - name: Push and sign
         id: push
         if: steps.cmp.outputs.push == 'true'
         env:
           SHORT: ${{ steps.meta.outputs.short }}
-          MAJOR: ${{ steps.meta.outputs.major }}
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: |
@@ -168,16 +168,28 @@ jobs:
           cosign sign --yes --key env://COSIGN_PRIVATE_KEY \
             --new-bundle-format=false --use-signing-config=false "$IMAGE@$digest"
 
-          for tag in "$MAJOR" stable; do
-            sudo skopeo copy --preserve-digests "docker://$IMAGE@$digest" "docker://$IMAGE:$tag"
-          done
-
-      # After publishing: cosign with the public key, and the box's own
-      # policy (policy.json + registries.d from the repo), which is what
-      # bootc enforces on the box.
-      - name: Verify signature (cosign and the box's policy)
+      # Before any tag the box follows moves: cosign with the public key, then
+      # an anonymous pull with the box's own policy (policy.json + registries.d
+      # from the repo), which is exactly what bootc enforces.
+      - name: Verify the signed digest as the box would
         if: steps.cmp.outputs.push == 'true'
-        run: scripts/ci/verify-signature.sh accept "$IMAGE:stable"
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: scripts/ci/verify-signature.sh accept "$IMAGE@$DIGEST"
+
+      - name: Move :<major> and :stable to the verified digest
+        if: steps.cmp.outputs.push == 'true'
+        env:
+          MAJOR: ${{ steps.meta.outputs.major }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          for tag in "$MAJOR" stable; do
+            sudo skopeo copy --preserve-digests "docker://$IMAGE@$DIGEST" "docker://$IMAGE:$tag"
+          done
+          # The tags must now resolve to exactly the verified digest.
+          moved=$(skopeo inspect --no-tags --no-creds "docker://$IMAGE:stable" | jq -r .Digest)
+          [ "$moved" = "$DIGEST" ] || { echo "::error:::stable is $moved, expected $DIGEST"; exit 1; }
+          echo ":$MAJOR and :stable now point at $DIGEST"
 
       - name: Summary
         if: always()

@@ -617,3 +617,22 @@ The policy:
 tag, signed or deliberately unsigned (a new digest each run), so the
 box can be shown refusing an unsigned image on **upgrade**, not just on
 switch.
+
+### D42. Verify before publishing, not after
+
+The first key-signed publish (#16's merge) moved `:stable` and *then*
+failed its box-policy check. The failure was a CI credentials problem,
+not the signature, but it showed an ordering weakness. If signing ever
+broke in a way cosign accepts but the box's policy refuses (a cosign
+update changing the signature format, say), CI would already have
+published an image the enforcing box rejects. The box would sit on its
+old image, and we'd only hear about it from the 7-day update check.
+
+`build.yml` now pushes the immutable `sha-` tag, signs that digest,
+verifies **the digest** with cosign and with an anonymous pull under the
+box's own policy, and only then moves `:<major>` and `:stable`, checking
+afterwards that `:stable` resolves to exactly the verified digest. A
+failure leaves `:stable` where it was and opens `build failed on main`.
+The policy pull is anonymous (`--src-no-creds`), like the box's. That
+also avoids the root-owned `auth.json` left by `sudo podman login`,
+which caused the original failure.
