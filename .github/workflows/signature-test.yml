@@ -1,0 +1,72 @@
+# Publishes a throwaway :sigtest tag, signed with the repo key or
+# deliberately unsigned, so the box's signature enforcement can be shown
+# refusing an unsigned image on upgrade as well as on switch (spec: Host
+# updates > Signature enforcement). Manual only; never touches :stable.
+#
+# The image is the current :stable plus a unique label, so every run has a
+# new digest: an unsigned run can't reuse an earlier run's signature.
+name: signature-test
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Sign the :sigtest image with the repo key, or leave it unsigned
+        type: choice
+        options: [signed, unsigned]
+        required: true
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/jasonrdsouza/gantry
+  PODMAN: sudo podman
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build :sigtest from :stable
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | $PODMAN login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo "FROM $IMAGE:stable" > "$RUNNER_TEMP/Containerfile"
+          $PODMAN build --pull=always --label "io.github.jasonrdsouza.gantry.sigtest=$MODE-$GITHUB_RUN_ID" \
+            -t localhost/gantry:sigtest -f "$RUNNER_TEMP/Containerfile" "$RUNNER_TEMP"
+          $PODMAN push --digestfile "$RUNNER_TEMP/digest" localhost/gantry:sigtest "docker://$IMAGE:sigtest"
+          echo "pushed $IMAGE:sigtest@$(cat "$RUNNER_TEMP/digest") ($MODE)"
+
+      - name: Install cosign
+        if: inputs.mode == 'signed'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - name: Sign
+        if: inputs.mode == 'signed'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          cosign sign --yes --key env://COSIGN_PRIVATE_KEY \
+            --new-bundle-format=false --use-signing-config=false "$IMAGE@$(cat "$RUNNER_TEMP/digest")"
+
+      - name: Check it against the box's policy
+        run: |
+          if [ "$MODE" = signed ]; then
+            scripts/ci/verify-signature.sh accept "$IMAGE:sigtest"
+          else
+            scripts/ci/verify-signature.sh reject "$IMAGE:sigtest"
+          fi

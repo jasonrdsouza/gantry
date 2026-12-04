@@ -83,6 +83,16 @@ for s in alert heartbeat update-check secrets-check; do
 done
 check "alert units pass the raw unit name (%i)" bash -c 'grep -q "alert fail %i$" /usr/lib/systemd/system/alert@.service && grep -q "alert recover %i$" /usr/lib/systemd/system/recover@.service'
 check "alert is the Go binary"      bash -c 'head -c4 /usr/libexec/gantry/alert | grep -q ELF && /usr/libexec/gantry/alert 2>&1 | grep -q "^alert: usage:"'
+# Signature policy (milestone 4b).
+pol=/usr/share/containers/policy.json
+check "policy.json is valid JSON"   jq -e . $pol
+check "policy default rejects"      jq -e '.default == [{"type": "reject"}]' $pol
+check "gantry must be key-signed"   jq -e '.transports.docker["ghcr.io/jasonrdsouza/gantry"][0] | .type == "sigstoreSigned" and .keyPath == "/usr/share/gantry/cosign.pub"' $pol
+check "public key shipped"          bash -c 'grep -q "BEGIN PUBLIC KEY" /usr/share/gantry/cosign.pub'
+check "local builds allowed (D38)"  jq -e '.transports["containers-storage"][""][0].type == "insecureAcceptAnything"' $pol
+check "quay.io/fedora allowed"      jq -e '.transports.docker["quay.io/fedora"][0].type == "insecureAcceptAnything"' $pol
+check "no /etc policy shadows ours" test ! -e /etc/containers/policy.json
+check "sigstore attachments on"     grep -q "use-sigstore-attachments: true" /usr/share/containers/registries.d/gantry.yaml
 exit $fail
 EOF
 # podman replaces /etc/hostname in running containers, so read the image's

@@ -35,7 +35,6 @@ jobs:
     permissions:
       contents: read
       packages: write # push to GHCR
-      id-token: write # keyless cosign signing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -96,6 +95,11 @@ jobs:
           $PODMAN rmi localhost/gantry:bad > /dev/null
           echo "image checks correctly rejected the bad image"
 
+      # Every run, PRs included: the box's policy must refuse an image that
+      # isn't signed by the key. sha-60a645b was signed keylessly, before D40.
+      - name: Box policy rejects unsigned images
+        run: scripts/ci/verify-signature.sh reject "$IMAGE:sha-60a645b"
+
       - name: Smoke test
         run: scripts/ci/smoke-test.sh localhost/gantry:build
 
@@ -150,28 +154,30 @@ jobs:
         env:
           SHORT: ${{ steps.meta.outputs.short }}
           MAJOR: ${{ steps.meta.outputs.major }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: |
           $PODMAN push --digestfile "$RUNNER_TEMP/digest" localhost/gantry:final "docker://$IMAGE:sha-$SHORT"
           digest=$(cat "$RUNNER_TEMP/digest")
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-          # Legacy sigstore attachments, not cosign v3's default bundle format:
-          # the host verifies with containers/image (policy.json +
-          # use-sigstore-attachments), which reads only the legacy format.
-          cosign sign --yes --new-bundle-format=false --use-signing-config=false "$IMAGE@$digest"
+          # Signed with the repo's cosign key (D40): the box's containers/image
+          # can't verify keyless GitHub-workflow identities. Legacy sigstore
+          # attachments, not cosign v3's default bundle format, because
+          # containers/image reads only the legacy format (D15).
+          cosign sign --yes --key env://COSIGN_PRIVATE_KEY \
+            --new-bundle-format=false --use-signing-config=false "$IMAGE@$digest"
 
           for tag in "$MAJOR" stable; do
             sudo skopeo copy --preserve-digests "docker://$IMAGE@$digest" "docker://$IMAGE:$tag"
           done
 
-      - name: Verify signature
+      # After publishing: cosign with the public key, and the box's own
+      # policy (policy.json + registries.d from the repo), which is what
+      # bootc enforces on the box.
+      - name: Verify signature (cosign and the box's policy)
         if: steps.cmp.outputs.push == 'true'
-        run: |
-          cosign verify --new-bundle-format=false \
-            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/build.yml@refs/heads/main" \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-            "$IMAGE:stable" > /dev/null
-          echo "signature on :stable verified"
+        run: scripts/ci/verify-signature.sh accept "$IMAGE:stable"
 
       - name: Summary
         if: always()

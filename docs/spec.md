@@ -184,7 +184,7 @@ Jason has already settled most of the design. Confirm the decided items in one p
 │   ├── usr/share/<slug>/                # host.toml copy and rendered config
 │   ├── usr/lib/tmpfiles.d/<slug>.conf   # every /var directory
 │   ├── usr/lib/sysusers.d/<slug>.conf   # service users
-│   └── etc/                   # only drop-ins for software that reads /etc alone (sshd_config.d, containers policy)
+│   └── etc/                   # only drop-ins for software that reads /etc alone (sshd_config.d, sudoers.d)
 ├── install/
 │   ├── image-builder.toml     # install-time disk options only; users and keys come from host.toml
 │   └── secrets.example        # secret names, paths, owners; no values
@@ -397,14 +397,14 @@ Each night the box writes one age-encrypted tar.gz of its state and uploads it t
 
 ## CI workflows
 
-Five workflows. Scheduled runs fail silently by default, so every failure opens or updates a GitHub issue.
+Five workflows, plus the manual `signature-test.yml` (D41). Scheduled runs fail silently by default, so every failure opens or updates a GitHub issue.
 
 ### build.yml
 
 - **Triggers:** push to `main`, pull requests (build and test only, no push), a daily schedule, and manual dispatch.
 - **Steps:** gitleaks → build with `FEDORA_MAJOR` and `IMAGE_VERSION` args → lint and image checks (State and secrets) → smoke test (run the image as a container; check `os-release` and that key packages are present) → push → sign by digest with cosign. amd64 only, since every host (GCP now, an x86 mini PC later) is amd64.
 - **Tags:** three per build, pushed from `main` only. `stable` is what the host tracks, so moving it is what triggers an update. `<major>` (e.g. `43`) follows the newest build for that Fedora version and stays put after a major bump, as the escape hatch (`bootc switch gantry:43`). `sha-<short>` never moves and ties the image to its commit. Everyday rollback uses `bootc rollback`, not tags; dates live in the image's version label.
-- **Permissions:** `contents: read`, `packages: write`, `id-token: write` (for keyless signing). Use `GITHUB_TOKEN`, not a personal access token.
+- **Permissions:** `contents: read`, `packages: write`. Use `GITHUB_TOKEN`, not a personal access token, to push; signing uses the `COSIGN_PRIVATE_KEY` secret (D40).
 - **Don't reboot the box for nothing.** Rebuilds aren't byte-reproducible, so a daily push would make a new digest and a daily reboot even when nothing changed. After building, compute a fingerprint: the sorted `rpm -qa` list from the built image, plus a hash of the image's inputs from the repo (`Containerfile`, `files/`, and `host.toml` with its `[[experiment]]` entries removed). Store it as an image label. Before pushing, read the label on the current `:stable` with `skopeo inspect`; if it matches, skip the push and the job still succeeds. Excluding `[[experiment]]` matters: `launch-sync` reads those from git, so adding an experiment must never rebuild the image or reboot the box.
 - **On failure:** open or update an issue labelled `build-failed`.
 
@@ -433,7 +433,7 @@ Five workflows. Scheduled runs fail silently by default, so every failure opens 
 The host tracks `ghcr.io/jasonrdsouza/<slug>:stable` and updates itself on the stock bootc timer, rebooting automatically. Jason chose this.
 
 - **Timer:** keep `bootc-fetch-apply-updates.timer` enabled with its defaults. If \[updates\] reboot\_window is set, a rendered drop-in limits update reboots to that window; empty keeps the stock behavior.
-- **Signature enforcement:** the host accepts only images signed by this repo's workflow. The image ships `/etc/containers/policy.json` and a `registries.d` entry requiring a sigstore signature for `ghcr.io/jasonrdsouza/<slug>`; bootc's docs call enabling signatures a very good idea, but it isn't the default. The first switch uses `bootc switch --enforce-container-sigpolicy`. Confirm in the VM that an unsigned image is refused, both on switch and on upgrade. If keyless verification isn't supported on the host's version, use a cosign key pair: the public key goes in the image, the private key in a GitHub Actions secret.
+- **Signature enforcement:** the host accepts only images signed by this repo's key (D40: the host's containers/image can't verify keyless GitHub-workflow identities, so the key-pair fallback below is in use). The image ships `/usr/share/containers/policy.json` (default reject; D41) and a `/usr/share/containers/registries.d` entry requiring a sigstore signature for `ghcr.io/jasonrdsouza/<slug>`; bootc's docs call enabling signatures a very good idea, but it isn't the default. The first switch uses `bootc switch --enforce-container-sigpolicy`. Confirm in the VM that an unsigned image is refused, both on switch and on upgrade. If keyless verification isn't supported on the host's version, use a cosign key pair: the public key goes in the image, the private key in a GitHub Actions secret.
 - **Services come back on their own:** every unit is enabled, uses `Restart=on-failure`, and network-dependent units wait on `network-online.target`.
 - **Host-side alerts:** add `OnFailure=` to the update service, plus a daily check that warns when a newer `:stable` has gone unapplied for more than \[updates\] max\_image\_age\_days (not the booted image's own age, which is legitimately old after a quiet week; D35). Both go through the alert path in Alerts and logging.
 - **Health and rollback:** no greenboot. bootc's docs describe no automatic rollback, so this stays on the well-traveled path. `ostree-boot-complete.service` fails when a staged update didn't finalize, and that failure goes through the alert path like any other unit; the heartbeat covers a box that never comes back. Rollback is manual: `bootc rollback`, or the previous entry in the boot menu.
@@ -467,7 +467,7 @@ GHCR needs almost no setup: the workflow's built-in token publishes, and a publi
 2. Run `build.yml` once from `main`. The package appears under Jason's GitHub profile in Packages, linked to the repo through the `org.opencontainers.image.source` label.
 3. In the package settings, confirm visibility is Public. A package pushed by a public repo's workflow and linked to it inherits the repo's visibility (D22); if it shows Private, set it to Public.
 4. Verify an anonymous pull from a machine that isn't logged in: `podman pull ghcr.io/jasonrdsouza/<slug>:stable`.
-5. Verify the signature: `cosign verify` against the workflow identity succeeds.
+5. Verify the signature: `cosign verify --key files/usr/share/gantry/cosign.pub` succeeds, and so does a pull with the box's own policy (`scripts/ci/verify-signature.sh accept`; D40).
 6. **No pull credentials anywhere:** the image is public, so the box pulls anonymously, and `/etc/ostree/auth.json` is never created.
 
 ## Install and bring-up
