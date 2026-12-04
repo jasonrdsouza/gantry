@@ -598,9 +598,18 @@ The policy:
 - **`containers-storage`:** accept anything. Local builds for testing
   (D38) need it. Only root can use it, and the daily update check alerts
   while the box is on one.
-- **`quay.io/fedora`:** accept anything. Image builds (`FROM`),
-  `gantry-sandbox` and `gantry-debug` pull Fedora's images, which aren't
-  sigstore-signed for us to pin. Same trust as before this change.
+- **`quay.io/fedora/fedora` and `quay.io/fedora/fedora-bootc` only:**
+  accept anything. Image builds (`FROM`), `gantry-sandbox` and
+  `gantry-debug` pull these, and Fedora doesn't sign them (no `.sig` tags
+  in either repo, checked 2026-12-04), so there's no key to pin. Other
+  repos under `quay.io/fedora/` are rejected. This isn't new trust: CI
+  already builds every gantry image on an unverified
+  `fedora-bootc:<major>` and signs the result. Our signature means "built
+  by gantry's CI", not "the Fedora base is genuine", which holds for any
+  Fedora-based OS. Pinning bases by digest was rejected: it would add a
+  bump bot and delay Fedora's security fixes (Tenet 8). **Revisit** if
+  Fedora starts signing these images: switch both to `sigstoreSigned`
+  with Fedora's key.
 - The Red Hat registry entries from Fedora's default policy are kept
   as-is. Everything else, docker.io included, is refused.
 

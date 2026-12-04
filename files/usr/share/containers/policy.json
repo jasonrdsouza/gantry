@@ -15,7 +15,12 @@
                     }
                 }
             ],
-            "quay.io/fedora": [
+            "quay.io/fedora/fedora": [
+                {
+                    "type": "insecureAcceptAnything"
+                }
+            ],
+            "quay.io/fedora/fedora-bootc": [
                 {
                     "type": "insecureAcceptAnything"
                 }

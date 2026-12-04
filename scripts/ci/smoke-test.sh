@@ -90,7 +90,8 @@ check "policy default rejects"      jq -e '.default == [{"type": "reject"}]' $po
 check "gantry must be key-signed"   jq -e '.transports.docker["ghcr.io/jasonrdsouza/gantry"][0] | .type == "sigstoreSigned" and .keyPath == "/usr/share/gantry/cosign.pub"' $pol
 check "public key shipped"          bash -c 'grep -q "BEGIN PUBLIC KEY" /usr/share/gantry/cosign.pub'
 check "local builds allowed (D38)"  jq -e '.transports["containers-storage"][""][0].type == "insecureAcceptAnything"' $pol
-check "quay.io/fedora allowed"      jq -e '.transports.docker["quay.io/fedora"][0].type == "insecureAcceptAnything"' $pol
+check "Fedora's two repos allowed"  jq -e '[.transports.docker["quay.io/fedora/fedora","quay.io/fedora/fedora-bootc"][0].type] == ["insecureAcceptAnything","insecureAcceptAnything"]' $pol
+check "not all of quay.io/fedora"   jq -e '.transports.docker | has("quay.io/fedora") | not' $pol
 check "no /etc policy shadows ours" test ! -e /etc/containers/policy.json
 check "sigstore attachments on"     grep -q "use-sigstore-attachments: true" /usr/share/containers/registries.d/gantry.yaml
 exit $fail
