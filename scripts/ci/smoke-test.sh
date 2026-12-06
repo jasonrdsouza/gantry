@@ -98,7 +98,7 @@ check "sigstore attachments on"     grep -q "use-sigstore-attachments: true" /us
 check "SELinux module installed"    bash -c 'semodule -l | grep -qx gantry'
 fc=/etc/selinux/targeted/contexts/files/file_contexts
 check "Caddy may read rendered routes" grep -qE '^/var/cache/launch/caddy\(/\.\*\)\?\s.*:httpd_config_t:' $fc
-check "Caddy may read static releases" grep -qE '^/var/cache/launch/releases\(/\.\*\)\?\s.*:httpd_sys_content_t:' $fc
+check "Caddy and systemd may read releases" grep -qE '^/var/cache/launch/releases\(/\.\*\)\?\s.*:usr_t:' $fc
 check "launch@ alerts on failure"   grep -qx 'OnFailure=alert@%n.service' /usr/lib/systemd/system/launch@.service
 check "launch@ is sandboxed"        bash -c 'for k in DynamicUser=yes ProtectSystem=strict ProtectHome=yes PrivateTmp=yes NoNewPrivileges=yes CapabilityBoundingSet= "StateDirectory=launch/%i"; do grep -qx "$k" /usr/lib/systemd/system/launch@.service || exit 1; done'
 mkdir -p /run/systemd/system/launch@smoke.service.d /var/cache/launch/caddy /tmp/exp

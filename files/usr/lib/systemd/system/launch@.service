@@ -12,9 +12,10 @@ Description=launch experiment %i
 Wants=network-online.target
 After=network-online.target
 OnFailure=alert@%n.service
-# A crash loop ends in "failed" after 5 starts in 10 minutes, which opens
-# one alert issue; launch-sync retries the unit on its next run, and closes
-# the issue once the experiment is up and healthy at a sync.
+# Every failed start triggers alert@, which opens one issue and then adds
+# at most one comment an hour. After 5 failed starts in 10 minutes systemd
+# stops retrying; launch-sync retries on its next run, and closes the issue
+# once the experiment is up and healthy at a sync (D49).
 StartLimitIntervalSec=10min
 StartLimitBurst=5
 

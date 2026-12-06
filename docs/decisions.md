@@ -743,8 +743,15 @@ loopback ports works.)
 The fix is a two-rule CIL module,
 `files/usr/share/selinux/packages/gantry/gantry.cil`, installed at build
 with `semodule -n -i`. It labels `/var/cache/launch/caddy` as
-`httpd_config_t` and `/var/cache/launch/releases` as
-`httpd_sys_content_t`, and nothing else. Fedora bootc keeps the policy
+`httpd_config_t` (Caddy's config type) and `/var/cache/launch/releases`
+as `usr_t`, and nothing else. Releases were first labeled
+`httpd_sys_content_t`, and a box test showed systemd (`init_t`) then
+can't follow the `current` symlink to start an experiment
+(`status=200/CHDIR`). `usr_t`, the label of read-only content in `/usr`,
+is readable by both Caddy and systemd, and fits what a release is:
+read-only code. Tested on the box with both labels (2026-12-06): a
+sandboxed experiment and a static site both served through Caddy with
+real certificates, and no denials. Fedora bootc keeps the policy
 store in `/etc/selinux` (`store-root`), so the module ships like any
 `/etc` default and updates with the image. New files inherit their
 directory's label. A release moved in from elsewhere keeps its old
@@ -779,7 +786,10 @@ a build or an experiment.
   `host.toml`, a failed build or a failed health check alerts at once.
 - **Crash-loop recovery means healthy at a sync.** A long-running unit
   has no "success" event, and every restart of a crash-looping app is a
-  start. So `launch@` alerts through `OnFailure=` when the start limit is
-  hit, and launch-sync closes the issue (`gantry-alert resolve`) once the
-  experiment is active and its health check passes. It also clears the
-  failed state, so the experiment is retried on each sync.
+  start. `launch@` alerts through `OnFailure=`, which fires on every
+  failed start, not only when the start limit is hit (seen on the box:
+  #21). The alert's hourly limit keeps that to one issue and at most one
+  comment an hour. launch-sync closes the issue (`gantry-alert
+  resolve`) once the experiment is active and its health check passes.
+  It also clears the failed state, so an experiment that hit the start
+  limit is retried on each sync.
