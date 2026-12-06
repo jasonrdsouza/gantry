@@ -108,6 +108,11 @@ printf 'smoke.example.test {\n\timport gantry_common\n\timport gantry_private\n\
 check "Caddyfile imports experiment routes" bash -c 'env PRIVATE_AUTH_HASH="$0" caddy adapt --config /usr/share/gantry/Caddyfile | jq -e "[.. | .host? // empty | .[]] | index(\"smoke.example.test\")"' "$hash"
 printf 'name = "smoke"\nbuild = "go build -o bin/smoke ."\nrun = "./bin/smoke"\n' > /tmp/exp/launch.toml
 check "launch validate-manifest"    launch validate-manifest /tmp/exp
+check "launch-sync.timer enabled (preset)" systemctl is-enabled --quiet launch-sync.timer
+check "launch-sync alerts and recovers" bash -c 'systemctl cat launch-sync.service | grep -qx "OnFailure=alert@%n.service" && systemctl cat launch-sync.service | grep -qx "OnSuccess=recover@%n.service"'
+check "sync interval from host.toml" bash -c 'grep -qx "OnUnitInactiveSec=$(sed -n "s/^[[:space:]]*sync_interval = \"\(.*\)\".*/\1/p" /usr/share/gantry/host.toml)" /usr/lib/systemd/system/launch-sync.timer.d/gantry-interval.conf'
+check "launch-sync passes systemd-analyze verify" systemd-analyze verify --man=no launch-sync.service launch-sync.timer
+check "launch sync is documented"   bash -c 'launch help | grep -q "rollback --clear"'
 exit $fail
 EOF
 # podman replaces /etc/hostname in running containers, so read the image's

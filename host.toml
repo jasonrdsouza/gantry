@@ -54,7 +54,7 @@ token_file = "/etc/gantry/secrets/alert-token"
 [launch]
 sync_interval = "10min"
 keep_releases = 3
-repo_token_file = ""            # set to /etc/gantry/secrets/launch-repo-token if a repo is private
+repo_token_file = "/etc/gantry/secrets/launch-repo-token"  # moonshots is private (D48)
 memory_max = "512M"             # defaults for every experiment
 cpu_quota = "100%"
 

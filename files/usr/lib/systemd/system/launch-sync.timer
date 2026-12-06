@@ -1,0 +1,13 @@
+# Runs launch-sync shortly after boot (rendering units and routes into /run
+# and starting every experiment from its cached release, network or not),
+# then [launch] sync_interval after each run finishes (a drop-in rendered
+# from host.toml: launch-sync.timer.d/gantry-interval.conf).
+[Unit]
+Description=launch: sync experiments with host.toml on main
+
+[Timer]
+OnBootSec=15s
+OnUnitInactiveSec=10min
+
+[Install]
+WantedBy=timers.target
