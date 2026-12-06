@@ -636,3 +636,18 @@ failure leaves `:stable` where it was and opens `build failed on main`.
 The policy pull is anonymous (`--src-no-creds`), like the box's. That
 also avoids the root-owned `auth.json` left by `sudo podman login`,
 which caused the original failure.
+
+### D43. Merges don't close issues; recovery does
+
+GitHub's "auto-close issues with merged linked pull requests" setting is
+**off** (Jason, 2026-12-04). It turned out to matter when #18's
+description said "closes #17": merging it closed the `build failed on
+main` issue before the build ran, so the alert system's own close path,
+with its "Recovered: <run>" comment, never ran. Every issue this repo
+produces should close on the system's state, not on a merge: a unit
+succeeding, a build passing, the heartbeat resuming, and later, the box
+running the new Fedora. Belt and braces: PR text never uses closing
+keywords next to alert issue numbers.
+
+Acceptance evidence is collected in `docs/acceptance.md` as milestones
+land, so milestone 8 re-checks it rather than reconstructing it.
