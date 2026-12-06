@@ -34,10 +34,9 @@ func FirewallZone(h *hostcfg.Host) File {
 	return File{Path: "usr/lib/firewalld/zones/public.xml", Mode: 0o644, Content: b.String()}
 }
 
-// Caddyfile renders the host's Caddy config. Per-experiment routes are
-// added by `launch render` in milestone 5; until then the only site is the
-// host's own private status page, which proves certificates, the port-80
-// redirect and basic auth end to end (D27).
+// Caddyfile renders the host's Caddy config: global options, the shared
+// snippets, the host's own private status page (D27), and an import of the
+// per-experiment sites `launch render` writes on the box (D46).
 func Caddyfile(h *hostcfg.Host) File {
 	c := `# Rendered from host.toml [caddy] at image build by ` + "`launch render-image`" + `.
 # Do not edit: change host.toml in git. Check with: caddy validate --config <this file>
@@ -54,10 +53,16 @@ func Caddyfile(h *hostcfg.Host) File {
 	}
 }
 
-# Every site: HSTS keeps browsers on HTTPS after the first visit, and
-# access logs go to stderr, which is the journal.
+# Every site: HSTS keeps browsers on HTTPS after the first visit, standard
+# security headers, and access logs to stderr, which is the journal.
 (gantry_common) {
-	header Strict-Transport-Security "max-age=31536000"
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "SAMEORIGIN"
+		-Server
+	}
 	log
 }
 
@@ -75,6 +80,11 @@ func Caddyfile(h *hostcfg.Host) File {
 	import gantry_private
 	respond "` + h.Hostname + ` ok" 200
 }
+
+# Experiments: one site each, rendered on the box by ` + "`launch render`" + `
+# from host.toml and each launch.toml (D46). A glob matching nothing is
+# fine, so Caddy starts before the first sync and with no experiments.
+import ` + CaddyDir + `/*.caddy
 `
 	return File{Path: "usr/share/gantry/Caddyfile", Mode: 0o644, Content: c}
 }

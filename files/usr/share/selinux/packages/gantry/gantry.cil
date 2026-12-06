@@ -1,0 +1,9 @@
+; gantry's SELinux file contexts (D47). Caddy runs confined as httpd_t,
+; which can't read var_t, the default label under /var/cache. These two
+; rules label only what Caddy must read: the routes `launch render` writes,
+; and the releases it serves for static experiments. Nothing else changes.
+;
+; Installed at image build with `semodule -n -i`. Check on the box:
+;   semodule -l | grep gantry; matchpathcon /var/cache/launch/caddy/x
+(filecon "/var/cache/launch/caddy(/.*)?" any (system_u object_r httpd_config_t ((s0) (s0))))
+(filecon "/var/cache/launch/releases(/.*)?" any (system_u object_r httpd_sys_content_t ((s0) (s0))))

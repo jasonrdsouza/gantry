@@ -272,7 +272,7 @@ token_file = "/etc/gantry/secrets/alert-token"
 [launch]
 sync_interval = "10min"
 keep_releases = 3
-git_token_file = ""          # path to a read-only token for private experiment repos, if any
+repo_token_file = ""         # path to a read-only token for private experiment repos, if any (D48)
 memory_max = "512M"          # defaults for every experiment
 cpu_quota = "100%"
 
@@ -323,9 +323,10 @@ Each experiment's folder (the repo root, or its folder in moonshots) holds a `la
 - `name`: unique on the box; also the hostname prefix.
 - `build`: the command that produces the runnable output, e.g. `go build -o bin/app .`
 - `run`: the command to start it. It must listen on `$PORT` (assigned by `launch`) and should serve `/healthz`.
+- `health`: optional path checked after each deploy, default `/healthz`; it must answer 2xx within 30 seconds (D44).
 - `static`: instead of `run`, a directory Caddy serves as files. Covers single-page apps with no backend.
 - `env`: non-secret environment variables.
-- `secrets`: names of secret files the service needs, mounted from `/etc/<slug>/secrets/<name>/`.
+- `secrets`: names of secret files the service needs, from `/etc/<slug>/secrets/<name>/<secret>`, passed with `LoadCredential=` and read at `$CREDENTIALS_DIRECTORY/<secret>` (D44).
 - `backup`: optional command that writes a consistent snapshot (e.g. `sqlite3 .backup`) before the nightly backup.
 - `public`: not set here. Exposure is the host's decision, so public = true goes on the experiment's \[\[experiment\]\] entry in host.toml. A commit to an experiment repo can't make itself public.
 
@@ -337,7 +338,7 @@ Each experiment's folder (the repo root, or its folder in moonshots) holds a `la
 - **Swap on success:** only after a successful build, point `/var/cache/launch/releases/<name>/current` at the new release, restart the service, check `/healthz`, and record the deployed hash. A failed build or health check leaves (or puts back) the previous release and raises an alert.
 - **Rollback:** Keep the last \[launch\] keep\_releases releases per experiment (default 3). `launch rollback <name>` points `current` at the previous release and restarts. It stays pinned until the next change to that folder, or until Jason clears the pin.
 - **Run:** a template unit, `launch@<name>.service`, runs `current` with `DynamicUser=yes`, `StateDirectory=launch/<name>` (its only writable data path, separate from releases), `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `NoNewPrivileges=yes`, all capabilities dropped, MemoryMax and CPUQuota from the \[launch\] defaults or the experiment's own override, and `Restart=on-failure`. Exposure (public) also comes from the experiment's host.toml entry.
-- **Routing:** `launch render` writes a Caddy route per experiment (`reverse_proxy` to its port, or `file_server` for `static`) and reloads Caddy.
+- **Routing:** `launch render` writes a Caddy route per experiment (`reverse_proxy` to its port, or `file_server` for `static`) and restarts Caddy when the routes changed; there's no reload, because Caddy's admin API is off (D31, D46).
 - **Reconcile:** `launch-sync.timer` runs every \[launch\] sync\_interval (default 10 minutes), and `launch sync` runs it on demand. It reads `host.toml` from `main`: new entries are cloned, built and started; removed entries are stopped, with their data kept until Jason purges it; existing entries go through change detection.
 - **State is split by the systemd convention.** Everything derived (clones, releases, deployed hashes, rollback pins) lives under `/var/cache/launch`, systemd's place for regenerable data; losing it costs a rebuild, never a decision, and it isn't backed up. Each experiment's own data lives in its `StateDirectory`, reached at `/var/lib/launch/<name>` (with `DynamicUser`, a symlink into `/var/lib/private/launch/`). That's the only experiment data worth backing up.
 - **Toolchain changes rebuild everything.** Each release records the toolchain versions it was built with. After an update reboot, `launch-sync` compares them with the booted image's `toolchains.txt` and rebuilds every experiment whose toolchain changed, even if its folder didn't. Security fixes in Go or Node reach running experiments within one sync of the reboot.
@@ -356,7 +357,7 @@ The box serves the internet on 80 and 443 from day one, and nothing else. SSH st
 - **Experiments are private by default, behind basic auth.** For `public = false`, the rendered Caddy route wraps the experiment in Caddy's built-in `basic_auth`, the same pattern Jason uses on dsouza-server today. One shared credential covers all private experiments: the username is `[caddy] private_user` in `host.toml`, and the bcrypt hash is a host secret that reaches Caddy as an environment variable (`EnvironmentFile=`). The file is /etc/\<slug>/secrets/caddy.env (root-owned, mode 0600, holding only PRIVATE\_AUTH\_HASH, single-quoted because bcrypt hashes contain $), loaded by a caddy.service drop-in that ships in the image. Caddy is the one documented exception to LoadCredential=, because the Caddyfile reads secrets through environment variables. The hash is never in git, since a hash in a public repo can be attacked offline. Use a long random password, since there's no rate limiting. Private experiments work from anywhere and still get real certificates, because Caddy answers certificate challenges before auth. `public = true` drops the auth. Hostnames appear in public certificate logs either way, so names are never a secret.
 - **Public hardening:** public experiments get standard security headers and access logging to the journal. Resource limits come from each experiment's systemd sandbox (MemoryMax plus a CPUQuota). Rate limiting would need a third-party Caddy module, so it's out of v1.
 - **DNS:** a wildcard record (`*.<domain>`) pointing at the host's public address, so new experiments need no DNS changes. Use a dedicated subdomain (e.g. lab.dsouza.io) so the wildcard never catches names meant for other hosts. Names with no experiment get no site block and no certificate, so the wildcard adds no attack surface (on-demand TLS stays off). The one exception is the host's own private status page, `<hostname>.<domain>` (D27). On GCP that's a reserved static external IP. At home it's the home IP, with 80 and 443 forwarded on the router.
-- **Experiment ports** are bound to `127.0.0.1`, so only Caddy can reach them. Caddy's config lives in the OS repo and imports the per-experiment routes `launch` renders.
+- **Experiment ports** (10000–10999, D45) are bound to `127.0.0.1`, so only Caddy can reach them; `SocketBindAllow=` limits each experiment to listening on its own port. Caddy's config lives in the OS repo and imports the per-experiment routes `launch` renders.
 - **Host check:** verify-host.sh fails if anything other than 22, 80 and 443 listens on a non-loopback address.
 
 ## State and secrets

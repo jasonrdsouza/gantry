@@ -110,7 +110,7 @@ patches and minors automatically. The line is Node 26 ("Lithium", Active
 LTS since October 2026, supported into 2029); the interview said 24, but 26
 had already become the current LTS, and starting on the newest line
 postpones the first major move the longest. The read-only
-token path (`[launch] git_token_file`) is built in v1 so private repos
+token path (`[launch] git_token_file`, renamed `repo_token_file` in D48) is built in v1 so private repos
 work; it stays empty if every experiment repo is public.
 
 ### D9. Admin: `jason`, starting with the Mac mini's key
@@ -651,3 +651,135 @@ keywords next to alert issue numbers.
 
 Acceptance evidence is collected in `docs/acceptance.md` as milestones
 land, so milestone 8 re-checks it rather than reconstructing it.
+
+## Milestone 5
+
+### D44. The `launch.toml` schema
+
+The spec's starting fields, with the details it left to the agent:
+
+- **`name`**: lowercase letters, digits and hyphens, starting with a
+  letter, at most 24 characters. It becomes the hostname label, the unit
+  `launch@<name>` and the dynamic user `launch-<name>`, and user names are
+  limited to 31 characters. It must be unique on the box and can't be the
+  host's own status page name (D27).
+- **`build`**: optional (a static site may need none), run with
+  `/usr/bin/sh -c` in the release directory. It may span several lines.
+- **`run`** or **`static`**, exactly one. `run` is a single line, run
+  with `/usr/bin/sh -c` so `./bin/app --flag` works. `static` is a clean
+  path inside the experiment's folder, served by Caddy with an
+  `index.html` fallback for single-page apps.
+- **`health`** (new): the path checked after a deploy, default
+  `/healthz`. It must return 2xx within 30 seconds, or the deploy is
+  rolled back. Static experiments have no health check. It's a field
+  rather than a fixed path so an app that can't serve `/healthz` can name
+  another path, rather than skipping the check.
+- **`env`**: non-secret variables. Names that launch or systemd set
+  (`PORT`, `HOST`, `HOME`, `PATH`, `STATE_DIRECTORY`, ...) are refused, as
+  are names that look like secrets (`*_TOKEN`, `*SECRET`, `*PASSWORD`,
+  `*API_KEY`, ...): those belong in `secrets`, so the value stays out of
+  git.
+- **`secrets`**: file names under `/etc/gantry/secrets/<name>/`, passed
+  with `LoadCredential=`, so the experiment reads
+  `$CREDENTIALS_DIRECTORY/<secret>` and the value never enters its
+  environment.
+- **`backup`**: kept for milestone 6.
+- **`public`** is refused with a pointer to `host.toml`: a commit to an
+  experiment can't make itself public.
+
+Unknown keys are errors, as in `host.toml`. `launch validate-manifest
+<dir>` runs the same check by hand.
+
+### D45. Experiment ports: 10000–10999, recorded, and enforced
+
+Each experiment gets the lowest free port from 10000 upward, and keeps
+it across syncs (recorded in `/var/cache/launch`). The range is above
+1024 because experiments have no capabilities, below Linux's ephemeral
+range (32768+), and clear of the ports common tools default to. If the
+cache is lost, ports may be reassigned; that's harmless because routes
+and units are rendered from the same allocation. Ports something else
+already uses are skipped.
+
+The unit sets `PORT` and `HOST=127.0.0.1` (a hint many frameworks
+read), and `SocketBindAllow=tcp:<port>` plus `SocketBindDeny=any`, so an
+experiment can listen on its own port and nothing else. Binding to
+0.0.0.0 on that port is still possible; the firewall drops it from
+outside, and verify-host flags any non-loopback listener.
+
+### D46. Where launch's rendered files live
+
+- **Unit drop-ins:**
+  `/run/systemd/system/launch@<name>.service.d/50-launch.conf`, holding
+  the command, port, env, secrets and limits. `/run` is wiped at boot, and
+  launch-sync rewrites the drop-ins on every run, including the first
+  one after boot. So nothing is written to `/etc`, nothing can drift
+  there, and a removed experiment leaves no stale unit config. The
+  sandbox itself is the same for every experiment, so it lives in the
+  image's `launch@.service` template, where CI checks it.
+- **Caddy sites:** `/var/cache/launch/caddy/<name>.caddy`, imported by the
+  image's Caddyfile with a glob. A glob that matches nothing is fine, so
+  Caddy starts before the first sync.
+- **Clones, releases, ports, deployed hashes, pins:** `/var/cache/launch/`,
+  regenerable (the spec's state split). Clones and launch's records are
+  hidden from experiments (`InaccessiblePaths=`).
+
+Routes change only when experiments are added, removed or change
+exposure, and then launch-sync restarts Caddy (a second or two for every
+site). A reload would need the admin API, which stays off (D31).
+
+The shared header snippet now also sends `X-Content-Type-Options`,
+`Referrer-Policy` and `X-Frame-Options: SAMEORIGIN` and drops `Server`
+(spec: "public hardening"). It applies to every site, private ones
+included, since there's no reason to treat them differently.
+
+### D47. A small SELinux module so Caddy can read launch's files
+
+Caddy runs confined as `httpd_t`. Tested on the box (2026-12-06):
+`httpd_t` can't read files labeled `var_t`, the default under
+`/var/cache`, so it couldn't read rendered routes or serve static
+releases. (`httpd_can_network_connect` is already on, so proxying to
+loopback ports works.)
+
+The fix is a two-rule CIL module,
+`files/usr/share/selinux/packages/gantry/gantry.cil`, installed at build
+with `semodule -n -i`. It labels `/var/cache/launch/caddy` as
+`httpd_config_t` and `/var/cache/launch/releases` as
+`httpd_sys_content_t`, and nothing else. Fedora bootc keeps the policy
+store in `/etc/selinux` (`store-root`), so the module ships like any
+`/etc` default and updates with the image. New files inherit their
+directory's label. A release moved in from elsewhere keeps its old
+label, so launch-sync runs `restorecon -R` on it after the move.
+
+Alternatives rejected:
+- Rendering routes into `/etc/caddy/Caddyfile.d`, which already has the
+  right label, writes to `/etc` and would trip the drift check.
+- Disabling SELinux for Caddy, or `setenforce 0`, removes a real layer.
+- `semanage fcontext` needs the Python tooling in the image.
+
+### D48. The private-repo token is `launch-repo-token`
+
+`[launch] git_token_file` is renamed `repo_token_file`, and the file is
+`/etc/gantry/secrets/launch-repo-token` (root:root 0600). The name says
+who uses it (launch) and for what (reading repos), the same pattern as
+`alert-token`, which writes alert issues. It's a fine-grained token with
+Contents: read-only on the private experiment repos (moonshots is
+private) and nothing else. Only launch-sync's `git fetch` uses it, never
+a build or an experiment.
+
+### D49. Sync behaviour, decided before it's built
+
+- **`launch add` and `rm` open a PR.** `main` requires a PR (the
+  ruleset), so they commit to a branch `launch/add-<name>` (or
+  `launch/rm-<name>`) and run `gh pr create --fill` with auto-merge on.
+  Once CI validates `host.toml`, the PR merges itself, and the box picks
+  it up within one sync. Experiment-only changes don't change the image
+  fingerprint, so nothing is published and nothing reboots.
+- **Fetch failures alert after 3 in a row** (about 30 minutes), so short
+  GitHub outages don't open and close issues all day. An invalid
+  `host.toml`, a failed build or a failed health check alerts at once.
+- **Crash-loop recovery means healthy at a sync.** A long-running unit
+  has no "success" event, and every restart of a crash-looping app is a
+  start. So `launch@` alerts through `OnFailure=` when the start limit is
+  hit, and launch-sync closes the issue (`gantry-alert resolve`) once the
+  experiment is active and its health check passes. It also clears the
+  failed state, so the experiment is retried on each sync.

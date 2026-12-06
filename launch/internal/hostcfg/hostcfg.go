@@ -88,11 +88,11 @@ type Alerts struct {
 }
 
 type Launch struct {
-	SyncInterval string `toml:"sync_interval"`
-	KeepReleases int    `toml:"keep_releases"`
-	GitTokenFile string `toml:"git_token_file"`
-	MemoryMax    string `toml:"memory_max"`
-	CPUQuota     string `toml:"cpu_quota"`
+	SyncInterval  string `toml:"sync_interval"`
+	KeepReleases  int    `toml:"keep_releases"`
+	RepoTokenFile string `toml:"repo_token_file"`
+	MemoryMax     string `toml:"memory_max"`
+	CPUQuota      string `toml:"cpu_quota"`
 }
 
 type Experiment struct {
@@ -118,7 +118,7 @@ var required = [][]string{
 	{"backup", "paths"}, {"backup", "logs"}, {"backup", "credentials_file"},
 	{"drift", "schedule"}, {"drift", "etc_allow"}, {"drift", "var_allow"}, {"drift", "home_allow"},
 	{"alerts", "repo"}, {"alerts", "token_file"},
-	{"launch", "sync_interval"}, {"launch", "keep_releases"}, {"launch", "git_token_file"},
+	{"launch", "sync_interval"}, {"launch", "keep_releases"}, {"launch", "repo_token_file"},
 	{"launch", "memory_max"}, {"launch", "cpu_quota"},
 }
 
@@ -342,7 +342,7 @@ func (h *Host) validate() []string {
 	if h.Launch.KeepReleases < 2 {
 		add("launch.keep_releases", "must be at least 2, so a rollback target exists")
 	}
-	errs = append(errs, secretPath("launch.git_token_file", h.Launch.GitTokenFile, true)...)
+	errs = append(errs, secretPath("launch.repo_token_file", h.Launch.RepoTokenFile, true)...)
 	errs = append(errs, limits("launch", h.Launch.MemoryMax, h.Launch.CPUQuota, false)...)
 
 	// [[experiment]]
