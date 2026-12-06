@@ -1,0 +1,9 @@
+# Rendered by `launch render` from host.toml and the experiment's launch.toml.
+# Do not edit: rewritten on every sync. Source: github.com/example/site@main
+# public (host.toml)
+site.lab.dsouza.io {
+	import gantry_common
+	root * /var/cache/launch/releases/site/current/dist
+	try_files {path} {path}/ /index.html
+	file_server
+}

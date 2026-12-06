@@ -8,9 +8,10 @@ import (
 	"testing"
 
 	"github.com/jasonrdsouza/gantry/launch/internal/hostcfg"
+	"github.com/jasonrdsouza/gantry/launch/internal/manifest"
 )
 
-var update = flag.Bool("update", false, "rewrite golden files in testdata/image/")
+var update = flag.Bool("update", false, "rewrite golden files in testdata/")
 
 func fixture(t *testing.T) *hostcfg.Host {
 	t.Helper()
@@ -140,5 +141,73 @@ func TestRebootWindow(t *testing.T) {
 			!strings.Contains(f.Content, "OnBootSec=\nOnUnitInactiveSec=\n") {
 			t.Errorf("%s:\n%s", c.window, f.Content)
 		}
+	}
+}
+
+// Golden test for the files `launch render` writes on the box, for one
+// private service (with env, a secret and a limit override) and one public
+// static site. Reviewed as plain text in testdata/runtime/.
+func TestExperimentGolden(t *testing.T) {
+	h := fixture(t)
+	svc, err := manifest.Parse([]byte(`
+name = "hello"
+build = "go build -o bin/hello ."
+run = "./bin/hello --greeting \"hi $USER\" --pct 50%"
+secrets = ["api-key"]
+
+[env]
+GREETING = "hello \"world\" 100%"
+LOG_LEVEL = "debug"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := manifest.Parse([]byte("name = \"site\"\nbuild = \"npm ci && npm run build\"\nstatic = \"dist\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []File
+	files = append(files, Experiment(h, Deployed{
+		Entry:    hostcfg.Experiment{Repo: "github.com/example/moonshots", Path: "hello", Branch: "main", MemoryMax: "1G"},
+		Manifest: svc, Port: 10000,
+	})...)
+	files = append(files, Experiment(h, Deployed{
+		Entry:    hostcfg.Experiment{Repo: "github.com/example/site", Branch: "main", Public: true},
+		Manifest: site,
+	})...)
+	if len(files) != 3 {
+		t.Fatalf("got %d files, want 3 (static sites get no unit drop-in)", len(files))
+	}
+	for _, f := range files {
+		golden(t, filepath.Join("testdata", "runtime", filepath.FromSlash(f.Path)), f.Content)
+	}
+}
+
+func golden(t *testing.T, file, got string) {
+	t.Helper()
+	if *update {
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatalf("%v (run with -update to create)", err)
+	}
+	if got != string(want) {
+		t.Errorf("%s differs from golden:\n--- got\n%s--- want\n%s", file, got, want)
+	}
+}
+
+func TestUnitEscape(t *testing.T) {
+	if got, want := unitEscape(`a "b" \c 5% $HOME`, true), `a \"b\" \\c 5%% $$HOME`; got != want {
+		t.Errorf("command: got %q, want %q", got, want)
+	}
+	if got, want := unitEscape(`5% $HOME`, false), `5%% $HOME`; got != want {
+		t.Errorf("value: got %q, want %q", got, want)
 	}
 }

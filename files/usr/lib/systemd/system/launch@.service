@@ -1,0 +1,66 @@
+# launch@<name>.service: one experiment, run from its current release.
+#
+# This template holds the sandbox, which is the same for every experiment.
+# What differs (command, port, env, secrets, limits) comes from the drop-in
+# `launch render` writes at /run/systemd/system/launch@<name>.service.d/
+# on every sync (D46); `systemctl cat launch@<name>` shows both. Without a
+# drop-in there's no ExecStart, so the unit can't start by accident.
+#
+# Never enabled: launch-sync starts and stops these to match host.toml.
+[Unit]
+Description=launch experiment %i
+Wants=network-online.target
+After=network-online.target
+OnFailure=alert@%n.service
+# Every failed start triggers alert@, which opens one issue and then adds
+# at most one comment an hour. After 5 failed starts in 10 minutes systemd
+# stops retrying; launch-sync retries on its next run, and closes the issue
+# once the experiment is up and healthy at a sync (D49).
+StartLimitIntervalSec=10min
+StartLimitBurst=5
+
+[Service]
+Type=exec
+Restart=on-failure
+RestartSec=5s
+
+# Its own user, allocated by systemd and never reused by another experiment.
+DynamicUser=yes
+User=launch-%i
+# The only writable data path: /var/lib/launch/<name>, backed up nightly.
+StateDirectory=launch/%i
+Environment=HOME=/var/lib/launch/%i
+WorkingDirectory=/var/cache/launch/releases/%i/current
+UMask=0077
+
+# Read-only everywhere else, no home directories, private /tmp and /dev.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+# Clones (private repo code) and launch's own records stay out of reach.
+InaccessiblePaths=-/var/cache/launch/src -/var/cache/launch/state
+# Other processes on the box are invisible.
+ProtectProc=invisible
+ProcSubset=pid
+
+# No privileges, no capabilities, nothing that changes the host.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# Not MemoryDenyWriteExecute: Node's JIT needs writable executable memory.

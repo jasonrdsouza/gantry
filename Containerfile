@@ -95,6 +95,13 @@ COPY --from=launch /out/rootfs/ /
 RUN awk '$1 == "enable" || $1 == "disable" { print $2 }' \
       /usr/lib/systemd/system-preset/40-gantry.preset | xargs systemctl preset
 
+# SELinux file contexts so Caddy (httpd_t) can read launch's rendered routes
+# and static releases (D47). The policy store is in /etc/selinux on Fedora
+# bootc (store-root), so the module ships like any /etc default; -n skips
+# loading it into the build container's kernel.
+RUN semodule -n -i /usr/share/selinux/packages/gantry/gantry.cil \
+ && semodule -l | grep -qx gantry
+
 # Toolchain manifest: launch-sync rebuilds experiments when this changes,
 # and it's mirrored in an image label for a quick look at exposure.
 RUN printf 'go %s\nnode %s\n' "${GO_VERSION}" "${NODE_VERSION}" > /usr/share/gantry/toolchains.txt

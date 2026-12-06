@@ -7,8 +7,10 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/jasonrdsouza/gantry/launch/internal/hostcfg"
+	"github.com/jasonrdsouza/gantry/launch/internal/manifest"
 	"github.com/jasonrdsouza/gantry/launch/internal/render"
 )
 
@@ -22,6 +24,8 @@ commands:
   host-config <host.toml>  print host.toml without [[experiment]] entries (what the image ships)
   render-image <host.toml> <root>
                            write the build-time config files (users, sshd, ...) under <root>
+  validate-manifest <dir|launch.toml>
+                           check an experiment's launch.toml
   version                  print the launch version
 `
 
@@ -48,6 +52,27 @@ func main() {
 		if err := render.Write(args[1], render.Image(h)); err != nil {
 			fatal("render-image: %v", err)
 		}
+	case "validate-manifest":
+		if len(args) != 1 {
+			fatal("usage: launch validate-manifest <dir|launch.toml>")
+		}
+		file := args[0]
+		if st, err := os.Stat(file); err == nil && st.IsDir() {
+			file = filepath.Join(file, manifest.File)
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			fatal("%v", err)
+		}
+		m, err := manifest.Parse(data)
+		if err != nil {
+			fatal("%s is invalid:\n%v", file, err)
+		}
+		kind := "run: " + m.Run
+		if m.Static != "" {
+			kind = "static: " + m.Static
+		}
+		fmt.Printf("%s: ok (%s; %s)\n", file, m.Name, kind)
 	case "version":
 		fmt.Println(version)
 	case "-h", "--help", "help":

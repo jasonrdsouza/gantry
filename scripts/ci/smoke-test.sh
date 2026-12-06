@@ -94,6 +94,20 @@ check "Fedora's two repos allowed"  jq -e '[.transports.docker["quay.io/fedora/f
 check "not all of quay.io/fedora"   jq -e '.transports.docker | has("quay.io/fedora") | not' $pol
 check "no /etc policy shadows ours" test ! -e /etc/containers/policy.json
 check "sigstore attachments on"     grep -q "use-sigstore-attachments: true" /usr/share/containers/registries.d/gantry.yaml
+# launch (milestone 5).
+check "SELinux module installed"    bash -c 'semodule -l | grep -qx gantry'
+fc=/etc/selinux/targeted/contexts/files/file_contexts
+check "Caddy may read rendered routes" grep -qE '^/var/cache/launch/caddy\(/\.\*\)\?\s.*:httpd_config_t:' $fc
+check "Caddy and systemd may read releases" grep -qE '^/var/cache/launch/releases\(/\.\*\)\?\s.*:usr_t:' $fc
+check "launch@ alerts on failure"   grep -qx 'OnFailure=alert@%n.service' /usr/lib/systemd/system/launch@.service
+check "launch@ is sandboxed"        bash -c 'for k in DynamicUser=yes ProtectSystem=strict ProtectHome=yes PrivateTmp=yes NoNewPrivileges=yes CapabilityBoundingSet= "StateDirectory=launch/%i"; do grep -qx "$k" /usr/lib/systemd/system/launch@.service || exit 1; done'
+mkdir -p /run/systemd/system/launch@smoke.service.d /var/cache/launch/caddy /tmp/exp
+printf '[Service]\nEnvironment=PORT=10000\nSocketBindAllow=tcp:10000\nSocketBindDeny=any\nExecStart=/usr/bin/sh -c "sleep 1"\n' > /run/systemd/system/launch@smoke.service.d/50-launch.conf
+check "launch@ passes systemd-analyze verify" systemd-analyze verify --man=no launch@smoke.service
+printf 'smoke.example.test {\n\timport gantry_common\n\timport gantry_private\n\treverse_proxy 127.0.0.1:10000\n}\n' > /var/cache/launch/caddy/smoke.caddy
+check "Caddyfile imports experiment routes" bash -c 'env PRIVATE_AUTH_HASH="$0" caddy adapt --config /usr/share/gantry/Caddyfile | jq -e "[.. | .host? // empty | .[]] | index(\"smoke.example.test\")"' "$hash"
+printf 'name = "smoke"\nbuild = "go build -o bin/smoke ."\nrun = "./bin/smoke"\n' > /tmp/exp/launch.toml
+check "launch validate-manifest"    launch validate-manifest /tmp/exp
 exit $fail
 EOF
 # podman replaces /etc/hostname in running containers, so read the image's
