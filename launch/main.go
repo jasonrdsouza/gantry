@@ -42,7 +42,7 @@ on the box:
                            an experiment's logs, or its builds' with --build
 
 on the box (sudo):
-  shell <name>             a shell inside the experiment's own sandbox
+  shell <name>             a shell inside the experiment's own sandbox (commands from stdin if piped)
   sync                     run launch-sync now and show its log
   rebuild <name>           rebuild an experiment at the next sync, even if unchanged; sync
   rollback <name>          pin an experiment to its previous release until its folder changes; sync

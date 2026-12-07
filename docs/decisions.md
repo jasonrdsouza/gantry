@@ -793,7 +793,8 @@ a build or an experiment.
   failed start, not only when the start limit is hit (seen on the box:
   #21). The alert's hourly limit keeps that to one issue and at most one
   comment an hour. launch-sync closes the issue (`gantry-alert
-  resolve`) once the experiment is active and its health check passes.
+  resolve`) once the experiment is active and its health check passes
+  (and, since D57, it has run 10 minutes without a restart).
   It also clears the failed state, so an experiment that hit the start
   limit is retried on each sync.
 
@@ -968,3 +969,17 @@ was published (#28). The layer now removes `/boot/*` and
 `/var/lib/rpm-state` along with dnf's other leftovers. Keeping the
 upgrade is still right: it's how kernel fixes reach the box between
 base image rebuilds.
+
+### D57. A crash loop counts as recovered after 10 stable minutes
+
+D49 said a crash-looping experiment has recovered when it's active and
+healthy at a sync. On the box, that closed the issue too early. The
+sync found the unit failed (start limit hit), restarted it, and its
+health check passed in the seconds before the next crash. So the issue
+closed, and the next crash opened a new one: a slow crash loop would
+have opened and closed an issue every sync. launch-sync now resolves
+`launch@<name>`'s issue only when the unit is healthy *and* has been
+active for at least 10 minutes without a restart (systemd's
+`ActiveEnterTimestamp`, which every restart resets, including
+`Restart=on-failure`'s). A fixed experiment's issue therefore closes one
+or two syncs after the fix deploys, not at once.

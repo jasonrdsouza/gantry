@@ -156,7 +156,17 @@ func cmdShell(args []string) {
 	if err != nil {
 		fatal("%s isn't deployed (no %s); see launch ls", name, dropIn)
 	}
-	argv := []string{"systemd-run", "--pty", "--wait", "--collect", "--quiet",
+	// With a terminal, an interactive shell; otherwise (a script piped
+	// in) a shell reading commands from stdin.
+	tty := false
+	if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
+		tty = true
+	}
+	mode, shell := "--pipe", []string{"/bin/bash", "--norc", "-s"}
+	if tty {
+		mode, shell = "--pty", []string{"/bin/bash", "--norc", "-i"}
+	}
+	argv := []string{"systemd-run", mode, "--wait", "--collect", "--quiet",
 		fmt.Sprintf("--unit=launch-shell-%s-%d", name, os.Getpid()),
 		"--description=launch shell " + name}
 	for _, p := range sandbox.Properties(name, tmpl, di) {
@@ -165,7 +175,7 @@ func cmdShell(args []string) {
 	if t := os.Getenv("TERM"); t != "" {
 		argv = append(argv, "--setenv=TERM="+t)
 	}
-	argv = append(argv, "/bin/bash", "--norc", "-i")
+	argv = append(argv, shell...)
 	fmt.Fprintf(os.Stderr, "Shell in %s's sandbox, as user launch-%s, in its current release.\n"+
 		"Writable: /var/lib/launch/%s only. Exit to leave.\n", name, name, name)
 	execv(argv)

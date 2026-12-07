@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -20,6 +21,8 @@ type System interface {
 	Active(unit string) bool
 	// UnitState is the unit's ActiveState: active, failed, inactive, ...
 	UnitState(unit string) string
+	// ActiveSince is when the unit last became active (zero if unknown).
+	ActiveSince(unit string) time.Time
 	Restorecon(path string) error
 	// Alert runs /usr/libexec/gantry/alert with these arguments.
 	Alert(args ...string) error
@@ -114,6 +117,18 @@ func (Host) UnitState(unit string) string {
 		return "unknown"
 	}
 	return strings.TrimSpace(string(out))
+}
+
+func (Host) ActiveSince(unit string) time.Time {
+	out, err := exec.Command("systemctl", "show", "-p", "ActiveEnterTimestamp", "--timestamp=unix", "--value", unit).Output()
+	if err != nil {
+		return time.Time{}
+	}
+	sec, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(string(out)), "@"), 10, 64)
+	if err != nil || sec == 0 {
+		return time.Time{}
+	}
+	return time.Unix(sec, 0)
 }
 
 func (Host) Restorecon(path string) error {

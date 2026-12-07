@@ -21,6 +21,10 @@ type fakeSys struct {
 	builds  int
 	active  map[string]bool
 	healthy func(port int) bool
+	// since is when each unit was last (re)started; ActiveSince reports
+	// it minus age, so tests choose how long units seem to have run.
+	since map[string]time.Time
+	age   time.Duration
 }
 
 func (f *fakeSys) Build(b BuildSpec) error {
@@ -41,6 +45,7 @@ func (f *fakeSys) Systemctl(args ...string) error {
 		switch args[0] {
 		case "restart", "start":
 			f.active[args[1]] = true
+			f.since[args[1]] = time.Now()
 		case "stop":
 			delete(f.active, args[1])
 		}
@@ -50,6 +55,12 @@ func (f *fakeSys) Systemctl(args ...string) error {
 
 func (f *fakeSys) Active(unit string) bool { return f.active[unit] }
 func (f *fakeSys) Restorecon(string) error { return nil }
+func (f *fakeSys) ActiveSince(unit string) time.Time {
+	if !f.active[unit] {
+		return time.Time{}
+	}
+	return f.since[unit].Add(-f.age)
+}
 func (f *fakeSys) UnitState(unit string) string {
 	if f.active[unit] {
 		return "active"
@@ -143,7 +154,7 @@ func setup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	tmp := t.TempDir()
-	e := &env{t: t, hostT: hostT, sys: &fakeSys{active: map[string]bool{}}}
+	e := &env{t: t, hostT: hostT, sys: &fakeSys{active: map[string]bool{}, since: map[string]time.Time{}, age: time.Hour}}
 	e.host = newRepo(t, filepath.Join(tmp, "repos", "gantry"))
 	e.moon = newRepo(t, filepath.Join(tmp, "repos", "moonshots"))
 	e.moon.write(map[string]string{"hello/launch.toml": helloToml, "hello/main.go": "v1", "other/x": "1"})
@@ -526,5 +537,25 @@ path = "missing"
 	}
 	if h := e.statusOf("hello"); h.Healthy || h.Release == "" {
 		t.Errorf("after refresh: %+v", h)
+	}
+}
+
+func TestCrashLoopRecoversOnlyWhenStable(t *testing.T) {
+	e := setup(t)
+	e.sys.age = 0 // units seem to have just started
+	e.sync()
+	unit := "launch@hello.service"
+	// Crashed and hit the start limit: the sync restarts it and it answers
+	// its health check, but it has only just started, so the issue stays.
+	delete(e.sys.active, unit)
+	e.sync()
+	if !e.sys.did("systemctl restart "+unit) || e.sys.did("alert recover "+unit) {
+		t.Fatalf("restarted crash-looper reported recovered: %v", e.sys.calls)
+	}
+	// Still up StableFor later, untouched: now it has recovered.
+	e.sys.age = StableFor + time.Minute
+	e.sync()
+	if e.sys.did("systemctl restart "+unit) || !e.sys.did("alert recover "+unit) {
+		t.Errorf("stable experiment not reported recovered: %v", e.sys.calls)
 	}
 }

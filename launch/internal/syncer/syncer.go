@@ -41,6 +41,12 @@ const (
 	// check (D44); steady-state checks are quicker.
 	DeployTimeout = 30 * time.Second
 	SteadyTimeout = 5 * time.Second
+	// StableFor is how long an experiment must have run without a restart
+	// before a healthy check counts as recovered from a crash loop. Without
+	// it, a sync that restarts a crashed experiment sees it healthy for a
+	// few seconds and closes the issue, and the next crash opens another
+	// (found on the box, D57).
+	StableFor = 10 * time.Minute
 	// FetchFailLimit consecutive syncs with a failed fetch fail the sync,
 	// which alerts (D49). Fewer are logged and ride on cached clones.
 	FetchFailLimit = 3
@@ -559,9 +565,12 @@ func (s *Syncer) apply(st store, run []*running, exps []*exp) map[string]int {
 			if restarted {
 				s.logf("%s: healthy on port %d", r.name, alloc[r.name])
 			}
-			// Healthy at a sync is what "recovered" means for a
-			// long-running unit (D49).
-			s.alert("recover", unit)
+			// Healthy at a sync, after running StableFor without a
+			// restart, is what "recovered" means for a long-running unit
+			// (D49, D57).
+			if since := s.Sys.ActiveSince(unit); !since.IsZero() && time.Since(since) >= StableFor {
+				s.alert("recover", unit)
+			}
 			s.deployed(st, r, x)
 			continue
 		}
