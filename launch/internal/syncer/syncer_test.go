@@ -226,6 +226,15 @@ func TestDeployAndChangeDetection(t *testing.T) {
 	if st := e.state("hello"); len(st.History) != 2 || st.Release != e.current("hello") {
 		t.Errorf("state: %+v", st)
 	}
+	// keep_releases = 3: after four deploys, history and disk hold three.
+	e.moon.write(map[string]string{"hello/main.go": "v3"})
+	e.sync()
+	e.moon.write(map[string]string{"hello/main.go": "v4"})
+	e.sync()
+	ents, _ := os.ReadDir(e.s.releases("hello"))
+	if st := e.state("hello"); len(st.History) != 3 || len(ents) != 4 { // 3 + current
+		t.Errorf("pruning: history=%v, dir has %d entries", st.History, len(ents))
+	}
 }
 
 func TestBrokenBuildKeepsPrevious(t *testing.T) {
@@ -238,6 +247,18 @@ func TestBrokenBuildKeepsPrevious(t *testing.T) {
 	}
 	if e.current("hello") != rel || e.sys.did("systemctl restart launch@hello") {
 		t.Errorf("broken build replaced the running release: %v", e.sys.calls)
+	}
+	// Not rebuilt every sync while nothing changed.
+	builds := e.sys.builds
+	e.sync()
+	if e.sys.builds != builds {
+		t.Error("a failed build was retried without a change")
+	}
+	// A fix builds and deploys.
+	e.moon.write(map[string]string{"hello/launch.toml": helloToml, "hello/main.go": "v2"})
+	e.sync()
+	if e.current("hello") == rel || e.state("hello").BuildFailed != "" {
+		t.Errorf("fixed build not deployed: %+v", e.state("hello"))
 	}
 }
 

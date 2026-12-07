@@ -107,6 +107,17 @@ for s in gantry-heartbeat gantry-secrets-check gantry-update-check; do
   if [ -z "$last" ]; then ok "$s: not run yet this boot"; elif [ "$r" = success ]; then ok "$s: last run succeeded"; else bad "$s: last run $r"; fi
 done
 
+echo "== launch"
+check "launch-sync.timer active" systemctl is-active --quiet launch-sync.timer
+r=$(systemctl show -p Result --value launch-sync.service)
+last=$(systemctl show -p ExecMainExitTimestamp --value launch-sync.service)
+if [ -z "$last" ]; then ok "launch-sync: not run yet this boot"; elif [ "$r" = success ]; then ok "launch-sync: last run succeeded"; else bad "launch-sync: last run $r"; fi
+check "launch-sync reads host.toml from main" bash -c '! ls /run/systemd/system/launch-sync.service.d/ 2>/dev/null | grep -q .'
+for u in $(systemctl list-units --plain --no-legend 'launch@*.service' | awk '{print $1}'); do
+  check "$u active" systemctl is-active --quiet "$u"
+done
+check "experiments listen only on loopback" bash -c '! ss -Htln | awk "{print \$4}" | grep -E ":10[0-9]{3}$" | grep -vE "^(127\.0\.0\.1|\[::1\]):"'
+
 echo "== units"
 failed=$(systemctl --failed --no-legend --plain | awk '{print $1}' | tr '\n' ' ')
 if [ -z "$failed" ]; then ok "no failed units"; else bad "failed units: $failed"; fi

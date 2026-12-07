@@ -834,9 +834,11 @@ a build or an experiment.
   bump changes every name, so every experiment rebuilds without extra
   bookkeeping. A pinned (rolled-back) release is rebuilt from its
   recorded commit.
-- **A release that fails its health check isn't retried** until the
-  folder changes or `launch rebuild` is run. Otherwise each sync would
-  redeploy it, fail and roll back again.
+- **A release that fails its health check, or fails to build, isn't
+  retried** until the folder (or the toolchains) change, or `launch
+  rebuild` is run. Otherwise each sync would redeploy it, fail and roll
+  back again, or spend a build's CPU every 10 minutes (seen on the box: a
+  broken build ran on every sync).
 - **Each experiment's problems go in one issue,** `[<host>] launch: <name>
   can't deploy`: an invalid `launch.toml`, a duplicate name, a missing
   branch or path, or a failed health check. A problem without a usable

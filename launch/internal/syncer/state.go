@@ -24,6 +24,10 @@ type State struct {
 	// Failed is a release that failed its health check; it isn't retried
 	// until the folder changes again or `launch rebuild` is run.
 	Failed string `json:"failed,omitempty"`
+	// BuildFailed is a release whose build failed; like Failed, it isn't
+	// rebuilt until the folder (or the toolchains) change, or `launch
+	// rebuild`. Its build issue stays open meanwhile.
+	BuildFailed string `json:"build_failed,omitempty"`
 	// Commits maps each release in History to the commit it was built
 	// from, so a pinned release can be rebuilt after a toolchain change.
 	Commits map[string]string `json:"commits,omitempty"`

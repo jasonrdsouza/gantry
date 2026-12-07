@@ -319,15 +319,20 @@ func (s *Syncer) plan(st store, exps []*exp) ([]*running, map[string]bool) {
 		}
 		target := ReleaseName(tree, s.Toolchains)
 		force := exists(st.flag(name, "rebuild"))
-		if target == state.Failed && !force {
+		switch {
+		case target == state.Failed && !force:
 			s.logf("%s: release %s failed its health check before; not retrying (launch rebuild %s to retry)", name, target, name)
 			s.stillProblem(x)
-		} else if force || !exists(filepath.Join(s.releases(name), target)) {
+		case target == state.BuildFailed && !force:
+			s.logf("%s: release %s failed to build before; not retrying (launch rebuild %s to retry)", name, target, name)
+		case force || !exists(filepath.Join(s.releases(name), target)):
+			os.Remove(st.flag(name, "rebuild"))
 			if err := s.build(x, name, commit, target); err != nil {
 				s.logf("%s: %v", name, err)
 				// The build unit opened its own alert.
+				state.BuildFailed = target
 			} else {
-				os.Remove(st.flag(name, "rebuild"))
+				state.BuildFailed = ""
 				if state.Failed == target {
 					state.Failed = ""
 				}
@@ -439,7 +444,9 @@ func (s *Syncer) build(x *exp, name, commit, release string) error {
 	if err := freeze(dst); err != nil {
 		return err
 	}
-	return s.Sys.Restorecon(dst)
+	// The whole experiment's releases directory, so it and `current` are
+	// labeled too, even if launch-sync just created them (D47).
+	return s.Sys.Restorecon(s.releases(name))
 }
 
 // freeze makes a release root-owned and read-only to everyone else, while
@@ -508,6 +515,11 @@ func (s *Syncer) apply(st store, run []*running, exps []*exp) {
 		s.systemctl("daemon-reload")
 	}
 	if routesChanged {
+		// Label the routes so Caddy can read them, even if launch-sync
+		// created the directory itself (D47).
+		if err := s.Sys.Restorecon(s.p(render.CaddyDir)); err != nil {
+			s.logf("%v", err)
+		}
 		s.logf("caddy: routes changed; restarting")
 		s.systemctl("restart", "caddy.service")
 	}
@@ -591,8 +603,8 @@ func (s *Syncer) deployed(st store, r *running, x *exp) {
 			s.resolveProblem(x)
 		}
 	}
-	st.save(r.name, r.st)
 	s.prune(r)
+	st.save(r.name, r.st)
 }
 
 func without(list []string, v string) []string {
