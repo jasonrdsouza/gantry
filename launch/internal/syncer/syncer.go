@@ -524,7 +524,7 @@ func (s *Syncer) apply(st store, run []*running, exps []*exp) {
 		}
 		restarted := false
 		if r.deployed || changedUnits[r.name] || !s.Sys.Active(unit) {
-			s.systemctl("reset-failed", unit)
+			s.quiet("reset-failed", unit)
 			s.systemctl("restart", unit)
 			restarted = true
 		}
@@ -559,7 +559,7 @@ func (s *Syncer) apply(st store, run []*running, exps []*exp) {
 					s.systemctl("daemon-reload")
 				}
 			}
-			s.systemctl("reset-failed", unit)
+			s.quiet("reset-failed", unit)
 			s.systemctl("restart", unit)
 		} else {
 			msg += "; there's no earlier release to go back to"
@@ -711,8 +711,8 @@ func (s *Syncer) removeGone(st store, keep map[string]bool) {
 		}
 		unit := "launch@" + n + ".service"
 		s.logf("%s: no longer in host.toml; stopping (data in /var/lib/launch/%s is kept)", n, n)
-		s.systemctl("stop", unit)
-		s.systemctl("reset-failed", unit)
+		s.quiet("stop", unit)
+		s.quiet("reset-failed", unit)
 		os.RemoveAll(s.releases(n))
 		os.RemoveAll(s.buildDir(n))
 		st.remove(n)
@@ -774,6 +774,10 @@ func (s *Syncer) alert(args ...string) {
 		s.logf("%v", err)
 	}
 }
+
+// quiet runs systemctl for housekeeping whose failure means nothing
+// (reset-failed or stop on a unit that isn't loaded).
+func (s *Syncer) quiet(args ...string) { s.Sys.Systemctl(args...) }
 
 func (s *Syncer) systemctl(args ...string) {
 	if err := s.Sys.Systemctl(args...); err != nil {

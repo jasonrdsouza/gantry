@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -72,7 +73,31 @@ func (a *Alerter) UnitTitle(unit string) string { return fmt.Sprintf("[%s] %s fa
 // Open opens or updates the issue for key. Undelivered operations are
 // queued, not returned as errors: an alert is never lost to a network blip.
 func (a *Alerter) Open(key, title, body string) error {
+	unlock, err := a.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return a.send(op{Op: "open", Key: key, Title: title, Body: body})
+}
+
+// lock serializes alert processes on this box. Several can run at once
+// (a sync's alerts while a unit's recover@ hook fires), and without it
+// two flushes could send the same queued entry, then trip over its
+// removal (found on the box, D51).
+func (a *Alerter) lock() (func(), error) {
+	if err := a.init(); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(a.State, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }, nil
 }
 
 // Resolve closes the issue for key, if one is open. With no open marker it
@@ -84,6 +109,11 @@ func (a *Alerter) Resolve(key, title, comment string) error {
 	if _, err := os.Stat(a.path("open", key)); err != nil {
 		return nil
 	}
+	unlock, err := a.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return a.send(op{Op: "resolve", Key: key, Title: title, Body: comment})
 }
 
@@ -93,7 +123,7 @@ func (a *Alerter) send(o op) error {
 	}
 	// Anything already queued goes first, so a new operation can never
 	// overtake an older one (an open must not land after its own resolve).
-	if err := a.Flush(); err != nil {
+	if err := a.flush(); err != nil {
 		return err
 	}
 	queued, err := a.queued()
@@ -240,9 +270,15 @@ func (a *Alerter) queued() ([]string, error) {
 // Flush sends queued operations oldest first, stopping at the first one
 // that still can't be delivered.
 func (a *Alerter) Flush() error {
-	if err := a.init(); err != nil {
+	unlock, err := a.lock()
+	if err != nil {
 		return err
 	}
+	defer unlock()
+	return a.flush()
+}
+
+func (a *Alerter) flush() error {
 	names, err := a.queued()
 	if err != nil {
 		return err

@@ -861,3 +861,14 @@ a build or an experiment.
   only an interval, which counts from a run that never happened, so it
   never fired. Found on the box: experiments would not have started after
   a reboot.
+
+### D51. Alert processes take a lock
+
+Found during the 5b box test. A sync's `alert open` and a build's
+`recover@` hook ran at the same moment, and both flushed the offline
+queue. Both sent the same queued entry, and the second then failed to
+remove it, which lost the `open`. The alert tool now takes an exclusive
+`flock` on `/var/lib/gantry/alerts/lock` for every open, resolve and
+flush. Resolving with nothing open still skips the lock and the API.
+`TestConcurrentFlushesSendEachEntryOnce` runs four flushes at once
+against a shared queue; it fails without the lock.

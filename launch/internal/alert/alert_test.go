@@ -2,6 +2,7 @@ package alert
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -295,5 +296,37 @@ func TestFailureBodyRedactsAndCaps(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q", want)
 		}
+	}
+}
+
+// Several alert processes at once (a sync's alerts, a recover@ hook, the
+// flush timer) must each send a queued entry exactly once. Without the
+// lock, two flushes sent the same entry and the second failed removing
+// it (found on the box, D51).
+func TestConcurrentFlushesSendEachEntryOnce(t *testing.T) {
+	h := newHarness(t)
+	h.gh.down = true
+	for i := 0; i < 6; i++ {
+		h.fail(fmt.Sprintf("u%d.service", i))
+		h.now = h.now.Add(time.Second)
+	}
+	h.gh.down = false
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	for i := 0; i < 4; i++ {
+		a := *h.a // another process: same state dir, own log
+		a.Log = io.Discard
+		wg.Add(1)
+		go func() { defer wg.Done(); errs <- a.Flush() }()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Errorf("flush: %v", err)
+		}
+	}
+	if len(h.gh.issues) != 6 || h.queueLen() != 0 {
+		t.Errorf("got %d issues, %d queued; want 6 and 0", len(h.gh.issues), h.queueLen())
 	}
 }
