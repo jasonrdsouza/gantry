@@ -1,0 +1,149 @@
+package syncer
+
+import (
+	"fmt"
+	"net"
+	"net/http"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+// System is everything launch-sync does to the host besides files and
+// git: systemd, SELinux labels, alerts and health checks. The real one
+// runs the standard commands; tests use a fake.
+type System interface {
+	// Build runs an experiment's build command in a transient, sandboxed
+	// unit (launch-build-<name>.service) and waits for it.
+	Build(b BuildSpec) error
+	Systemctl(args ...string) error
+	Active(unit string) bool
+	Restorecon(path string) error
+	// Alert runs /usr/libexec/gantry/alert with these arguments.
+	Alert(args ...string) error
+	Healthy(port int, path string, timeout time.Duration) bool
+	PortBusy(port int) bool
+}
+
+// BuildSpec describes one build.
+type BuildSpec struct {
+	Name      string // experiment name: unit launch-build-<name>, user launch-<name>
+	Staging   string // the exported tree, root-owned and world-readable
+	Dir       string // the build's own directory: src/ (a copy of Staging), plus caches
+	Cmd       string // launch.toml build, run with /usr/bin/sh -c in Dir/src
+	MemoryMax string
+	CPUQuota  string
+}
+
+// Build limits are fixed rather than per experiment: compilers need more
+// memory than most experiments do at runtime (D50).
+const (
+	BuildMemoryMax = "2G"
+	BuildCPUQuota  = "200%"
+	BuildTimeout   = "20min"
+)
+
+// BuildScript runs in the build's directory: copy the staged tree to a
+// fresh src/, then run the build command there. $1 is the staging
+// directory, $2 the command.
+const BuildScript = `set -e; rm -rf src; mkdir -p home; cp -R "$1" src; cd src; exec sh -c "$2"`
+
+// Host is the real System.
+type Host struct{ AlertBin string }
+
+func (Host) Build(b BuildSpec) error {
+	unit := "launch-build-" + b.Name
+	// CacheDirectory is the build's only writable path. With DynamicUser
+	// it lives at /var/cache/private/launch-build/<name> (b.Dir). The
+	// build copies the staged tree into it itself, so every file belongs
+	// to the build user from the start; root never writes there (D50).
+	cache := "/var/cache/launch-build/" + b.Name
+	args := []string{
+		"--wait", "--collect", "--quiet", "--unit=" + unit,
+		"--description=launch build " + b.Name,
+		"-p", "DynamicUser=yes", "-p", "User=launch-" + b.Name,
+		"-p", "CacheDirectory=launch-build/" + b.Name,
+		"-p", "WorkingDirectory=" + cache,
+		"-p", "UMask=0022",
+		"-p", "ProtectSystem=strict", "-p", "ProtectHome=yes", "-p", "PrivateTmp=yes",
+		"-p", "PrivateDevices=yes", "-p", "NoNewPrivileges=yes",
+		"-p", "CapabilityBoundingSet=", "-p", "RestrictSUIDSGID=yes",
+		"-p", "ProtectKernelTunables=yes", "-p", "ProtectKernelModules=yes",
+		"-p", "ProtectKernelLogs=yes", "-p", "ProtectControlGroups=yes",
+		"-p", "ProtectClock=yes", "-p", "ProtectHostname=yes",
+		"-p", "RestrictNamespaces=yes", "-p", "LockPersonality=yes",
+		"-p", "ProtectProc=invisible", "-p", "ProcSubset=pid",
+		"-p", "InaccessiblePaths=-/var/cache/launch/src -/var/cache/launch/state",
+		"-p", "MemoryMax=" + b.MemoryMax, "-p", "CPUQuota=" + b.CPUQuota,
+		"-p", "RuntimeMaxSec=" + BuildTimeout,
+		// A failed build opens its own issue; the next good build closes it.
+		"-p", "OnFailure=alert@" + unit + ".service.service",
+		"-p", "OnSuccess=recover@" + unit + ".service.service",
+		"-E", "HOME=" + cache + "/home",
+		"-E", "GOTOOLCHAIN=local",
+		"-E", "GOFLAGS=-modcacherw",
+		"-E", "GOPATH=" + cache + "/go",
+		"-E", "GOCACHE=" + cache + "/go-build",
+		"-E", "npm_config_cache=" + cache + "/npm",
+		"/usr/bin/sh", "-c", BuildScript, "launch-build", b.Staging, b.Cmd,
+	}
+	c := exec.Command("systemd-run", args...)
+	if out, err := c.CombinedOutput(); err != nil {
+		return fmt.Errorf("build failed (%v): see journalctl -u %s %s", err, unit, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func (Host) Systemctl(args ...string) error {
+	out, err := exec.Command("systemctl", args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("systemctl %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func (Host) Active(unit string) bool {
+	return exec.Command("systemctl", "is-active", "--quiet", unit).Run() == nil
+}
+
+func (Host) Restorecon(path string) error {
+	out, err := exec.Command("restorecon", "-R", path).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("restorecon %s: %v: %s", path, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func (h Host) Alert(args ...string) error {
+	out, err := exec.Command(h.AlertBin, args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("alert %s: %v: %s", args[0], err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func (Host) Healthy(port int, path string, timeout time.Duration) bool {
+	client := http.Client{Timeout: 3 * time.Second}
+	url := fmt.Sprintf("http://127.0.0.1:%d%s", port, path)
+	for deadline := time.Now().Add(timeout); ; {
+		if resp, err := client.Get(url); err == nil {
+			resp.Body.Close()
+			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				return true
+			}
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+func (Host) PortBusy(port int) bool {
+	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return true
+	}
+	l.Close()
+	return false
+}

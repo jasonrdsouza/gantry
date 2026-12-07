@@ -41,6 +41,8 @@ RUN set -eu; \
 # --- launch: test, build, and render host.toml with the pinned Go -----------
 FROM toolchains AS launch
 ARG IMAGE_VERSION
+# launch-sync's tests drive real git repos (launch/internal/syncer).
+RUN dnf -y install git-core && dnf clean all
 ENV PATH=/toolchains/go/bin:$PATH GOTOOLCHAIN=local CGO_ENABLED=0 \
     GOCACHE=/tmp/gocache GOMODCACHE=/tmp/gomod GOFLAGS=-mod=readonly
 COPY launch/ /src/launch/

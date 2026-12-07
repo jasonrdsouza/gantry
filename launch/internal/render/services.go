@@ -124,3 +124,13 @@ func RebootWindow(h *hostcfg.Host) (File, bool) {
 		fmt.Sprintf("RandomizedDelaySec=%dmin\n", int(delay.Minutes())) +
 		"Persistent=false\n"}, true
 }
+
+// SyncTimer renders [launch] sync_interval as a drop-in for the image's
+// launch-sync.timer: how long after one sync finishes the next starts. It
+// adds to the timer and never assigns an empty value: in systemd, that
+// resets every timer setting, including the unit's OnActiveSec, which
+// left the timer unable to ever fire (found on the box).
+func SyncTimer(h *hostcfg.Host) File {
+	return File{Path: "usr/lib/systemd/system/launch-sync.timer.d/gantry-interval.conf", Mode: 0o644, Content: header +
+		"# [launch] sync_interval\n[Timer]\nOnUnitInactiveSec=" + h.Launch.SyncInterval + "\n"}
+}

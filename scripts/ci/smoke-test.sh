@@ -101,6 +101,13 @@ check "Caddy may read rendered routes" grep -qE '^/var/cache/launch/caddy\(/\.\*
 check "Caddy and systemd may read releases" grep -qE '^/var/cache/launch/releases\(/\.\*\)\?\s.*:usr_t:' $fc
 check "launch@ alerts on failure"   grep -qx 'OnFailure=alert@%n.service' /usr/lib/systemd/system/launch@.service
 check "launch@ is sandboxed"        bash -c 'for k in DynamicUser=yes ProtectSystem=strict ProtectHome=yes PrivateTmp=yes NoNewPrivileges=yes CapabilityBoundingSet= "StateDirectory=launch/%i"; do grep -qx "$k" /usr/lib/systemd/system/launch@.service || exit 1; done'
+check "launch-sync.timer enabled (preset)" systemctl is-enabled --quiet launch-sync.timer
+check "launch-sync alerts and recovers" bash -c 'systemctl cat launch-sync.service | grep -qx "OnFailure=alert@%n.service" && systemctl cat launch-sync.service | grep -qx "OnSuccess=recover@%n.service"'
+check "sync interval from host.toml" bash -c 'grep -qx "OnUnitInactiveSec=$(sed -n "s/^[[:space:]]*sync_interval = \"\(.*\)\".*/\1/p" /usr/share/gantry/host.toml)" /usr/lib/systemd/system/launch-sync.timer.d/gantry-interval.conf'
+check "launch-sync passes systemd-analyze verify" systemd-analyze verify --man=no launch-sync.service launch-sync.timer
+check "launch sync is documented"   bash -c 'launch help | grep -q "rollback --clear"'
+# systemctl treats /run/systemd/system as "systemd is running", so these
+# checks create it last and remove it afterwards.
 mkdir -p /run/systemd/system/launch@smoke.service.d /var/cache/launch/caddy /tmp/exp
 printf '[Service]\nEnvironment=PORT=10000\nSocketBindAllow=tcp:10000\nSocketBindDeny=any\nExecStart=/usr/bin/sh -c "sleep 1"\n' > /run/systemd/system/launch@smoke.service.d/50-launch.conf
 check "launch@ passes systemd-analyze verify" systemd-analyze verify --man=no launch@smoke.service
@@ -108,6 +115,7 @@ printf 'smoke.example.test {\n\timport gantry_common\n\timport gantry_private\n\
 check "Caddyfile imports experiment routes" bash -c 'env PRIVATE_AUTH_HASH="$0" caddy adapt --config /usr/share/gantry/Caddyfile | jq -e "[.. | .host? // empty | .[]] | index(\"smoke.example.test\")"' "$hash"
 printf 'name = "smoke"\nbuild = "go build -o bin/smoke ."\nrun = "./bin/smoke"\n' > /tmp/exp/launch.toml
 check "launch validate-manifest"    launch validate-manifest /tmp/exp
+rm -rf /run/systemd/system
 exit $fail
 EOF
 # podman replaces /etc/hostname in running containers, so read the image's

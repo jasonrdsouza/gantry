@@ -793,3 +793,84 @@ a build or an experiment.
   resolve`) once the experiment is active and its health check passes.
   It also clears the failed state, so an experiment that hit the start
   limit is retried on each sync.
+
+### D50. How launch-sync builds, deploys and reports
+
+- **Root, with a sandbox for everything it starts.** launch-sync manages
+  units, Caddy and file ownership, so it runs as root (with
+  `ProtectSystem=strict`, writable only in `/var/cache`, the alert state
+  and `/run/systemd/system`). Builds and experiments never run as root.
+- **host.toml comes from the OS repo, which is `[alerts] repo`.** The spec
+  defines the OS repo as where alerts go, so no new key is needed.
+- **The private-repo token reaches git through a credential helper** that
+  `cat`s the file, and only when GitHub asks for credentials. It's never
+  in argv, the environment or a git config, and builds never see it. Git
+  runs with no user or system config and never prompts.
+- **One clone per repo, no working copy kept.** Partial clones
+  (`--filter=blob:none`), shared by every experiment from that repo. A
+  build does a sparse checkout of just that folder (one batched blob
+  fetch), then `git archive` copies the folder's tree into the build
+  directory, without `.git`.
+- **Builds run as the experiment's dynamic user** in a transient unit,
+  `launch-build-<name>.service`, with the same sandbox as the run unit.
+  Its one writable path is `CacheDirectory=launch-build/<name>` (the
+  source, plus Go and npm caches kept between builds). launch-sync
+  exports the folder to a root-owned, world-readable staging directory,
+  and the build unit copies it into its own directory as its first step.
+  So every file there belongs to the build user from the start, and root
+  never writes into it. The first version had root write the source
+  there and relied on systemd's recursive chown to hand it over. On the
+  box that chown failed with "Permission denied" (`status=239`), so it
+  was dropped. `GOTOOLCHAIN=local` means Go never downloads a
+  toolchain; only the image's Go is used.
+- **Build limits are fixed: 2G memory, 200% CPU, 20 minutes.** Compilers
+  need more memory than most experiments use at runtime, so the
+  experiment's `memory_max` doesn't apply to its build.
+- **Releases are root-owned and read-only.** After a good build the
+  source directory is moved to `releases/<name>/<release>`, chowned to
+  root with group and other write removed, and relabeled (`restorecon`,
+  D47). A running experiment can't change its own code.
+- **Release names are `<tree hash>-<toolchains hash>`.** A Go or Node
+  bump changes every name, so every experiment rebuilds without extra
+  bookkeeping. A pinned (rolled-back) release is rebuilt from its
+  recorded commit.
+- **A release that fails its health check, or fails to build, isn't
+  retried** until the folder (or the toolchains) change, or `launch
+  rebuild` is run. Otherwise each sync would redeploy it, fail and roll
+  back again, or spend a build's CPU every 10 minutes (seen on the box: a
+  broken build ran on every sync).
+- **Each experiment's problems go in one issue,** `[<host>] launch: <name>
+  can't deploy`: an invalid `launch.toml`, a duplicate name, a missing
+  branch or path, or a failed health check. A problem without a usable
+  name is filed under its source. Whatever was running keeps running.
+  launch-sync remembers which of these issues it has open and resolves
+  any that a run doesn't report again, so an issue closes whether the
+  problem was fixed or the entry was removed. Build failures (the build
+  unit) and crash loops (`launch@<name>`) have their own issues through
+  the usual unit alert path.
+- **Manual commands go through the unit.** `sudo launch sync` starts
+  `launch-sync.service` and prints that run's log, so a manual sync has
+  the same sandbox and alerts as a timer sync. `rebuild` and `rollback`
+  record their request under the launch lock, then run a sync.
+- **`launch sync --run --ref <branch>`** reads `host.toml` from another
+  branch of the OS repo. It exists for box tests with experiments that
+  shouldn't be on `main`. The timer always uses `main`.
+- **The sync timer starts 15 seconds after the timer itself starts**
+  (`OnActiveSec`), and the rendered drop-in only adds the interval. The
+  first version's drop-in began with an empty `OnUnitInactiveSec=` to
+  replace a default. In systemd, an empty assignment resets every timer
+  setting, so it also removed the boot trigger. The timer was left with
+  only an interval, which counts from a run that never happened, so it
+  never fired. Found on the box: experiments would not have started after
+  a reboot.
+
+### D51. Alert processes take a lock
+
+Found during the 5b box test. A sync's `alert open` and a build's
+`recover@` hook ran at the same moment, and both flushed the offline
+queue. Both sent the same queued entry, and the second then failed to
+remove it, which lost the `open`. The alert tool now takes an exclusive
+`flock` on `/var/lib/gantry/alerts/lock` for every open, resolve and
+flush. Resolving with nothing open still skips the lock and the API.
+`TestConcurrentFlushesSendEachEntryOnce` runs four flushes at once
+against a shared queue; it fails without the lock.

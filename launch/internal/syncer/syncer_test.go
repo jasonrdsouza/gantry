@@ -1,0 +1,445 @@
+package syncer
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jasonrdsouza/gantry/launch/internal/hostcfg"
+)
+
+// fakeSys records what launch-sync asks of the host. Builds really run
+// (sh -c in the exported tree), so releases contain real build output.
+type fakeSys struct {
+	calls   []string
+	builds  int
+	active  map[string]bool
+	healthy func(port int) bool
+}
+
+func (f *fakeSys) Build(b BuildSpec) error {
+	f.builds++
+	f.calls = append(f.calls, "build "+b.Name)
+	os.MkdirAll(b.Dir, 0o755)
+	c := exec.Command("sh", "-c", BuildScript, "launch-build", b.Staging, b.Cmd)
+	c.Dir = b.Dir
+	if out, err := c.CombinedOutput(); err != nil {
+		return fmt.Errorf("build: %v: %s", err, out)
+	}
+	return nil
+}
+
+func (f *fakeSys) Systemctl(args ...string) error {
+	f.calls = append(f.calls, "systemctl "+strings.Join(args, " "))
+	if len(args) == 2 {
+		switch args[0] {
+		case "restart", "start":
+			f.active[args[1]] = true
+		case "stop":
+			delete(f.active, args[1])
+		}
+	}
+	return nil
+}
+
+func (f *fakeSys) Active(unit string) bool { return f.active[unit] }
+func (f *fakeSys) Restorecon(string) error { return nil }
+func (f *fakeSys) PortBusy(int) bool       { return false }
+func (f *fakeSys) Alert(args ...string) error {
+	f.calls = append(f.calls, "alert "+args[0]+" "+args[1])
+	return nil
+}
+func (f *fakeSys) Healthy(port int, _ string, _ time.Duration) bool {
+	return f.healthy == nil || f.healthy(port)
+}
+
+func (f *fakeSys) did(prefix string) bool {
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+type repo struct {
+	t   *testing.T
+	dir string
+}
+
+func newRepo(t *testing.T, dir string) *repo {
+	r := &repo{t, dir}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r.git("init", "-q", "-b", "main")
+	r.git("config", "uploadpack.allowFilter", "true")
+	r.git("config", "uploadpack.allowAnySHA1InWant", "true")
+	return r
+}
+
+func (r *repo) git(args ...string) string {
+	r.t.Helper()
+	c := exec.Command("git", args...)
+	c.Dir = r.dir
+	c.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+	out, err := c.CombinedOutput()
+	if err != nil {
+		r.t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func (r *repo) write(files map[string]string) {
+	r.t.Helper()
+	for p, content := range files {
+		full := filepath.Join(r.dir, p)
+		os.MkdirAll(filepath.Dir(full), 0o755)
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+	r.git("add", "-A")
+	r.git("commit", "-q", "-m", "change")
+}
+
+type env struct {
+	t     *testing.T
+	s     *Syncer
+	sys   *fakeSys
+	host  *repo
+	moon  *repo
+	hostT string // host.toml template, without experiments
+}
+
+const helloToml = `name = "hello"
+build = "mkdir -p bin && printf '#!/bin/sh\necho v1\n' > bin/hello && chmod +x bin/hello"
+run = "./bin/hello"
+`
+
+func setup(t *testing.T) *env {
+	t.Helper()
+	base, err := os.ReadFile("../hostcfg/testdata/valid.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Host-level settings only; experiments come from the "main" branch.
+	hostT := string(base[:bytes.LastIndex(base, []byte("[[experiment]]"))])
+	img, err := hostcfg.Parse([]byte(hostT))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	e := &env{t: t, hostT: hostT, sys: &fakeSys{active: map[string]bool{}}}
+	e.host = newRepo(t, filepath.Join(tmp, "repos", "gantry"))
+	e.moon = newRepo(t, filepath.Join(tmp, "repos", "moonshots"))
+	e.moon.write(map[string]string{"hello/launch.toml": helloToml, "hello/main.go": "v1", "other/x": "1"})
+	e.setExperiments(`[[experiment]]
+repo = "github.com/example/moonshots"
+path = "hello"
+public = false
+`)
+	e.s = &Syncer{
+		Root: filepath.Join(tmp, "root"), Host: img, Toolchains: []byte("go 1.27.4\nnode 26.13.1\n"), Ref: "main",
+		Sys: e.sys, Out: os.Stderr,
+		Git: &Git{Dir: filepath.Join(tmp, "root", "var/cache/launch/src"), URL: func(r string) string {
+			return "file://" + filepath.Join(tmp, "repos", filepath.Base(r))
+		}},
+	}
+	return e
+}
+
+func (e *env) setExperiments(exps string) {
+	e.host.write(map[string]string{"host.toml": e.hostT + exps})
+}
+
+func (e *env) sync() error {
+	e.t.Helper()
+	e.sys.calls = nil
+	return e.s.Run()
+}
+
+func (e *env) state(name string) *State {
+	st, err := store{e.s.StateDir()}.load(name)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return st
+}
+
+func (e *env) file(p string) string {
+	b, _ := os.ReadFile(filepath.Join(e.s.Root, p))
+	return string(b)
+}
+
+func (e *env) current(name string) string { return currentRelease(e.s.releases(name)) }
+
+func TestDeployAndChangeDetection(t *testing.T) {
+	e := setup(t)
+	if err := e.sync(); err != nil {
+		t.Fatal(err)
+	}
+	// Built, deployed, rendered, started.
+	if e.sys.builds != 1 || !e.sys.did("systemctl restart launch@hello.service") {
+		t.Fatalf("first sync: builds=%d calls=%v", e.sys.builds, e.sys.calls)
+	}
+	rel := e.current("hello")
+	if out := e.file("var/cache/launch/releases/hello/current/bin/hello"); !strings.Contains(out, "echo v1") {
+		t.Errorf("release has no build output: %q", out)
+	}
+	if !strings.Contains(e.file("var/cache/launch/caddy/hello.caddy"), "reverse_proxy 127.0.0.1:10000") {
+		t.Error("route not rendered")
+	}
+	if !strings.Contains(e.file("run/systemd/system/launch@hello.service.d/50-launch.conf"), `ExecStart=/usr/bin/sh -c "./bin/hello"`) {
+		t.Error("drop-in not rendered")
+	}
+	if !e.sys.did("systemctl restart caddy.service") || !e.sys.did("systemctl daemon-reload") {
+		t.Errorf("caddy/daemon-reload not run: %v", e.sys.calls)
+	}
+
+	// A commit elsewhere in the repo: nothing happens.
+	e.moon.write(map[string]string{"other/x": "2"})
+	if err := e.sync(); err != nil {
+		t.Fatal(err)
+	}
+	if e.sys.builds != 1 || e.sys.did("systemctl restart") || e.sys.did("systemctl daemon-reload") {
+		t.Fatalf("commit elsewhere caused work: builds=%d calls=%v", e.sys.builds, e.sys.calls)
+	}
+
+	// A commit to the folder: rebuild and redeploy, no Caddy restart.
+	e.moon.write(map[string]string{"hello/main.go": "v2"})
+	if err := e.sync(); err != nil {
+		t.Fatal(err)
+	}
+	if e.sys.builds != 2 || !e.sys.did("systemctl restart launch@hello.service") || e.sys.did("systemctl restart caddy") {
+		t.Fatalf("folder change: builds=%d calls=%v", e.sys.builds, e.sys.calls)
+	}
+	if e.current("hello") == rel {
+		t.Error("current didn't move")
+	}
+	if st := e.state("hello"); len(st.History) != 2 || st.Release != e.current("hello") {
+		t.Errorf("state: %+v", st)
+	}
+	// keep_releases = 3: after four deploys, history and disk hold three.
+	e.moon.write(map[string]string{"hello/main.go": "v3"})
+	e.sync()
+	e.moon.write(map[string]string{"hello/main.go": "v4"})
+	e.sync()
+	ents, _ := os.ReadDir(e.s.releases("hello"))
+	if st := e.state("hello"); len(st.History) != 3 || len(ents) != 4 { // 3 + current
+		t.Errorf("pruning: history=%v, dir has %d entries", st.History, len(ents))
+	}
+}
+
+func TestBrokenBuildKeepsPrevious(t *testing.T) {
+	e := setup(t)
+	e.sync()
+	rel := e.current("hello")
+	e.moon.write(map[string]string{"hello/launch.toml": strings.Replace(helloToml, `build = "`, `build = "exit 1; `, 1)})
+	if err := e.sync(); err != nil {
+		t.Fatalf("a broken build must not fail the sync: %v", err)
+	}
+	if e.current("hello") != rel || e.sys.did("systemctl restart launch@hello") {
+		t.Errorf("broken build replaced the running release: %v", e.sys.calls)
+	}
+	// Not rebuilt every sync while nothing changed.
+	builds := e.sys.builds
+	e.sync()
+	if e.sys.builds != builds {
+		t.Error("a failed build was retried without a change")
+	}
+	// A fix builds and deploys.
+	e.moon.write(map[string]string{"hello/launch.toml": helloToml, "hello/main.go": "v2"})
+	e.sync()
+	if e.current("hello") == rel || e.state("hello").BuildFailed != "" {
+		t.Errorf("fixed build not deployed: %+v", e.state("hello"))
+	}
+}
+
+func TestFailedHealthRollsBack(t *testing.T) {
+	e := setup(t)
+	e.sync()
+	good := e.current("hello")
+	e.moon.write(map[string]string{"hello/main.go": "v2"})
+	e.sys.healthy = func(int) bool { return false }
+	e.sync()
+	if e.current("hello") != good {
+		t.Fatalf("not rolled back: current=%s want %s", e.current("hello"), good)
+	}
+	st := e.state("hello")
+	if st.Failed == "" || st.Failed == good || st.Release != good {
+		t.Errorf("state after failed deploy: %+v", st)
+	}
+	if !e.sys.did("alert open launch-hello") {
+		t.Errorf("no deploy alert: %v", e.sys.calls)
+	}
+	// Not retried on the next sync, even once healthy...
+	e.sys.healthy = nil
+	builds := e.sys.builds
+	e.sync()
+	if e.current("hello") != good || e.sys.builds != builds {
+		t.Error("failed release was retried without a change")
+	}
+	// ...until launch rebuild.
+	if err := e.s.Rebuild("hello"); err != nil {
+		t.Fatal(err)
+	}
+	e.sync()
+	if e.current("hello") == good || e.sys.builds != builds+1 {
+		t.Errorf("rebuild didn't redeploy: current=%s builds=%d", e.current("hello"), e.sys.builds)
+	}
+	if !e.sys.did("alert resolve launch-hello") || !e.sys.did("alert recover launch@hello.service") {
+		t.Errorf("recovery not reported: %v", e.sys.calls)
+	}
+}
+
+func TestToolchainChangeRebuilds(t *testing.T) {
+	e := setup(t)
+	e.sync()
+	e.s.Toolchains = []byte("go 1.27.5\nnode 26.13.1\n")
+	e.sync()
+	if e.sys.builds != 2 || !e.sys.did("systemctl restart launch@hello.service") {
+		t.Errorf("toolchain change didn't rebuild: builds=%d", e.sys.builds)
+	}
+}
+
+func TestInvalidHostTomlKeepsLastGood(t *testing.T) {
+	e := setup(t)
+	e.sync()
+	e.host.write(map[string]string{"host.toml": e.hostT + "bogus = 1\n"})
+	err := e.sync()
+	if err == nil || !strings.Contains(err.Error(), "invalid") {
+		t.Fatalf("want an invalid-config error, got %v", err)
+	}
+	if e.sys.did("systemctl stop launch@hello") || e.file("var/cache/launch/caddy/hello.caddy") == "" {
+		t.Error("an invalid host.toml took the experiment down")
+	}
+}
+
+func TestRemoveStopsAndKeepsNothingButData(t *testing.T) {
+	e := setup(t)
+	e.sync()
+	e.setExperiments("")
+	if err := e.sync(); err != nil {
+		t.Fatal(err)
+	}
+	if !e.sys.did("systemctl stop launch@hello.service") || e.file("var/cache/launch/caddy/hello.caddy") != "" ||
+		e.file("run/systemd/system/launch@hello.service.d/50-launch.conf") != "" || exists(e.s.releases("hello")) {
+		t.Errorf("not removed: %v", e.sys.calls)
+	}
+	if e.state("hello").Source != "" {
+		t.Error("state kept")
+	}
+}
+
+func TestRollbackPinsUntilFolderChanges(t *testing.T) {
+	e := setup(t)
+	e.sync()
+	first := e.current("hello")
+	e.moon.write(map[string]string{"hello/main.go": "v2"})
+	e.sync()
+	if _, err := e.s.Rollback("hello", false); err != nil {
+		t.Fatal(err)
+	}
+	e.sync()
+	if e.current("hello") != first {
+		t.Fatalf("rollback didn't deploy the previous release")
+	}
+	// Commits elsewhere keep the pin.
+	e.moon.write(map[string]string{"other/x": "3"})
+	e.sync()
+	if e.current("hello") != first {
+		t.Fatal("pin lost on an unrelated commit")
+	}
+	// The pin survives a toolchain change (rebuilt from the pinned commit).
+	e.s.Toolchains = []byte("go 9\n")
+	e.sync()
+	if got := e.file("var/cache/launch/releases/hello/current/main.go"); got != "v1" {
+		t.Fatalf("pinned rebuild used the wrong commit: main.go=%q", got)
+	}
+	// A change to the folder clears it.
+	e.moon.write(map[string]string{"hello/main.go": "v3"})
+	e.sync()
+	if got := e.file("var/cache/launch/releases/hello/current/main.go"); got != "v3" {
+		t.Fatalf("pin not cleared by a folder change: main.go=%q", got)
+	}
+	if e.state("hello").PinCommit != "" {
+		t.Error("pin still set")
+	}
+}
+
+func TestStaticAndProblems(t *testing.T) {
+	e := setup(t)
+	e.moon.write(map[string]string{
+		"site/launch.toml": "name = \"site\"\nstatic = \".\"\n", "site/index.html": "hi",
+		"dup/launch.toml": "name = \"hello\"\nrun = \"./x\"\n",
+		"bad/launch.toml": "name = \"Bad\"\nrun = \"./x\"\n",
+	})
+	e.setExperiments(`[[experiment]]
+repo = "github.com/example/moonshots"
+path = "hello"
+public = false
+
+[[experiment]]
+repo = "github.com/example/moonshots"
+path = "site"
+public = true
+
+[[experiment]]
+repo = "github.com/example/moonshots"
+path = "dup"
+public = false
+
+[[experiment]]
+repo = "github.com/example/moonshots"
+path = "bad"
+public = false
+`)
+	if err := e.sync(); err != nil {
+		t.Fatalf("per-experiment problems must not fail the sync: %v", err)
+	}
+	if !strings.Contains(e.file("var/cache/launch/caddy/site.caddy"), "file_server") || e.sys.did("systemctl restart launch@site") {
+		t.Error("static site not served as files")
+	}
+	// Problems are reported under the source, never under a name another
+	// experiment owns.
+	if e.sys.did("alert open launch-hello") || !e.sys.did("alert open launch-github.com_example_moonshots_dup_main") {
+		t.Errorf("duplicate name misreported: %v", e.sys.calls)
+	}
+	if !e.sys.did("alert open launch-github.com_example_moonshots_bad_main") {
+		t.Errorf("invalid manifest not alerted: %v", e.sys.calls)
+	}
+	if e.current("hello") == "" {
+		t.Error("the first hello should still deploy")
+	}
+	// Removing the broken entries closes their issues.
+	e.setExperiments(`[[experiment]]
+repo = "github.com/example/moonshots"
+path = "hello"
+public = false
+`)
+	e.sync()
+	for _, k := range []string{"launch-github.com_example_moonshots_bad_main", "launch-github.com_example_moonshots_dup_main"} {
+		if !e.sys.did("alert resolve " + k) {
+			t.Errorf("%s not resolved after removal: %v", k, e.sys.calls)
+		}
+	}
+	// And a quiet sync touches no issues.
+	e.sync()
+	if e.sys.did("alert open") || e.sys.did("alert resolve launch-github") {
+		t.Errorf("quiet sync touched issues: %v", e.sys.calls)
+	}
+}
+
+func TestReleaseName(t *testing.T) {
+	a := ReleaseName("0123456789abcdef", []byte("go 1"))
+	if !strings.HasPrefix(a, "0123456789ab-") || a == ReleaseName("0123456789abcdef", []byte("go 2")) {
+		t.Errorf("bad release name %q", a)
+	}
+}

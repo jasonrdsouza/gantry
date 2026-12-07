@@ -7,11 +7,14 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/jasonrdsouza/gantry/launch/internal/hostcfg"
 	"github.com/jasonrdsouza/gantry/launch/internal/manifest"
 	"github.com/jasonrdsouza/gantry/launch/internal/render"
+	"github.com/jasonrdsouza/gantry/launch/internal/syncer"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -27,6 +30,17 @@ commands:
   validate-manifest <dir|launch.toml>
                            check an experiment's launch.toml
   version                  print the launch version
+
+on the box (sudo):
+  sync                     run launch-sync now and show its log
+  rebuild <name>           rebuild an experiment at the next sync, even if unchanged; sync
+  rollback <name>          pin an experiment to its previous release until its folder changes; sync
+  rollback --clear <name>  remove the pin; sync
+
+internal:
+  sync --run [--ref BRANCH]
+                           one sync, as launch-sync.service runs it (--ref: read host.toml
+                           from another branch, for testing)
 `
 
 func main() {
@@ -73,6 +87,42 @@ func main() {
 			kind = "static: " + m.Static
 		}
 		fmt.Printf("%s: ok (%s; %s)\n", file, m.Name, kind)
+	case "sync":
+		if len(args) > 0 && args[0] == "--run" {
+			ref := "main"
+			if len(args) == 3 && args[1] == "--ref" {
+				ref = args[2]
+			} else if len(args) != 1 {
+				fatal("usage: launch sync --run [--ref BRANCH]")
+			}
+			if err := newSyncer(ref).Run(); err != nil {
+				fatal("sync failed:\n%v", err)
+			}
+			return
+		}
+		runSync()
+	case "rebuild":
+		if len(args) != 1 {
+			fatal("usage: launch rebuild <name>")
+		}
+		needRoot("rebuild")
+		if err := newSyncer("main").Rebuild(args[0]); err != nil {
+			fatal("%v", err)
+		}
+		fmt.Printf("%s: marked for rebuild\n", args[0])
+		runSync()
+	case "rollback":
+		clear := len(args) == 2 && args[0] == "--clear"
+		if len(args) != 1 && !clear {
+			fatal("usage: launch rollback [--clear] <name>")
+		}
+		needRoot("rollback")
+		msg, err := newSyncer("main").Rollback(args[len(args)-1], clear)
+		if err != nil {
+			fatal("%v", err)
+		}
+		fmt.Printf("%s: %s\n", args[len(args)-1], msg)
+		runSync()
 	case "version":
 		fmt.Println(version)
 	case "-h", "--help", "help":
@@ -80,6 +130,49 @@ func main() {
 	default:
 		fmt.Fprintf(os.Stderr, "launch: unknown command %q\n\n%s", cmd, usage)
 		os.Exit(2)
+	}
+}
+
+const (
+	imageHostConfig = "/usr/share/gantry/host.toml"
+	toolchainsFile  = "/usr/share/gantry/toolchains.txt"
+	alertBin        = "/usr/libexec/gantry/alert"
+)
+
+func newSyncer(ref string) *syncer.Syncer {
+	h := mustLoad([]string{imageHostConfig})
+	tc, err := os.ReadFile(toolchainsFile)
+	if err != nil {
+		fatal("%v", err)
+	}
+	return &syncer.Syncer{
+		Root: "/", Host: h, Toolchains: tc, Ref: ref,
+		Git: &syncer.Git{Dir: render.CacheDir + "/src", TokenFile: h.Launch.RepoTokenFile},
+		Sys: syncer.Host{AlertBin: alertBin},
+		Out: os.Stdout,
+	}
+}
+
+// runSync starts launch-sync.service, which waits for the run to finish
+// (it's a oneshot), then shows that run's log. Running through the unit
+// keeps manual syncs identical to timer syncs: same sandbox, same alerts.
+func runSync() {
+	needRoot("sync")
+	err := exec.Command("systemctl", "start", "launch-sync.service").Run()
+	id, _ := exec.Command("systemctl", "show", "-p", "InvocationID", "--value", "launch-sync.service").Output()
+	if inv := strings.TrimSpace(string(id)); inv != "" {
+		j := exec.Command("journalctl", "--no-pager", "-o", "cat", "_SYSTEMD_INVOCATION_ID="+inv)
+		j.Stdout, j.Stderr = os.Stdout, os.Stderr
+		j.Run()
+	}
+	if err != nil {
+		fatal("launch-sync failed (an alert issue opens for it): %v", err)
+	}
+}
+
+func needRoot(cmd string) {
+	if os.Geteuid() != 0 {
+		fatal("%s changes the box's state: run it with sudo (sudo launch %s ...)", cmd, cmd)
 	}
 }
 

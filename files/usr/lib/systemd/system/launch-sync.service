@@ -1,0 +1,27 @@
+# launch-sync: make the experiments on this box match the [[experiment]]
+# entries in host.toml on main (spec: Experiments > How it runs). Runs from
+# launch-sync.timer, and on demand with `sudo launch sync`.
+#
+# It runs as root because it manages units, Caddy and file ownership; the
+# builds and experiments it starts each run as their own dynamic user, in
+# their own sandbox. A failed sync (invalid host.toml on main, or fetches
+# failing three syncs in a row) opens an issue; the next good one closes it.
+# Build, health and crash problems open their own, per experiment.
+[Unit]
+Description=launch: sync experiments with host.toml on main
+Wants=network-online.target
+After=network-online.target caddy.service
+OnFailure=alert@%n.service
+OnSuccess=recover@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/launch sync --run
+# For the alert tool it calls (deploy problems, recoveries).
+LoadCredential=alert-token:/etc/gantry/secrets/alert-token
+# Builds run one at a time and may take up to 20 minutes each.
+TimeoutStartSec=1h
+ProtectSystem=strict
+ReadWritePaths=/var/cache /var/lib/gantry/alerts /run/systemd/system
+ProtectHome=yes
+PrivateTmp=yes

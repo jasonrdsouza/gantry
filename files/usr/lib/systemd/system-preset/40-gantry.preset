@@ -7,6 +7,7 @@ enable gantry-alert-flush.timer
 enable gantry-heartbeat.timer
 enable gantry-update-check.timer
 enable gantry-secrets-check.service
+enable launch-sync.timer
 
 # mDNS responder: only 22, 80 and 443 may listen beyond loopback (D29).
 disable avahi-daemon.service

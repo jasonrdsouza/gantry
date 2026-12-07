@@ -211,3 +211,12 @@ func TestUnitEscape(t *testing.T) {
 		t.Errorf("value: got %q, want %q", got, want)
 	}
 }
+
+// An empty OnXSec= in a timer drop-in resets every trigger, including the
+// unit's own OnActiveSec; the sync timer drop-in must only add.
+func TestSyncTimerDoesNotReset(t *testing.T) {
+	c := SyncTimer(fixture(t)).Content
+	if strings.Contains(c, "Sec=\n") || !strings.Contains(c, "OnUnitInactiveSec=10min\n") {
+		t.Errorf("sync timer drop-in:\n%s", c)
+	}
+}
