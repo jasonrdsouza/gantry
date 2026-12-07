@@ -849,3 +849,11 @@ a build or an experiment.
 - **`launch sync --run --ref <branch>`** reads `host.toml` from another
   branch of the OS repo. It exists for box tests with experiments that
   shouldn't be on `main`. The timer always uses `main`.
+- **The sync timer starts 15 seconds after the timer itself starts**
+  (`OnActiveSec`), and the rendered drop-in only adds the interval. The
+  first version's drop-in began with an empty `OnUnitInactiveSec=` to
+  replace a default. In systemd, an empty assignment resets every timer
+  setting, so it also removed the boot trigger. The timer was left with
+  only an interval, which counts from a run that never happened, so it
+  never fired. Found on the box: experiments would not have started after
+  a reboot.

@@ -1,13 +1,19 @@
 # Runs launch-sync shortly after boot (rendering units and routes into /run
 # and starting every experiment from its cached release, network or not),
-# then [launch] sync_interval after each run finishes (a drop-in rendered
-# from host.toml: launch-sync.timer.d/gantry-interval.conf).
+# then [launch] sync_interval after each run finishes. The interval comes
+# from a drop-in rendered from host.toml (launch-sync.timer.d/
+# gantry-interval.conf), so it isn't set here: two OnUnitInactiveSec values
+# would both apply, and the drop-in can't clear this one without also
+# clearing OnActiveSec (an empty assignment resets every timer setting;
+# found on the box, D50).
+#
+# OnActiveSec counts from when the timer starts at boot, which is about a
+# minute in on the GCP box.
 [Unit]
 Description=launch: sync experiments with host.toml on main
 
 [Timer]
-OnBootSec=15s
-OnUnitInactiveSec=10min
+OnActiveSec=15s
 
 [Install]
 WantedBy=timers.target
