@@ -874,3 +874,16 @@ remove it, which lost the `open`. The alert tool now takes an exclusive
 flush. Resolving with nothing open still skips the lock and the API.
 `TestConcurrentFlushesSendEachEntryOnce` runs four flushes at once
 against a shared queue; it fails without the lock.
+
+### D56. The package layer also clears kernel-update leftovers
+
+On 2026-12-07 Fedora shipped kernel 7.3.8, and `dnf -y upgrade` in the
+package layer updated the base image's kernel. The kernel's scriptlets
+left `symvers-*.xz` in `/boot` and a directory in `/var/lib/rpm-state`.
+bootc ignores both (it boots the kernel and initramfs from
+`/usr/lib/modules/<version>/`), but `bootc container lint
+--fatal-warnings` rejects them, so the build on main failed and nothing
+was published (#28). The layer now removes `/boot/*` and
+`/var/lib/rpm-state` along with dnf's other leftovers. Keeping the
+upgrade is still right: it's how kernel fixes reach the box between
+base image rebuilds.
