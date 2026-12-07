@@ -80,7 +80,7 @@ done < <(sed -n 's/^ *ssh_from = \[\(.*\)\]/\1/p' "$cfg" | tr -d '" ' | tr ',' '
 echo "== web and logs"
 check "caddy active" systemctl is-active --quiet caddy
 check "caddy runs gantry's Caddyfile" bash -c 'systemctl show caddy -p ExecStart --value | grep -q /usr/share/gantry/Caddyfile'
-domain=$(sed -n 's/^domain = "\([^"]*\)".*/\1/p' "$cfg")
+domain=$(sed -n 's/^[[:space:]]*domain = "\([^"]*\)".*/\1/p' "$cfg")
 check "ping.$domain answers pong over TLS (D52)" bash -c '[ "$(curl -fsS --max-time 10 --resolve "ping.$0:443:127.0.0.1" "https://ping.$0/")" = pong ]' "$domain"
 check "journal is persistent" test -d /var/log/journal
 # A secret must never reach the journal (alerts quote it, backups keep it).
