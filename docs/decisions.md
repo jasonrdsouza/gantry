@@ -983,3 +983,13 @@ active for at least 10 minutes without a restart (systemd's
 `ActiveEnterTimestamp`, which every restart resets, including
 `Restart=on-failure`'s). A fixed experiment's issue therefore closes one
 or two syncs after the fix deploys, not at once.
+
+### D58. Moving past a failed build closes its issue
+
+A failed build's issue (`launch-build-<name>.service`) closed only
+through the build unit's `OnSuccess=`, so only when a later build
+succeeded. On the box, reverting the broken commit returned the folder
+to a release that was already built: nothing built, and the issue would
+have stayed open forever. launch-sync now resolves that issue itself
+when the folder's release differs from the failed one and needs no
+build.

@@ -272,6 +272,16 @@ func TestBrokenBuildKeepsPrevious(t *testing.T) {
 	if e.sys.builds != builds {
 		t.Error("a failed build was retried without a change")
 	}
+	// Reverting the breakage returns to a release that's already built:
+	// nothing builds, so the sync closes the build's issue itself.
+	e.moon.write(map[string]string{"hello/launch.toml": helloToml})
+	e.sync()
+	if e.sys.builds != builds || e.state("hello").BuildFailed != "" || !e.sys.did("alert resolve launch-build-hello.service") {
+		t.Errorf("revert: builds=%d state=%+v calls=%v", e.sys.builds-builds, e.state("hello"), e.sys.calls)
+	}
+	// A fix builds and deploys.
+	e.moon.write(map[string]string{"hello/launch.toml": strings.Replace(helloToml, `build = "`, `build = "exit 1; `, 1)})
+	e.sync()
 	// A fix builds and deploys.
 	e.moon.write(map[string]string{"hello/launch.toml": helloToml, "hello/main.go": "v2"})
 	e.sync()

@@ -356,6 +356,15 @@ func (s *Syncer) plan(st store, exps []*exp) ([]*running, map[string]bool) {
 			}
 		}
 
+		if state.BuildFailed != "" && target != state.BuildFailed && exists(filepath.Join(s.releases(name), target)) {
+			// The folder moved past the failed build to a release that's
+			// already built (typically a revert), so no build runs and the
+			// build unit's OnSuccess never closes its issue.
+			state.BuildFailed = ""
+			unit := "launch-build-" + name + ".service"
+			s.alert("resolve", unit, fmt.Sprintf("[%s] %s failed", s.Host.Hostname, unit),
+				fmt.Sprintf("Resolved: `%s` moved on to release `%s`, which is already built.", name, target))
+		}
 		r := &running{name: name, entry: x.entry, st: state, commit: commit}
 		if exists(filepath.Join(s.releases(name), target)) && target != state.Release && target != state.Failed {
 			r.prev = state.Release
