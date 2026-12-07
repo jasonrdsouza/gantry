@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="60">
+<title>{{with .S.Hostname}}{{.}}{{else}}gantry{{end}} status</title>
+<style>
+  :root { color-scheme: light dark; --ok: #1a7f37; --bad: #cf222e; --muted: #6e7781; }
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.4rem; margin-bottom: .25rem; }
+  .muted { color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; margin-top: 1.5rem; }
+  th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+  th { font-weight: 600; font-size: .85rem; }
+  code { font-size: .85rem; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); font-weight: 600; }
+  .problem { color: var(--bad); font-size: .9rem; }
+</style>
+</head>
+<body>
+{{if .Err}}
+<h1>No status yet</h1>
+<p class="muted">Couldn't read the status file: {{.Err}}. launch-sync writes it shortly after boot.</p>
+{{else}}{{$now := .Now}}{{with .S}}
+<h1>{{.Hostname}}</h1>
+<p class="muted">
+  image <code>{{.Image}}</code> · up {{ago $now .Booted}} ·
+  last sync {{ago $now .Sync.Finished}} ago:
+  {{if .Sync.OK}}<span class="ok">ok</span>{{else}}<span class="bad">failed</span>{{end}} ·
+  refreshed {{ago $now .Refreshed}} ago
+</p>
+{{with .Sync.Error}}<p class="problem">{{.}}</p>{{end}}
+{{if .Experiments}}
+<table>
+  <tr><th>Experiment</th><th>State</th><th>Health</th><th>Access</th><th>Release</th></tr>
+  {{range .Experiments}}
+  <tr>
+    <td>{{if .URL}}<a href="{{.URL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}<br><span class="muted"><code>{{.Source}}</code></span></td>
+    <td>{{.State}}</td>
+    <td>{{if .Healthy}}<span class="ok">ok</span>{{else}}<span class="bad">down</span>{{end}}</td>
+    <td>{{if .Public}}public{{else}}private{{end}}</td>
+    <td><code>{{short .Release}}</code>{{if .Pinned}} (pinned){{end}}</td>
+  </tr>
+  {{with .Problem}}<tr><td colspan="5" class="problem">{{.}}</td></tr>{{end}}
+  {{end}}
+</table>
+{{else}}
+<p>No experiments in host.toml.</p>
+{{end}}
+{{end}}{{end}}
+</body>
+</html>

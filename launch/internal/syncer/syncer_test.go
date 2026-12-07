@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jasonrdsouza/gantry/launch/internal/hostcfg"
+	"github.com/jasonrdsouza/gantry/launch/internal/status"
 )
 
 // fakeSys records what launch-sync asks of the host. Builds really run
@@ -49,7 +50,13 @@ func (f *fakeSys) Systemctl(args ...string) error {
 
 func (f *fakeSys) Active(unit string) bool { return f.active[unit] }
 func (f *fakeSys) Restorecon(string) error { return nil }
-func (f *fakeSys) PortBusy(int) bool       { return false }
+func (f *fakeSys) UnitState(unit string) string {
+	if f.active[unit] {
+		return "active"
+	}
+	return "inactive"
+}
+func (f *fakeSys) PortBusy(int) bool { return false }
 func (f *fakeSys) Alert(args ...string) error {
 	f.calls = append(f.calls, "alert "+args[0]+" "+args[1])
 	return nil
@@ -441,5 +448,83 @@ func TestReleaseName(t *testing.T) {
 	a := ReleaseName("0123456789abcdef", []byte("go 1"))
 	if !strings.HasPrefix(a, "0123456789ab-") || a == ReleaseName("0123456789abcdef", []byte("go 2")) {
 		t.Errorf("bad release name %q", a)
+	}
+}
+
+func (e *env) status() *status.Status {
+	e.t.Helper()
+	st, err := status.Read(e.s.StatusPath())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return st
+}
+
+func (e *env) statusOf(name string) status.Experiment {
+	e.t.Helper()
+	for _, x := range e.status().Experiments {
+		if x.Name == name {
+			return x
+		}
+	}
+	e.t.Fatalf("%s not in status", name)
+	return status.Experiment{}
+}
+
+func TestStatusFile(t *testing.T) {
+	e := setup(t)
+	os.MkdirAll(filepath.Join(e.s.Root, "usr/lib"), 0o755)
+	os.WriteFile(filepath.Join(e.s.Root, "usr/lib/os-release"), []byte("ID=fedora\nIMAGE_VERSION=20261206.abc1234\n"), 0o644)
+	e.setExperiments(`[[experiment]]
+repo = "github.com/example/moonshots"
+path = "hello"
+public = true
+
+[[experiment]]
+repo = "github.com/example/moonshots"
+path = "missing"
+`)
+	if err := e.sync(); err != nil {
+		t.Fatal(err)
+	}
+	st := e.status()
+	if st.Hostname != e.s.Host.Hostname || st.Image != "20261206.abc1234" || !st.Sync.OK || len(st.Experiments) != 2 {
+		t.Fatalf("status: %+v", st)
+	}
+	h := e.statusOf("hello")
+	if h.Name != "hello" || !h.Public || h.State != "active" || !h.Healthy || h.Port != 10000 || h.Health != "/healthz" ||
+		h.Release != e.current("hello") || h.Commit == "" || h.Problem != "" || !strings.HasPrefix(h.URL, "https://hello.") {
+		t.Errorf("hello: %+v", h)
+	}
+	m := e.statusOf("github.com/example/moonshots//missing@main")
+	if m.State != status.NotDeployed || !strings.Contains(m.Problem, `path "missing" not found`) {
+		t.Errorf("missing: %+v", m)
+	}
+	if fi, _ := os.Stat(e.s.StatusPath()); fi.Mode().Perm() != 0o644 {
+		t.Errorf("status file mode %v, want world-readable", fi.Mode().Perm())
+	}
+
+	// A broken build: still running the old release, with the problem noted.
+	e.moon.write(map[string]string{"hello/launch.toml": strings.Replace(helloToml, `build = "`, `build = "exit 1; `, 1)})
+	e.sync()
+	if h := e.statusOf("hello"); !h.Healthy || !strings.Contains(h.Problem, "failed to build") {
+		t.Errorf("after broken build: %+v", h)
+	}
+
+	// The minute refresh updates live fields only, and skips during a sync.
+	e.sys.healthy = func(int) bool { return false }
+	unlock, _ := Lock(e.s.StateDir())
+	if err := e.s.RefreshStatus(); err != nil {
+		t.Fatal(err)
+	}
+	if !e.statusOf("hello").Healthy {
+		t.Error("refresh ran while the lock was held")
+	}
+	unlock()
+	if err := e.s.RefreshStatus(); err != nil {
+		t.Fatal(err)
+	}
+	if h := e.statusOf("hello"); h.Healthy || h.Release == "" {
+		t.Errorf("after refresh: %+v", h)
 	}
 }

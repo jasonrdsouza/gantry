@@ -58,9 +58,10 @@ repo_token_file = "/etc/gantry/secrets/launch-repo-token"  # moonshots is privat
 memory_max = "512M"             # defaults for every experiment
 cpu_quota = "100%"
 
-# Experiments. Added with `launch add` (milestone 5). Example:
+# Experiments: added and removed with `launch add` / `launch rm` on the
+# laptop, which open an auto-merging PR (D55). Example:
 # [[experiment]]
 # repo = "github.com/jasonrdsouza/moonshots"
-# path = "hello"
+# path = "weather-viz"
 # branch = "main"               # optional; default main
 # public = false                # exposure is decided here, not in the experiment's repo

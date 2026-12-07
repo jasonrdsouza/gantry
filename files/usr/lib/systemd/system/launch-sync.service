@@ -22,6 +22,7 @@ LoadCredential=alert-token:/etc/gantry/secrets/alert-token
 # Builds run one at a time and may take up to 20 minutes each.
 TimeoutStartSec=1h
 ProtectSystem=strict
-ReadWritePaths=/var/cache /var/lib/gantry/alerts /run/systemd/system
+# /run/gantry: the status file it writes at the end of each run (D53).
+ReadWritePaths=/var/cache /var/lib/gantry/alerts /run/systemd/system /run/gantry
 ProtectHome=yes
 PrivateTmp=yes

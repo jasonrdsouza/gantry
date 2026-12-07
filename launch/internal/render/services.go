@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jasonrdsouza/gantry/launch/internal/hostcfg"
+	"github.com/jasonrdsouza/gantry/launch/internal/manifest"
 )
 
 // FirewallZone renders [firewall] as firewalld's default zone. firewalld
@@ -35,8 +36,8 @@ func FirewallZone(h *hostcfg.Host) File {
 }
 
 // Caddyfile renders the host's Caddy config: global options, the shared
-// snippets, the host's own private status page (D27), and an import of the
-// per-experiment sites `launch render` writes on the box (D46).
+// snippets, the ping site (D52), and an import of the per-experiment sites
+// `launch render` writes on the box (D46).
 func Caddyfile(h *hostcfg.Host) File {
 	c := `# Rendered from host.toml [caddy] at image build by ` + "`launch render-image`" + `.
 # Do not edit: change host.toml in git. Check with: caddy validate --config <this file>
@@ -74,11 +75,12 @@ func Caddyfile(h *hostcfg.Host) File {
 	}
 }
 
-# Host status page (private).
-` + h.Hostname + `.` + h.Caddy.Domain + ` {
+# Caddy's own liveness check, public and independent of launch (D52):
+# it shows certificates, the redirect and the headers working even when
+# no experiment is running.
+` + manifest.PingName + `.` + h.Caddy.Domain + ` {
 	import gantry_common
-	import gantry_private
-	respond "` + h.Hostname + ` ok" 200
+	respond "pong" 200
 }
 
 # Experiments: one site each, rendered on the box by ` + "`launch render`" + `

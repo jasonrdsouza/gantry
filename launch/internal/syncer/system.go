@@ -18,6 +18,8 @@ type System interface {
 	Build(b BuildSpec) error
 	Systemctl(args ...string) error
 	Active(unit string) bool
+	// UnitState is the unit's ActiveState: active, failed, inactive, ...
+	UnitState(unit string) string
 	Restorecon(path string) error
 	// Alert runs /usr/libexec/gantry/alert with these arguments.
 	Alert(args ...string) error
@@ -104,6 +106,14 @@ func (Host) Systemctl(args ...string) error {
 
 func (Host) Active(unit string) bool {
 	return exec.Command("systemctl", "is-active", "--quiet", unit).Run() == nil
+}
+
+func (Host) UnitState(unit string) string {
+	out, err := exec.Command("systemctl", "show", "-p", "ActiveState", "--value", unit).Output()
+	if err != nil {
+		return "unknown"
+	}
+	return strings.TrimSpace(string(out))
 }
 
 func (Host) Restorecon(path string) error {
