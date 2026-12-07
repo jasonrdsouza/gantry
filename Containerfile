@@ -72,10 +72,13 @@ RUN test ! -L /usr/local && test -d /usr/local
 # htop are for the admin at the shell (D30).
 # Removing dnf's /var and /run leftovers keeps them empty, as
 # the image checks require: /var is created on the host by tmpfiles.d.
+# A kernel update also leaves files in /boot and /var/lib/rpm-state that
+# bootc ignores (the kernel boots from /usr/lib/modules) and its lint
+# rejects, so those go too (D56).
 RUN dnf -y install caddy age git-core firewalld jq libatomic which tmux htop \
  && dnf -y upgrade \
  && dnf clean all \
- && rm -rf /var/lib/dnf /var/cache/* /var/log/* /run/dnf
+ && rm -rf /var/lib/dnf /var/lib/rpm-state /var/cache/* /var/log/* /run/dnf /boot/*
 
 COPY --from=toolchains /toolchains/go /usr/local/go
 COPY --from=toolchains /toolchains/node /usr/local/node

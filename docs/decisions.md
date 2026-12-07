@@ -955,3 +955,16 @@ afterwards as a canary.
   (`ExecStart`, `Restart`, ...). The unit files stay the only list of
   sandbox settings, so the shell can't drift from what the experiment
   gets.
+
+### D56. The package layer also clears kernel-update leftovers
+
+On 2026-12-07 Fedora shipped kernel 7.3.8, and `dnf -y upgrade` in the
+package layer updated the base image's kernel. The kernel's scriptlets
+left `symvers-*.xz` in `/boot` and a directory in `/var/lib/rpm-state`.
+bootc ignores both (it boots the kernel and initramfs from
+`/usr/lib/modules/<version>/`), but `bootc container lint
+--fatal-warnings` rejects them, so the build on main failed and nothing
+was published (#28). The layer now removes `/boot/*` and
+`/var/lib/rpm-state` along with dnf's other leftovers. Keeping the
+upgrade is still right: it's how kernel fixes reach the box between
+base image rebuilds.
