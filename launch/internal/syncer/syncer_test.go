@@ -25,8 +25,9 @@ type fakeSys struct {
 func (f *fakeSys) Build(b BuildSpec) error {
 	f.builds++
 	f.calls = append(f.calls, "build "+b.Name)
-	c := exec.Command("sh", "-c", b.Cmd)
-	c.Dir = filepath.Join(b.Dir, "src")
+	os.MkdirAll(b.Dir, 0o755)
+	c := exec.Command("sh", "-c", BuildScript, "launch-build", b.Staging, b.Cmd)
+	c.Dir = b.Dir
 	if out, err := c.CombinedOutput(); err != nil {
 		return fmt.Errorf("build: %v: %s", err, out)
 	}

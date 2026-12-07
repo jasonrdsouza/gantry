@@ -72,6 +72,7 @@ func (s *Syncer) p(abs string) string { return filepath.Join(s.Root, abs) }
 func (s *Syncer) StateDir() string         { return s.p(render.CacheDir + "/state") }
 func (s *Syncer) releases(n string) string { return s.p(render.ReleasesDir + "/" + n) }
 func (s *Syncer) buildDir(n string) string { return s.p("/var/cache/private/launch-build/" + n) }
+func (s *Syncer) staging(n string) string  { return s.p(render.CacheDir + "/staging/" + n) }
 
 func (s *Syncer) logf(format string, a ...any) { fmt.Fprintf(s.Out, format+"\n", a...) }
 
@@ -389,22 +390,27 @@ func (s *Syncer) currentManifest(name string) (*manifest.Manifest, error) {
 	return manifest.Parse(data)
 }
 
-// build exports the tree and runs its build command in a transient unit,
-// then moves the result into releases/<name>/<release>, read-only and
-// owned by root, so a running experiment can't change its own code.
+// build exports the tree to a staging directory and runs its build
+// command in a transient unit, then moves the result into
+// releases/<name>/<release>, read-only and owned by root, so a running
+// experiment can't change its own code.
 func (s *Syncer) build(x *exp, name, commit, release string) error {
-	dir := s.buildDir(name)
-	src := filepath.Join(dir, "src")
-	if err := os.RemoveAll(src); err != nil {
+	staging := s.staging(name)
+	if err := os.RemoveAll(staging); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(src, 0o755); err != nil {
+	if err := os.MkdirAll(staging, 0o755); err != nil {
 		return err
 	}
-	if err := s.Git.Export(x.entry.Repo, commit, x.entry.Path, src); err != nil {
+	defer os.RemoveAll(staging)
+	if err := s.Git.Export(x.entry.Repo, commit, x.entry.Path, staging); err != nil {
 		return err
 	}
-	data, err := os.ReadFile(filepath.Join(src, manifest.File))
+	if err := freeze(staging); err != nil { // world-readable for the build user
+		return err
+	}
+	src := staging
+	data, err := os.ReadFile(filepath.Join(staging, manifest.File))
 	if err != nil {
 		return err
 	}
@@ -413,15 +419,12 @@ func (s *Syncer) build(x *exp, name, commit, release string) error {
 		return err
 	}
 	if m.Build != "" {
-		// Hand the build directory to root, so systemd sees an owner
-		// mismatch and chowns it all to the build user (D50).
-		if os.Geteuid() == 0 {
-			os.Chown(dir, 0, 0)
-		}
+		dir := s.buildDir(name)
 		s.logf("%s: building %s (journalctl -u launch-build-%s)", name, release, name)
-		if err := s.Sys.Build(BuildSpec{Name: name, Dir: dir, Cmd: m.Build, MemoryMax: BuildMemoryMax, CPUQuota: BuildCPUQuota}); err != nil {
+		if err := s.Sys.Build(BuildSpec{Name: name, Staging: staging, Dir: dir, Cmd: m.Build, MemoryMax: BuildMemoryMax, CPUQuota: BuildCPUQuota}); err != nil {
 			return err
 		}
+		src = filepath.Join(dir, "src")
 	}
 	dst := filepath.Join(s.releases(name), release)
 	if err := os.RemoveAll(dst); err != nil {

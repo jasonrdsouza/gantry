@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -29,7 +28,8 @@ type System interface {
 // BuildSpec describes one build.
 type BuildSpec struct {
 	Name      string // experiment name: unit launch-build-<name>, user launch-<name>
-	Dir       string // the build directory: src/ (the tree), plus caches
+	Staging   string // the exported tree, root-owned and world-readable
+	Dir       string // the build's own directory: src/ (a copy of Staging), plus caches
 	Cmd       string // launch.toml build, run with /usr/bin/sh -c in Dir/src
 	MemoryMax string
 	CPUQuota  string
@@ -43,22 +43,27 @@ const (
 	BuildTimeout   = "20min"
 )
 
+// BuildScript runs in the build's directory: copy the staged tree to a
+// fresh src/, then run the build command there. $1 is the staging
+// directory, $2 the command.
+const BuildScript = `set -e; rm -rf src; mkdir -p home; cp -R "$1" src; cd src; exec sh -c "$2"`
+
 // Host is the real System.
 type Host struct{ AlertBin string }
 
 func (Host) Build(b BuildSpec) error {
 	unit := "launch-build-" + b.Name
 	// CacheDirectory is the build's only writable path. With DynamicUser
-	// it lives at /var/cache/private/launch-build/<name> (b.Dir), and
-	// systemd chowns it to the build user recursively whenever its owner
-	// doesn't match, which launch-sync arranges before each build.
+	// it lives at /var/cache/private/launch-build/<name> (b.Dir). The
+	// build copies the staged tree into it itself, so every file belongs
+	// to the build user from the start; root never writes there (D50).
 	cache := "/var/cache/launch-build/" + b.Name
 	args := []string{
 		"--wait", "--collect", "--quiet", "--unit=" + unit,
 		"--description=launch build " + b.Name,
 		"-p", "DynamicUser=yes", "-p", "User=launch-" + b.Name,
 		"-p", "CacheDirectory=launch-build/" + b.Name,
-		"-p", "WorkingDirectory=" + cache + "/src",
+		"-p", "WorkingDirectory=" + cache,
 		"-p", "UMask=0022",
 		"-p", "ProtectSystem=strict", "-p", "ProtectHome=yes", "-p", "PrivateTmp=yes",
 		"-p", "PrivateDevices=yes", "-p", "NoNewPrivileges=yes",
@@ -80,10 +85,7 @@ func (Host) Build(b BuildSpec) error {
 		"-E", "GOPATH=" + cache + "/go",
 		"-E", "GOCACHE=" + cache + "/go-build",
 		"-E", "npm_config_cache=" + cache + "/npm",
-		"/usr/bin/sh", "-c", b.Cmd,
-	}
-	if err := os.MkdirAll(b.Dir+"/home", 0o755); err != nil {
-		return err
+		"/usr/bin/sh", "-c", BuildScript, "launch-build", b.Staging, b.Cmd,
 	}
 	c := exec.Command("systemd-run", args...)
 	if out, err := c.CombinedOutput(); err != nil {

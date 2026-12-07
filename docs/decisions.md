@@ -814,10 +814,14 @@ a build or an experiment.
 - **Builds run as the experiment's dynamic user** in a transient unit,
   `launch-build-<name>.service`, with the same sandbox as the run unit.
   Its one writable path is `CacheDirectory=launch-build/<name>` (the
-  source, plus Go and npm caches kept between builds). systemd chowns
-  that directory to the build user recursively whenever its owner doesn't
-  match, so launch-sync hands it to root before each build to get fresh
-  source files chowned. `GOTOOLCHAIN=local` means Go never downloads a
+  source, plus Go and npm caches kept between builds). launch-sync
+  exports the folder to a root-owned, world-readable staging directory,
+  and the build unit copies it into its own directory as its first step.
+  So every file there belongs to the build user from the start, and root
+  never writes into it. The first version had root write the source
+  there and relied on systemd's recursive chown to hand it over. On the
+  box that chown failed with "Permission denied" (`status=239`), so it
+  was dropped. `GOTOOLCHAIN=local` means Go never downloads a
   toolchain; only the image's Go is used.
 - **Build limits are fixed: 2G memory, 200% CPU, 20 minutes.** Compilers
   need more memory than most experiments use at runtime, so the
