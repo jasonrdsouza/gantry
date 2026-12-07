@@ -68,20 +68,37 @@ func cmdRm(args []string) {
 }
 
 func editHost(branchSuffix string, edit func([]byte) ([]byte, string, error)) {
-	top := strings.TrimSpace(output("git", "rev-parse", "--show-toplevel"))
+	if err := editHostPR(branchSuffix, edit); err != nil {
+		fatal("%v", err)
+	}
+}
+
+// editHostPR does the work; it returns errors rather than exiting so the
+// temporary worktree and branch are always cleaned up.
+func editHostPR(branchSuffix string, edit func([]byte) ([]byte, string, error)) error {
+	top, err := outputIn("", "git", "rev-parse", "--show-toplevel")
+	if err != nil {
+		return err
+	}
+	top = strings.TrimSpace(top)
 	if _, err := os.Stat(filepath.Join(top, "host.toml")); err != nil {
-		fatal("run this in the OS repo checkout (no host.toml in %s)", top)
+		return fmt.Errorf("run this in the OS repo checkout (no host.toml in %s)", top)
 	}
 	branch := "launch/" + branchSuffix
-	run(top, "git", "fetch", "--quiet", "origin", "main")
-	src := []byte(output("git", "-C", top, "show", "origin/main:host.toml"))
-	out, msg, err := edit(src)
+	if err := run(top, "git", "fetch", "--quiet", "origin", "main"); err != nil {
+		return err
+	}
+	src, err := outputIn(top, "git", "show", "origin/main:host.toml")
 	if err != nil {
-		fatal("%v", err)
+		return err
+	}
+	out, msg, err := edit([]byte(src))
+	if err != nil {
+		return err
 	}
 	tmp, err := os.MkdirTemp("", "launch-edit-")
 	if err != nil {
-		fatal("%v", err)
+		return err
 	}
 	wt := filepath.Join(tmp, "repo")
 	defer func() {
@@ -89,36 +106,46 @@ func editHost(branchSuffix string, edit func([]byte) ([]byte, string, error)) {
 		exec.Command("git", "-C", top, "branch", "-D", branch).Run()
 		os.RemoveAll(tmp)
 	}()
-	run(top, "git", "worktree", "add", "--quiet", "-b", branch, wt, "origin/main")
-	if err := os.WriteFile(filepath.Join(wt, "host.toml"), out, 0o644); err != nil {
-		fatal("%v", err)
+	if err := run(top, "git", "worktree", "add", "--quiet", "-b", branch, wt, "origin/main"); err != nil {
+		return err
 	}
-	run(wt, "git", "commit", "--quiet", "-m", msg, "--", "host.toml")
-	run(wt, "git", "push", "--quiet", "-u", "origin", branch)
-	url := strings.TrimSpace(outputIn(wt, "gh", "pr", "create", "--fill", "--head", branch, "--base", "main"))
+	if err := os.WriteFile(filepath.Join(wt, "host.toml"), out, 0o644); err != nil {
+		return err
+	}
+	if err := run(wt, "git", "commit", "--quiet", "-m", msg, "--", "host.toml"); err != nil {
+		return err
+	}
+	if err := run(wt, "git", "push", "--quiet", "-u", "origin", branch); err != nil {
+		return err
+	}
+	url, err := outputIn(wt, "gh", "pr", "create", "--fill", "--head", branch, "--base", "main")
+	if err != nil {
+		return fmt.Errorf("%v (branch %s is pushed; open the PR yourself)", err, branch)
+	}
+	url = strings.TrimSpace(url)
 	if err := exec.Command("gh", "pr", "merge", "--auto", "--merge", url).Run(); err != nil {
 		fmt.Printf("%s\n%s (auto-merge couldn't be turned on: merge it yourself)\n", msg, url)
-		return
+		return nil
 	}
 	fmt.Printf("%s\n%s\nIt merges itself once CI passes; the box applies it within one sync (or run `sudo launch sync` there).\n", msg, url)
+	return nil
 }
 
-func run(dir string, name string, args ...string) {
+func run(dir string, name string, args ...string) error {
 	c := exec.Command(name, args...)
 	c.Dir, c.Stdout, c.Stderr = dir, os.Stderr, os.Stderr
 	if err := c.Run(); err != nil {
-		fatal("%s %s: %v", name, strings.Join(args, " "), err)
+		return fmt.Errorf("%s %s: %v", name, strings.Join(args, " "), err)
 	}
+	return nil
 }
 
-func output(name string, args ...string) string { return outputIn("", name, args...) }
-
-func outputIn(dir, name string, args ...string) string {
+func outputIn(dir, name string, args ...string) (string, error) {
 	c := exec.Command(name, args...)
 	c.Dir, c.Stderr = dir, os.Stderr
 	out, err := c.Output()
 	if err != nil {
-		fatal("%s %s: %v", name, strings.Join(args, " "), err)
+		return "", fmt.Errorf("%s %s: %v", name, strings.Join(args, " "), err)
 	}
-	return string(out)
+	return string(out), nil
 }
