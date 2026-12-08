@@ -937,8 +937,11 @@ afterwards as a canary.
 
 - **`add` and `rm` edit `host.toml` as it is on `origin/main`,** in a
   temporary git worktree on a new `launch/add-<name>` or
-  `launch/rm-<name>` branch. They commit, push, open the PR (`gh pr
-  create --fill`) and turn on auto-merge (D49). The checkout they run in
+  `launch/rm-<name>` branch. They commit, push, open the PR and turn on
+  auto-merge (D49). The PR's title is short (`launch add status
+  (private)`, `launch rm status`); its body says where the experiment
+  comes from, its URL, when the box applies it, how to undo it and, for
+  `add`, the new entry. The commit message is the same text. The checkout they run in
   is never touched, so uncommitted work there doesn't matter. The edit
   is textual: comments and layout stay as written, and the result is
   parsed and validated before it's committed.

@@ -15,9 +15,8 @@ import (
 
 const header = "[[experiment]]"
 
-// Add appends an [[experiment]] entry. e.Name is required; DefaultName
-// gives the usual one. Branch "main" (the default) and public = false are
-// written out anyway, so the entry says what it does.
+// Add appends an [[experiment]] entry (Entry). e.Name is required;
+// DefaultName gives the usual one.
 func Add(src []byte, e hostcfg.Experiment) ([]byte, error) {
 	h, err := hostcfg.Parse(src)
 	if err != nil {
@@ -28,19 +27,12 @@ func Add(src []byte, e hostcfg.Experiment) ([]byte, error) {
 	}
 	for _, x := range h.Experiments {
 		if x.Repo == e.Repo && x.Path == e.Path && x.Branch == e.Branch {
-			return nil, fmt.Errorf("host.toml already has %s", Source(x))
+			return nil, fmt.Errorf("host.toml already has %s", x.Source())
 		}
 	}
 	var b bytes.Buffer
 	b.Write(bytes.TrimRight(src, "\n"))
-	b.WriteString("\n\n" + header + "\n")
-	fmt.Fprintf(&b, "name = %s\n", strconv.Quote(e.Name))
-	fmt.Fprintf(&b, "repo = %s\n", strconv.Quote(e.Repo))
-	if e.Path != "" {
-		fmt.Fprintf(&b, "path = %s\n", strconv.Quote(e.Path))
-	}
-	fmt.Fprintf(&b, "branch = %s\n", strconv.Quote(e.Branch))
-	fmt.Fprintf(&b, "public = %t\n", e.Public)
+	b.WriteString("\n\n" + Entry(e))
 	out := b.Bytes()
 	if after, err := hostcfg.Parse(out); err != nil {
 		return nil, fmt.Errorf("the new entry is invalid:\n%v", err)
@@ -48,6 +40,25 @@ func Add(src []byte, e hostcfg.Experiment) ([]byte, error) {
 		return nil, fmt.Errorf("internal error: the entry didn't parse as a new experiment")
 	}
 	return out, nil
+}
+
+// Entry is the [[experiment]] block Add writes for e. Branch "main" (the
+// default) and public = false are written out anyway, so the entry says
+// what it does.
+func Entry(e hostcfg.Experiment) string {
+	if e.Branch == "" {
+		e.Branch = "main"
+	}
+	var b strings.Builder
+	b.WriteString(header + "\n")
+	fmt.Fprintf(&b, "name = %s\n", strconv.Quote(e.Name))
+	fmt.Fprintf(&b, "repo = %s\n", strconv.Quote(e.Repo))
+	if e.Path != "" {
+		fmt.Fprintf(&b, "path = %s\n", strconv.Quote(e.Path))
+	}
+	fmt.Fprintf(&b, "branch = %s\n", strconv.Quote(e.Branch))
+	fmt.Fprintf(&b, "public = %t\n", e.Public)
+	return b.String()
 }
 
 // DefaultName is the name launch add suggests: the experiment's folder, or
@@ -75,7 +86,7 @@ func Remove(src []byte, name string) ([]byte, hostcfg.Experiment, error) {
 	if want < 0 {
 		var have []string
 		for _, x := range h.Experiments {
-			have = append(have, fmt.Sprintf("  %s (%s)", x.Name, Source(x)))
+			have = append(have, fmt.Sprintf("  %s (%s)", x.Name, x.Source()))
 		}
 		if len(have) == 0 {
 			have = []string{"  (none)"}
@@ -127,16 +138,4 @@ func Remove(src []byte, name string) ([]byte, hostcfg.Experiment, error) {
 func isBlankOrComment(l string) bool {
 	t := strings.TrimSpace(l)
 	return t == "" || strings.HasPrefix(t, "#")
-}
-
-// Source is how an entry is named in messages: repo//path@branch.
-func Source(x hostcfg.Experiment) string {
-	s := x.Repo
-	if x.Path != "" {
-		s += "//" + x.Path
-	}
-	if x.Branch != "" {
-		s += "@" + x.Branch
-	}
-	return s
 }
