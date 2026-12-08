@@ -887,3 +887,32 @@ was published (#28). The layer now removes `/boot/*` and
 `/var/lib/rpm-state` along with dnf's other leftovers. Keeping the
 upgrade is still right: it's how kernel fixes reach the box between
 base image rebuilds.
+
+## Milestone 6
+
+### D59. The drift check also compares the live firewall with the image's
+
+The spec let runtime-only changes go because the next update reboot
+undoes them. For most of them that's fine, but not for the firewall:
+`firewall-cmd --add-port=8080/tcp` without `--permanent` opens a port
+immediately, survives until the next reboot or `firewall-cmd --reload`
+(which can be up to a week away, or longer with a pinned image), and
+`verify-host.sh` misses it because it reads the permanent config. The
+firewall is the box's security boundary, so an unexplained hole in it
+should raise an issue, not wait for a reboot.
+
+The drift check gains a seventh check, still read-only:
+
+- firewalld's runtime config must match its permanent config:
+  `firewall-cmd --list-all-zones` against `firewall-cmd --permanent
+  --list-all-zones`, and the same for `--list-all-policies`. Any
+  difference is a finding, printed as the diff.
+- nftables must hold no table firewalld doesn't own (`nft list tables`):
+  rules added with `nft` directly bypass firewalld entirely. If testing
+  turns up a legitimate table (for example from podman's netavark during
+  a build), it is named in the script with the reason, not allowlisted on
+  the box.
+
+The fix is the usual one: `firewall-cmd --reload` to drop the change, or
+put it in `[firewall]` in host.toml. Other runtime-only changes (`sysctl`,
+`systemctl set-property`, `bootc usr-overlay`) stay uncovered for now.
