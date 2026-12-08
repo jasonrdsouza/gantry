@@ -180,7 +180,7 @@ Jason has already settled most of the design. Confirm the decided items in one p
 ├── files/                     # copied into the image root
 │   ├── usr/lib/systemd/system-preset/  # which units are enabled
 │   ├── usr/lib/systemd/system/          # units, timers, drop-ins (drift-check, backup, launch-sync, alert@)
-│   ├── usr/libexec/<slug>/              # the scripts those units run
+│   ├── usr/libexec/<slug>/              # the scripts those units run, and checks.sh (drift check and verify-host)
 │   ├── usr/share/<slug>/                # host.toml copy and rendered config
 │   ├── usr/lib/tmpfiles.d/<slug>.conf   # every /var directory
 │   ├── usr/lib/sysusers.d/<slug>.conf   # service users
@@ -189,7 +189,7 @@ Jason has already settled most of the design. Confirm the decided items in one p
 │   ├── image-builder.toml     # install-time disk options only; users and keys come from host.toml
 │   └── secrets.example        # secret names, paths, owners; no values
 ├── scripts/
-│   └── verify-host.sh         # run on the box after install or upgrade
+│   └── verify-host.sh         # run on the box after install or upgrade; runs the image's checks.sh
 └── .github/workflows/
     ├── build.yml
     ├── fedora-version-check.yml
@@ -297,7 +297,22 @@ Secrets are referenced by path, as \*\_file keys pointing into /etc/gantry/secre
 
 - **Render, don't edit.** Per-experiment Caddy routes, systemd drop-ins and the backup path list are rendered from `host.toml` and each `launch.toml` by `launch render`. They are outputs, never edited by hand.
 - **Never hand-edit `/etc` on the box.** bootc's 3-way merge stops updating a file that was changed locally, so it silently drifts from git. Services read config from `/usr` or from rendered files.
-- **Detect drift; don't prevent it with custom machinery.** `/etc` stays persistent, the bootc default; transient `/etc` is what upstream recommends where possible, but v1 keeps persistent /etc (the Fedora image default) to avoid relocating machine-local state such as SSH host keys and machine-id. Revisit later; keeping config in /usr makes that switch easier. Runtime-only changes (`firewall-cmd` without `--permanent`, `sysctl`, `systemctl set-property`, `bootc usr-overlay`) vanish at the next update reboot on their own. A drift check on `[drift] schedule` (default daily) covers what survives a reboot, using only read-only commands. It ships in the image as drift-check.timer (daily, Persistent=true) and a oneshot drift-check.service running a short script as root, sandboxed read-only (ProtectSystem=strict, ProtectHome=read-only). It prints each finding to the journal and exits non-zero, so the normal alert path opens one issue listing them all, and the next clean run closes it. It checks: (1) `/etc` files changed from the image (`ostree admin config-diff`), apart from the \[drift\] allowlist in host.toml (secrets, machine identity, SSH host keys); (2) the booted deployment isn't exactly `:stable`, has local package layers, or is pinned (`bootc status`); (3) `/var/lib` and `/var/cache` entries not declared by the image's `tmpfiles.d` or owned by a known service or `launch`; (4) anything in the admin and root home directories beyond \[drift\] home\_allow, especially `~/.config/systemd` or scripts; (5) enabled units that aren't the image's presets or `launch@*`; (6) `/proc/cmdline` differing from the image's `kargs.d`. Fixing a finding means putting the change into git or deleting it, never allowlisting it on the box.
+- **Detect drift; don't prevent it with custom machinery.** `/etc` stays persistent, the bootc default; transient `/etc` is what upstream recommends where possible, but v1 keeps persistent /etc (the Fedora image default) to avoid relocating machine-local state such as SSH host keys and machine-id. Revisit later; keeping config in /usr makes that switch easier. Most runtime-only changes (`sysctl`, `systemctl set-property`) vanish at the next update reboot on their own and aren't checked. The exceptions are the ones that weaken security until then, which can be days away: the firewall, SELinux, a writable `/usr` (`bootc usr-overlay`) and new listeners. A drift check on `[drift] schedule` (default daily) covers those and what survives a reboot, using only read-only commands. It ships in the image as drift-check.timer (daily, Persistent=true) and a oneshot drift-check.service running a short script as root, sandboxed read-only (ProtectSystem=strict, ProtectHome=read-only). It prints each finding to the journal and exits non-zero, so the normal alert path opens one issue listing them all, and the next clean run closes it. It checks:
+  1. `/etc` files changed from the image (`ostree admin config-diff`), apart from the \[drift\] allowlist in host.toml (secrets, machine identity, SSH host keys) and the account files, which check 9 covers by content because sysusers rewrites them at every boot.
+  2. The booted deployment isn't exactly `:stable`, has local package layers, is pinned, or no longer enforces signatures (`bootc status` signature `containerPolicy`, and the policy in `/usr` rejecting by default).
+  3. `/var/lib` and `/var/cache` entries not declared by the image's `tmpfiles.d` or owned by a known service or `launch`.
+  4. Anything in the admin and root home directories beyond \[drift\] home\_allow, especially `~/.config/systemd`, `~/.ssh/authorized_keys` (ignored by sshd, but never expected) or scripts.
+  5. Enabled units that aren't the image's presets or `launch@*`.
+  6. `/proc/cmdline` differing from the image's `kargs.d`.
+  7. The live firewall differing from the image's: firewalld's runtime zones and policies against its permanent ones (`firewall-cmd --list-all-zones` vs `--permanent --list-all-zones`, and the same for policies), and any nftables table firewalld doesn't own (`nft list tables`).
+  8. sshd's effective config (`sshd -T`) differing from the image's: password and keyboard-interactive auth off, no root login, publickey only, `AllowUsers` the admin, `AuthorizedKeysFile` in `/usr`, no `AuthorizedKeysCommand`, `AuthorizedPrincipalsFile` or `TrustedUserCAKeys`. Keys live in the image, so the only way to add one is to change this config.
+  9. Accounts and privilege: the users are exactly root, the image's sysusers.d users and the admin; only root has UID 0; `wheel` holds only the admin; every password field is locked; `sudoers.d` holds only the image's file.
+  10. SELinux: enforcing (`getenforce`), no booleans changed from their defaults, no policy modules beyond the image's (`semodule -l`, `semanage boolean -l -C`).
+  11. `/usr` mounted read-only, with no overlay (`findmnt /usr`).
+  12. Nothing but 22, 80 and 443 listening on a non-loopback address (`ss`).
+  13. No setuid or setgid files outside `/usr` (`find / -xdev -perm /6000`, excluding `/usr`).
+
+  These checks live in one library in the image, `/usr/libexec/<slug>/checks.sh`: one function per check, each printing an `ok` or `FAIL` line. The drift check and `verify-host.sh` both run it (verify-host sources the copy in the booted image, so it always checks against that image's expectations), so the two can never disagree. verify-host adds the checks that only make sense right after a change, such as services having started. Fixing a finding means putting the change into git or deleting it, never allowlisting it on the box.
 - **Validate before applying.** CI validates `host.toml` against a schema on every push. The box validates again before applying, and an invalid config is rejected with an alert while the previous one stays live.
 - **Keep secrets out.** `host.toml` names secrets but never contains them. The age recipient and bucket name are public; the bucket credentials are not.
 - **Adding an experiment is a commit.** `launch add` is a convenience on Jason's laptop that edits `host.toml` in his checkout and commits. On the box, `launch` only reports and operates (`ls`, `logs`, `shell`, `sync`, `rebuild`, `rollback`).
@@ -521,7 +536,7 @@ The work is done when every item below has been demonstrated, not just configure
 - [ ] From the internet only 80 and 443 answer, and port 80 only redirects; SSH answers only from ssh\_from. A private experiment returns 401 without the shared credential, works with it from any network, and has a valid certificate. Password, keyboard-interactive and root SSH logins are refused, and a key added on the box doesn't work.
 - [ ] A nightly archive lands in the bucket, and a restore drill brings an experiment's data back using the off-box age key.
 - [ ] A forced failure in host updates, experiment sync or build, and backup each opens a GitHub issue.
-- [ ] Hand-editing a file in `/etc`, dropping a directory in /var/lib, adding a user systemd unit, or enabling an extra service is each flagged by the drift check within a day, and an invalid `host.toml` is rejected with an alert while the previous config stays live.
+- [ ] Hand-editing a file in `/etc`, dropping a directory in /var/lib, adding a user systemd unit, enabling an extra service, opening a port at runtime (`firewall-cmd` without `--permanent`), turning SELinux off, making `/usr` writable, adding a user or a password, an extra sshd drop-in, or a setuid file in `/var` is each flagged by the drift check within a day, and an invalid `host.toml` is rejected with an alert while the previous config stays live.
 - [ ] Wiping `/var/cache/launch` and rebooting restores every experiment from `host.toml` alone, with data untouched. On a fresh host, restoring the latest archive brings back every experiment's data and every secret.
 - [ ] A crash-looping experiment produces one issue with at most one comment per hour, and the issue closes itself once the experiment is healthy again.
 - [ ] With the box powered off for 27 hours, the heartbeat workflow opens an issue.

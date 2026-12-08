@@ -993,3 +993,62 @@ to a release that was already built: nothing built, and the issue would
 have stayed open forever. launch-sync now resolves that issue itself
 when the folder's release differs from the failed one and needs no
 build.
+
+## Milestone 6
+
+### D59. The drift check also covers runtime security changes, from one shared library
+
+The spec let runtime-only changes go because the next update reboot
+undoes them. For most that's fine, but some weaken security until then,
+and the next reboot can be a week away (longer with a pinned image).
+`verify-host.sh` reads permanent config and runs only when someone
+starts it, so it misses them too. The drift check gains seven checks and
+one extension, all still read-only:
+
+- **Live firewall (7).** firewalld's runtime zones and policies must
+  match the permanent ones, and nftables must hold no table firewalld
+  doesn't own (`nft` rules bypass firewalld). `firewall-cmd --add-port`
+  without `--permanent` opens a real hole until a reload. If testing
+  turns up a legitimate extra table (for example podman's netavark during
+  a build), it is named in the script with the reason.
+- **Effective sshd config (8).** Keys already live in `/usr`, and sshd
+  reads only that file, so a key can't be added without changing sshd's
+  config. sshd uses the first value it reads, so a `30-*.conf` drop-in
+  beats our `40-gantry.conf`. Check 1 sees the new file, but `sshd -T`
+  checks the outcome, whatever route led to it.
+- **Accounts and privilege (9).** sysusers rewrites `/etc/passwd`,
+  `group` and `shadow` at boot, so check 1 would flag them every day and
+  they'd end up allowlisted, which would hide a new user, a new `wheel`
+  member or a password. They're excluded from check 1 and checked by
+  content instead: the expected users only, UID 0 only for root, `wheel`
+  only the admin, every password locked (keys only, D20).
+- **SELinux (10).** `setenforce 0` is runtime-only, like the firewall,
+  and removes the experiments' confinement. Enforcing, default booleans,
+  and only the image's modules (D47).
+- **Read-only `/usr` (11).** `bootc usr-overlay` makes `/usr` writable
+  until reboot, so `sshd` or `launch` could be replaced in place.
+- **Listeners (12).** The firewall blocks other ports, but a new
+  non-loopback listener means something is running that shouldn't be.
+- **setuid/setgid outside `/usr` (13).** A classic way to keep root, and
+  none should exist.
+- **Signature enforcement (extends 2).** The box must still verify
+  images (`containerPolicy`, D40/D41).
+
+Left out on purpose (Tenet 8): process allowlists and file-integrity
+scanners (`/usr` is the image, and checks 11 and 13 cover the rest),
+login alerting (the firewall limits SSH to known sources), and `sysctl`
+comparison (noisy, and the values that matter are kernel defaults).
+
+**One library, two callers.** Most of these checks already exist in
+`verify-host.sh`. Copying them into the drift check would let the two
+drift apart, so they move into `/usr/libexec/gantry/checks.sh`: one bash
+function per check, each printing `ok` or `FAIL` lines, in bash because
+each is a few read-only commands (D39). The daily drift-check.service
+runs it. `verify-host.sh` sources the copy in the booted image rather
+than the repo's, so it checks the box against that image's expectations,
+and adds only the checks that make sense right after a change, such as
+services having started.
+
+The fix for any finding is the usual one: undo it (`firewall-cmd
+--reload`, `setenforce 1`, a reboot) or put it in git. Never allowlist it
+on the box.
