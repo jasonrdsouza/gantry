@@ -19,16 +19,28 @@ func base(t *testing.T) []byte {
 
 func TestAddThenRemoveRoundTrips(t *testing.T) {
 	src := base(t)
-	out, err := Add(src, hostcfg.Experiment{Repo: "github.com/jasonrdsouza/gantry", Path: "experiments/hostedit-test"})
+	e := hostcfg.Experiment{Repo: "github.com/jasonrdsouza/gantry", Path: "experiments/hostedit-test"}
+	e.Name = DefaultName(e)
+	out, err := Add(src, e)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "\n\n[[experiment]]\nrepo = \"github.com/jasonrdsouza/gantry\"\npath = \"experiments/hostedit-test\"\nbranch = \"main\"\npublic = false\n"
+	want := "\n\n[[experiment]]\nname = \"hostedit-test\"\nrepo = \"github.com/jasonrdsouza/gantry\"\npath = \"experiments/hostedit-test\"\nbranch = \"main\"\npublic = false\n"
 	if !strings.HasSuffix(string(out), want) {
 		t.Errorf("added entry:\n%s", out[len(src)-20:])
 	}
-	if _, err := Add(out, hostcfg.Experiment{Repo: "github.com/jasonrdsouza/gantry", Path: "experiments/hostedit-test"}); err == nil {
+	if _, err := Add(out, e); err == nil {
 		t.Error("adding a duplicate succeeded")
+	}
+	// The same folder from another branch needs its own name (D60).
+	beta := e
+	beta.Branch = "beta"
+	if _, err := Add(out, beta); err == nil || !strings.Contains(err.Error(), "already used") {
+		t.Errorf("same name twice: %v", err)
+	}
+	beta.Name = "hostedit-test-beta"
+	if _, err := Add(out, beta); err != nil {
+		t.Errorf("same folder, other branch, own name: %v", err)
 	}
 	back, removed, err := Remove(out, "hostedit-test")
 	if err != nil {
@@ -45,17 +57,20 @@ func TestAddThenRemoveRoundTrips(t *testing.T) {
 func TestRemoveMiddleKeepsNeighbours(t *testing.T) {
 	src := string(base(t)) + `
 [[experiment]]
+name = "zz-a"
 repo = "github.com/jasonrdsouza/moonshots"
 path = "zz-a"
 
 # b: the weather one
 [[experiment]]
+name = "zz-b"
 repo = "github.com/jasonrdsouza/moonshots"
 path = "zz-b"
 public = true
 # a trailing note about c
 
 [[experiment]]
+name = "zz-c"
 repo = "github.com/jasonrdsouza/zz-c"
 `
 	out, _, err := Remove([]byte(src), "zz-b")
@@ -76,29 +91,38 @@ repo = "github.com/jasonrdsouza/zz-c"
 	if strings.Contains(s, "\n\n\n") {
 		t.Errorf("left a double blank line:\n%s", s)
 	}
-	// Repo-root experiments go by the repo's name.
 	if _, x, err := Remove(out, "zz-c"); err != nil || x.Repo != "github.com/jasonrdsouza/zz-c" {
-		t.Errorf("remove by repo name: %+v %v", x, err)
+		t.Errorf("remove zz-c: %+v %v", x, err)
 	}
 }
 
-func TestRemoveErrors(t *testing.T) {
+// Remove goes by name only: never by folder, so a name that differs from
+// its folder can't be confused with another entry (D60).
+func TestRemoveByNameOnly(t *testing.T) {
 	src := string(base(t)) + `
 [[experiment]]
+name = "weather"
 repo = "github.com/jasonrdsouza/moonshots"
-path = "zz/x/app"
-
-[[experiment]]
-repo = "github.com/jasonrdsouza/moonshots"
-path = "zz/y/app"
+path = "zz/weather-viz"
 `
-	if _, _, err := Remove([]byte(src), "nope"); err == nil || !strings.Contains(err.Error(), "moonshots//zz/x/app@main") {
-		t.Errorf("not found: %v", err)
+	if _, _, err := Remove([]byte(src), "weather-viz"); err == nil || !strings.Contains(err.Error(), "weather (github.com/jasonrdsouza/moonshots//zz/weather-viz@main)") {
+		t.Errorf("by folder: %v", err)
 	}
-	if _, _, err := Remove([]byte(src), "app"); err == nil || !strings.Contains(err.Error(), "more than one") {
-		t.Errorf("ambiguous: %v", err)
+	if _, _, err := Remove([]byte(src), "zz/weather-viz"); err == nil {
+		t.Error("removed by full path")
 	}
-	if _, _, err := Remove([]byte(src), "zz/y/app"); err != nil {
-		t.Errorf("by full path: %v", err)
+	if _, x, err := Remove([]byte(src), "weather"); err != nil || x.Path != "zz/weather-viz" {
+		t.Errorf("by name: %+v %v", x, err)
+	}
+}
+
+func TestDefaultName(t *testing.T) {
+	for e, want := range map[hostcfg.Experiment]string{
+		{Repo: "github.com/jasonrdsouza/gantry", Path: "experiments/status"}: "status",
+		{Repo: "github.com/jasonrdsouza/blog"}:                               "blog",
+	} {
+		if got := DefaultName(e); got != want {
+			t.Errorf("DefaultName(%+v) = %q, want %q", e, got, want)
+		}
 	}
 }

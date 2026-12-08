@@ -56,6 +56,7 @@ memory_max = "512M"             # defaults for every experiment
 cpu_quota = "100%"
 
 [[experiment]]
+name = "hello"
 repo = "github.com/example/moonshots"
 path = "hello"
 public = false

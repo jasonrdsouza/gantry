@@ -150,7 +150,6 @@ func TestRebootWindow(t *testing.T) {
 func TestExperimentGolden(t *testing.T) {
 	h := fixture(t)
 	svc, err := manifest.Parse([]byte(`
-name = "hello"
 build = "go build -o bin/hello ."
 run = "./bin/hello --greeting \"hi $USER\" --pct 50%"
 secrets = ["api-key"]
@@ -162,17 +161,17 @@ LOG_LEVEL = "debug"
 	if err != nil {
 		t.Fatal(err)
 	}
-	site, err := manifest.Parse([]byte("name = \"site\"\nbuild = \"npm ci && npm run build\"\nstatic = \"dist\"\n"))
+	site, err := manifest.Parse([]byte("build = \"npm ci && npm run build\"\nstatic = \"dist\"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var files []File
 	files = append(files, Experiment(h, Deployed{
-		Entry:    hostcfg.Experiment{Repo: "github.com/example/moonshots", Path: "hello", Branch: "main", MemoryMax: "1G"},
+		Entry:    hostcfg.Experiment{Name: "hello", Repo: "github.com/example/moonshots", Path: "hello", Branch: "main", MemoryMax: "1G"},
 		Manifest: svc, Port: 10000,
 	})...)
 	files = append(files, Experiment(h, Deployed{
-		Entry:    hostcfg.Experiment{Repo: "github.com/example/site", Branch: "main", Public: true},
+		Entry:    hostcfg.Experiment{Name: "site", Repo: "github.com/example/site", Branch: "main", Public: true},
 		Manifest: site,
 	})...)
 	if len(files) != 3 {

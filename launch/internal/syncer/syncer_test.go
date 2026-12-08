@@ -137,8 +137,7 @@ type env struct {
 	hostT string // host.toml template, without experiments
 }
 
-const helloToml = `name = "hello"
-build = "mkdir -p bin && printf '#!/bin/sh\necho v1\n' > bin/hello && chmod +x bin/hello"
+const helloToml = `build = "mkdir -p bin && printf '#!/bin/sh\necho v1\n' > bin/hello && chmod +x bin/hello"
 run = "./bin/hello"
 `
 
@@ -160,6 +159,7 @@ func setup(t *testing.T) *env {
 	e.moon = newRepo(t, filepath.Join(tmp, "repos", "moonshots"))
 	e.moon.write(map[string]string{"hello/launch.toml": helloToml, "hello/main.go": "v1", "other/x": "1"})
 	e.setExperiments(`[[experiment]]
+name = "hello"
 repo = "github.com/example/moonshots"
 path = "hello"
 public = false
@@ -406,26 +406,24 @@ func TestRollbackPinsUntilFolderChanges(t *testing.T) {
 func TestStaticAndProblems(t *testing.T) {
 	e := setup(t)
 	e.moon.write(map[string]string{
-		"site/launch.toml": "name = \"site\"\nstatic = \".\"\n", "site/index.html": "hi",
-		"dup/launch.toml": "name = \"hello\"\nrun = \"./x\"\n",
-		"bad/launch.toml": "name = \"Bad\"\nrun = \"./x\"\n",
+		"site/launch.toml": "static = \".\"\n", "site/index.html": "hi",
+		// Still names itself, as launch.toml did before D60.
+		"bad/launch.toml": "name = \"bad\"\nrun = \"./x\"\n",
 	})
 	e.setExperiments(`[[experiment]]
+name = "hello"
 repo = "github.com/example/moonshots"
 path = "hello"
 public = false
 
 [[experiment]]
+name = "site"
 repo = "github.com/example/moonshots"
 path = "site"
 public = true
 
 [[experiment]]
-repo = "github.com/example/moonshots"
-path = "dup"
-public = false
-
-[[experiment]]
+name = "bad"
 repo = "github.com/example/moonshots"
 path = "bad"
 public = false
@@ -436,33 +434,50 @@ public = false
 	if !strings.Contains(e.file("var/cache/launch/caddy/site.caddy"), "file_server") || e.sys.did("systemctl restart launch@site") {
 		t.Error("static site not served as files")
 	}
-	// Problems are reported under the source, never under a name another
-	// experiment owns.
-	if e.sys.did("alert open launch-hello") || !e.sys.did("alert open launch-github.com_example_moonshots_dup_main") {
-		t.Errorf("duplicate name misreported: %v", e.sys.calls)
+	// A problem is reported under the name host.toml gives, even when the
+	// experiment's own launch.toml can't be read.
+	if e.sys.did("alert open launch-hello") || !e.sys.did("alert open launch-bad") {
+		t.Errorf("invalid manifest misreported: %v", e.sys.calls)
 	}
-	if !e.sys.did("alert open launch-github.com_example_moonshots_bad_main") {
-		t.Errorf("invalid manifest not alerted: %v", e.sys.calls)
+	if b := e.statusOf("bad"); b.State != status.NotDeployed || !strings.Contains(b.Problem, "launch.toml is invalid") || b.URL == "" {
+		t.Errorf("bad in status: %+v", b)
 	}
 	if e.current("hello") == "" {
 		t.Error("the first hello should still deploy")
 	}
 	// Removing the broken entries closes their issues.
 	e.setExperiments(`[[experiment]]
+name = "hello"
 repo = "github.com/example/moonshots"
 path = "hello"
 public = false
 `)
 	e.sync()
-	for _, k := range []string{"launch-github.com_example_moonshots_bad_main", "launch-github.com_example_moonshots_dup_main"} {
-		if !e.sys.did("alert resolve " + k) {
-			t.Errorf("%s not resolved after removal: %v", k, e.sys.calls)
-		}
+	if !e.sys.did("alert resolve launch-bad") {
+		t.Errorf("launch-bad not resolved after removal: %v", e.sys.calls)
 	}
 	// And a quiet sync touches no issues.
 	e.sync()
-	if e.sys.did("alert open") || e.sys.did("alert resolve launch-github") {
+	if e.sys.did("alert open") || e.sys.did("alert resolve launch-bad") {
 		t.Errorf("quiet sync touched issues: %v", e.sys.calls)
+	}
+}
+
+// An experiment whose launch.toml breaks keeps its last release running,
+// found by the name host.toml gives it (D60), and says why in the status.
+func TestInvalidManifestKeepsPrevious(t *testing.T) {
+	e := setup(t)
+	e.sync()
+	rel := e.current("hello")
+	e.moon.write(map[string]string{"hello/launch.toml": helloToml + "port = 80\n"})
+	if err := e.sync(); err != nil {
+		t.Fatal(err)
+	}
+	if e.current("hello") != rel || !e.sys.did("alert open launch-hello") {
+		t.Errorf("release %s (want %s), calls %v", e.current("hello"), rel, e.sys.calls)
+	}
+	if h := e.statusOf("hello"); h.State != "active" || h.Release != rel || !strings.Contains(h.Problem, "launch.toml is invalid") {
+		t.Errorf("hello in status: %+v", h)
 	}
 }
 
@@ -506,11 +521,13 @@ func TestStatusFile(t *testing.T) {
 	os.MkdirAll(filepath.Join(e.s.Root, "usr/lib"), 0o755)
 	os.WriteFile(filepath.Join(e.s.Root, "usr/lib/os-release"), []byte("ID=fedora\nIMAGE_VERSION=20261206.abc1234\n"), 0o644)
 	e.setExperiments(`[[experiment]]
+name = "hello"
 repo = "github.com/example/moonshots"
 path = "hello"
 public = true
 
 [[experiment]]
+name = "missing"
 repo = "github.com/example/moonshots"
 path = "missing"
 `)
@@ -526,7 +543,7 @@ path = "missing"
 		h.Release != e.current("hello") || h.Commit == "" || h.Problem != "" || !strings.HasPrefix(h.URL, "https://hello.") {
 		t.Errorf("hello: %+v", h)
 	}
-	m := e.statusOf("github.com/example/moonshots//missing@main")
+	m := e.statusOf("missing")
 	if m.State != status.NotDeployed || !strings.Contains(m.Problem, `path "missing" not found`) {
 		t.Errorf("missing: %+v", m)
 	}

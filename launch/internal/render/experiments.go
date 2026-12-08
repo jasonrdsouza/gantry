@@ -80,7 +80,7 @@ func caddySite(h *hostcfg.Host, d Deployed) File {
 	if d.Entry.Public {
 		exposure = "public (host.toml)"
 	}
-	fmt.Fprintf(&b, "# %s\n%s.%s {\n\timport gantry_common\n", exposure, m.Name, h.Caddy.Domain)
+	fmt.Fprintf(&b, "# %s\n%s.%s {\n\timport gantry_common\n", exposure, d.Entry.Name, h.Caddy.Domain)
 	if !d.Entry.Public {
 		b.WriteString("\timport gantry_private\n")
 	}
@@ -88,12 +88,12 @@ func caddySite(h *hostcfg.Host, d Deployed) File {
 		// try_files falls back to index.html, so single-page apps can
 		// route on the client.
 		fmt.Fprintf(&b, "\troot * %s\n\ttry_files {path} {path}/ /index.html\n\tfile_server\n",
-			path.Join(ReleaseDir(m.Name), m.Static))
+			path.Join(ReleaseDir(d.Entry.Name), m.Static))
 	} else {
 		fmt.Fprintf(&b, "\treverse_proxy 127.0.0.1:%d\n", d.Port)
 	}
 	b.WriteString("}\n")
-	return File{Path: strings.TrimPrefix(CaddyDir, "/") + "/" + m.Name + ".caddy", Mode: 0o644, Content: b.String()}
+	return File{Path: strings.TrimPrefix(CaddyDir, "/") + "/" + d.Entry.Name + ".caddy", Mode: 0o644, Content: b.String()}
 }
 
 func dropIn(h *hostcfg.Host, d Deployed) File {
@@ -102,7 +102,7 @@ func dropIn(h *hostcfg.Host, d Deployed) File {
 	var b strings.Builder
 	fmt.Fprintf(&b, runtimeHeader, d.Source())
 	b.WriteString("[Unit]\n")
-	fmt.Fprintf(&b, "Description=launch experiment %s (%s)\n", m.Name, d.Source())
+	fmt.Fprintf(&b, "Description=launch experiment %s (%s)\n", d.Entry.Name, d.Source())
 	b.WriteString("\n[Service]\n")
 	// HOST is a hint for frameworks that read it; SocketBindAllow is the
 	// rule: the experiment can listen on its own port and nothing else.
@@ -116,13 +116,13 @@ func dropIn(h *hostcfg.Host, d Deployed) File {
 		fmt.Fprintf(&b, "Environment=\"%s\"\n", unitEscape(k+"="+m.Env[k], false))
 	}
 	for _, s := range m.Secrets {
-		fmt.Fprintf(&b, "LoadCredential=%s:%s%s/%s\n", s, hostcfg.SecretsDir, m.Name, s)
+		fmt.Fprintf(&b, "LoadCredential=%s:%s%s/%s\n", s, hostcfg.SecretsDir, d.Entry.Name, s)
 	}
 	fmt.Fprintf(&b, "SocketBindAllow=tcp:%d\nSocketBindDeny=any\n", d.Port)
 	fmt.Fprintf(&b, "MemoryMax=%s\nCPUQuota=%s\n", mem, cpu)
 	fmt.Fprintf(&b, "ExecStart=/usr/bin/sh -c \"%s\"\n", unitEscape(m.Run, true))
 	return File{
-		Path:    strings.TrimPrefix(DropInRoot, "/") + "/launch@" + m.Name + ".service.d/50-launch.conf",
+		Path:    strings.TrimPrefix(DropInRoot, "/") + "/launch@" + d.Entry.Name + ".service.d/50-launch.conf",
 		Mode:    0o644,
 		Content: b.String(),
 	}

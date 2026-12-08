@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"strings"
 
@@ -18,33 +17,37 @@ import (
 // checkout they run in is never touched. With auto-merge on, the PR merges
 // itself once CI validates host.toml, and the box picks it up within one
 // sync.
+const addUsage = "usage: launch add <repo> [--path DIR] [--branch BRANCH] [--name NAME] [--public]"
+
 func cmdAdd(args []string) {
 	var e hostcfg.Experiment
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
 		case a == "--public":
 			e.Public = true
-		case (a == "--path" || a == "--branch") && i+1 < len(args):
-			if a == "--path" {
+		case (a == "--path" || a == "--branch" || a == "--name") && i+1 < len(args):
+			switch a {
+			case "--path":
 				e.Path = strings.Trim(args[i+1], "/")
-			} else {
+			case "--name":
+				e.Name = args[i+1]
+			default:
 				e.Branch = args[i+1]
 			}
 			i++
 		case e.Repo == "" && !strings.HasPrefix(a, "-"):
 			e.Repo = strings.TrimSuffix(strings.TrimPrefix(a, "https://"), ".git")
 		default:
-			fatal("usage: launch add <repo> [--path DIR] [--branch BRANCH] [--public]")
+			fatal(addUsage)
 		}
 	}
 	if e.Repo == "" {
-		fatal("usage: launch add <repo> [--path DIR] [--branch BRANCH] [--public]")
+		fatal(addUsage)
 	}
-	label := path.Base(e.Repo)
-	if e.Path != "" {
-		label = path.Base(e.Path)
+	if e.Name == "" {
+		e.Name = hostedit.DefaultName(e)
 	}
-	editHost("add-"+label, func(src []byte) ([]byte, string, error) {
+	editHost("add-"+e.Name, func(src []byte) ([]byte, string, error) {
 		out, err := hostedit.Add(src, e)
 		if e.Branch == "" {
 			e.Branch = "main"
@@ -53,7 +56,10 @@ func cmdAdd(args []string) {
 		if e.Public {
 			access = "public"
 		}
-		return out, fmt.Sprintf("launch add %s (%s)", hostedit.Source(e), access), err
+		if err != nil && strings.Contains(err.Error(), ".name") {
+			err = fmt.Errorf("%v\n(choose another name with --name)", err)
+		}
+		return out, fmt.Sprintf("launch add %s as %s (%s)", hostedit.Source(e), e.Name, access), err
 	})
 }
 
@@ -61,9 +67,9 @@ func cmdRm(args []string) {
 	if len(args) != 1 {
 		fatal("usage: launch rm <name>")
 	}
-	editHost("rm-"+path.Base(args[0]), func(src []byte) ([]byte, string, error) {
+	editHost("rm-"+args[0], func(src []byte) ([]byte, string, error) {
 		out, x, err := hostedit.Remove(src, args[0])
-		return out, "launch rm " + hostedit.Source(x), err
+		return out, fmt.Sprintf("launch rm %s (%s)", x.Name, hostedit.Source(x)), err
 	})
 }
 

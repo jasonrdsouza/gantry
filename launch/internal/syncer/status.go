@@ -57,10 +57,8 @@ func (s *Syncer) writeStatus(run []*running, exps []*exp, ports map[string]int, 
 			continue
 		}
 		listed[label] = true
-		e := status.Experiment{Name: label, Source: x.source, Public: x.entry.Public, State: status.NotDeployed, Problem: s.notes[label]}
-		if x.m != nil {
-			e.URL = "https://" + label + "." + s.Host.Caddy.Domain
-		}
+		e := status.Experiment{Name: label, URL: "https://" + label + "." + s.Host.Caddy.Domain,
+			Source: x.source, Public: x.entry.Public, State: status.NotDeployed, Problem: s.notes[label]}
 		if e.Problem == "" {
 			e.Problem = "no release has been built yet"
 		}

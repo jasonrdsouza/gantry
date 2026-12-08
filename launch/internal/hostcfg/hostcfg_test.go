@@ -62,6 +62,10 @@ func TestInvalid(t *testing.T) {
 		{"keep one release", `keep_releases = 3`, `keep_releases = 1`, "launch.keep_releases"},
 		{"bad cpu override", `public = false`, "public = false\ncpu_quota = \"lots\"", "experiment[0].cpu_quota"},
 		{"exp path escape", `path = "hello"`, `path = "../hello"`, "experiment[0].path"},
+		{"exp name missing", `name = "hello"`, ``, "experiment[0].name: required"},
+		{"exp name uppercase", `name = "hello"`, `name = "Hello"`, "experiment[0].name: \"Hello\" must be"},
+		{"exp name too long", `name = "hello"`, `name = "` + strings.Repeat("a", MaxName+1) + `"`, "at most 24"},
+		{"exp name ping", `name = "hello"`, `name = "ping"`, "reserved for Caddy's own ping site"},
 		{"exp url scheme", `repo = "github.com/example/moonshots"`, `repo = "https://github.com/example/moonshots"`, "experiment[0].repo"},
 	}
 	base := load(t)
@@ -82,10 +86,23 @@ func TestInvalid(t *testing.T) {
 }
 
 func TestDuplicateExperiment(t *testing.T) {
-	src := load(t) + "\n[[experiment]]\nrepo = \"github.com/example/moonshots\"\npath = \"hello\"\npublic = true\n"
-	_, err := Parse([]byte(src))
-	if err == nil || !strings.Contains(err.Error(), "same repo and path") {
-		t.Fatalf("expected duplicate experiment error, got %v", err)
+	add := func(entry string) error {
+		_, err := Parse([]byte(load(t) + "\n[[experiment]]\n" + entry))
+		return err
+	}
+	// Same folder and branch twice, even under another name: refused.
+	err := add("name = \"hello2\"\nrepo = \"github.com/example/moonshots\"\npath = \"hello\"\npublic = true\n")
+	if err == nil || !strings.Contains(err.Error(), "same repo, path and branch") {
+		t.Errorf("same source twice: got %v", err)
+	}
+	// A name already taken: refused.
+	err = add("name = \"hello\"\nrepo = \"github.com/example/other\"\npublic = true\n")
+	if err == nil || !strings.Contains(err.Error(), `experiment[1].name: "hello" is already used by experiment[0]`) {
+		t.Errorf("duplicate name: got %v", err)
+	}
+	// The same folder from another branch, under its own name: fine (D60).
+	if err := add("name = \"hello-beta\"\nrepo = \"github.com/example/moonshots\"\npath = \"hello\"\nbranch = \"beta\"\npublic = false\n"); err != nil {
+		t.Errorf("same folder, other branch: %v", err)
 	}
 }
 
