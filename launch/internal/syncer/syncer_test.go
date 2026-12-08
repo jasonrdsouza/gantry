@@ -584,51 +584,6 @@ public = false
 	}
 }
 
-// The first run after D61 moves the flat layout's experiment files into
-// experiments/, keeping their history; launch's own files stay put. A run
-// interrupted part way is finished by the next one.
-func TestStateMigration(t *testing.T) {
-	e := setup(t)
-	dir := e.s.StateDir()
-	os.MkdirAll(filepath.Join(dir, "experiments.new"), 0o700)
-	for name, content := range map[string]string{
-		"hello.json":                 `{"source":"x","release":"r2","history":["r1","r2"],"pin_commit":"abc"}`,
-		"old.json":                   `{"source":"y","release":"r9"}`,
-		"old.rebuild":                "",
-		"ports.json":                 `{"hello":10007}`,
-		"problems.json":              `{}`,
-		"activity.json":              `[]`,
-		"host.toml":                  "x",
-		"fetch-failures":             "1",
-		"experiments.new/early.json": `{"source":"z","release":"r5"}`, // moved before an interruption
-	} {
-		os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600)
-	}
-	unlock, _ := Lock(dir)
-	st := e.s.openStore()
-	unlock()
-	if got := strings.Join(st.names(), ","); got != "early,hello,old" {
-		t.Errorf("experiments after migration: %s", got)
-	}
-	if h, _ := st.load("hello"); h.Release != "r2" || len(h.History) != 2 || h.PinCommit != "abc" {
-		t.Errorf("hello's state: %+v", h)
-	}
-	if !exists(st.flag("old", "rebuild")) {
-		t.Error("rebuild flag not moved")
-	}
-	for _, f := range []string{"ports.json", "problems.json", "activity.json", "host.toml", "fetch-failures"} {
-		if !exists(filepath.Join(dir, f)) {
-			t.Errorf("launch's %s moved", f)
-		}
-	}
-	if exists(filepath.Join(dir, "hello.json")) || exists(filepath.Join(dir, "experiments.new")) {
-		t.Error("old layout left behind")
-	}
-	if st.ports()["hello"] != 10007 {
-		t.Error("ports.json not readable after migration")
-	}
-}
-
 func TestReleaseName(t *testing.T) {
 	a := ReleaseName("0123456789abcdef", []byte("go 1"))
 	if !strings.HasPrefix(a, "0123456789ab-") || a == ReleaseName("0123456789abcdef", []byte("go 2")) {

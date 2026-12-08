@@ -135,7 +135,7 @@ func (s *Syncer) Run() error {
 		return err
 	}
 	defer unlock()
-	st := s.openStore()
+	st := store{s.StateDir()}
 	var failures []string
 	s.reported = map[string]string{}
 	s.notes = map[string]string{}
@@ -839,7 +839,7 @@ func (s *Syncer) Rollback(name string, clear bool) (string, error) {
 		return "", err
 	}
 	defer unlock()
-	st := s.openStore()
+	st := store{s.StateDir()}
 	state, err := st.load(name)
 	if err != nil {
 		return "", err
@@ -878,12 +878,7 @@ func (s *Syncer) Rollback(name string, clear bool) (string, error) {
 // Rebuild marks an experiment for a fresh build at the next sync, even if
 // nothing changed (and even if its last release failed its health check).
 func (s *Syncer) Rebuild(name string) error {
-	unlock, err := Lock(s.StateDir())
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	st := s.openStore()
+	st := store{s.StateDir()}
 	state, err := st.load(name)
 	if err != nil {
 		return err

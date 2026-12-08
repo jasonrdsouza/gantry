@@ -53,44 +53,6 @@ func (s store) exps() string { return filepath.Join(s.dir, experimentsDir) }
 
 func (s store) path(name string) string { return filepath.Join(s.exps(), name+".json") }
 
-// openStore returns the store, first moving experiment files from the
-// flat layout launch used before D61 into experiments/. Callers hold the
-// lock.
-func (s *Syncer) openStore() store {
-	st := store{s.StateDir()}
-	if _, err := os.Stat(st.exps()); err == nil {
-		return st
-	}
-	// Files are gathered in experiments.new and published with one
-	// rename. A run interrupted part way leaves experiments.new holding
-	// some of them; the next run keeps it and moves the rest.
-	tmp := st.exps() + ".new"
-	if err := os.MkdirAll(tmp, 0o700); err != nil {
-		return st
-	}
-	ents, _ := os.ReadDir(st.dir)
-	for _, e := range ents {
-		n := e.Name()
-		if e.IsDir() || !isExperimentFile(n) {
-			continue
-		}
-		os.Rename(filepath.Join(st.dir, n), filepath.Join(tmp, n))
-	}
-	os.Rename(tmp, st.exps())
-	return st
-}
-
-// isExperimentFile reports whether a file at the top of the old flat
-// layout belonged to an experiment: <name>.json other than launch's own,
-// or a flag like <name>.rebuild.
-func isExperimentFile(n string) bool {
-	switch n {
-	case "ports.json", "problems.json", "activity.json":
-		return false
-	}
-	return strings.HasSuffix(n, ".json") || strings.HasSuffix(n, ".rebuild")
-}
-
 func (s store) load(name string) (*State, error) {
 	b, err := os.ReadFile(s.path(name))
 	if errors.Is(err, os.ErrNotExist) {

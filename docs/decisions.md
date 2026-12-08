@@ -1156,8 +1156,5 @@ counters, the lock) used to share `state/` with each experiment's
 map's file: each save clobbering the other, and the experiment invisible
 to removal. Rather than reserve names, each experiment's files (its state
 and flags like `<name>.rebuild`) now live in `state/experiments/`, so no
-name can collide. The first run of the new launch moves the old flat
-layout's files there (gathered in `experiments.new` and published with
-one rename; an interrupted move is finished by the next run), keeping
-history and rollback pins. `launch rebuild` now takes the lock, like
-`rollback`, so it never reads state mid-move.
+name can collide. launch doesn't convert the old layout: `status` was the
+only experiment deployed, so its one state file was moved by hand once.
