@@ -31,7 +31,18 @@ commands:
                            check an experiment's launch.toml
   version                  print the launch version
 
+on the laptop, in the OS repo checkout (opens an auto-merging PR):
+  add <repo> [--path DIR] [--branch BRANCH] [--public]
+                           add an [[experiment]] entry to host.toml
+  rm <name>                remove an experiment's entry (its data stays on the box)
+
+on the box:
+  ls [--json]              what runs, its state and health (reads /run/gantry/status.json)
+  logs [-f] [--build] <name> [journalctl options]
+                           an experiment's logs, or its builds' with --build
+
 on the box (sudo):
+  shell <name>             a shell inside the experiment's own sandbox (commands from stdin if piped)
   sync                     run launch-sync now and show its log
   rebuild <name>           rebuild an experiment at the next sync, even if unchanged; sync
   rollback <name>          pin an experiment to its previous release until its folder changes; sync
@@ -41,6 +52,7 @@ internal:
   sync --run [--ref BRANCH]
                            one sync, as launch-sync.service runs it (--ref: read host.toml
                            from another branch, for testing)
+  status-refresh           update the status file's live fields (launch-status.timer)
 `
 
 func main() {
@@ -123,6 +135,21 @@ func main() {
 		}
 		fmt.Printf("%s: %s\n", args[len(args)-1], msg)
 		runSync()
+	case "add":
+		cmdAdd(args)
+	case "rm":
+		cmdRm(args)
+	case "ls":
+		cmdLs(args)
+	case "logs":
+		cmdLogs(args)
+	case "shell":
+		cmdShell(args)
+	case "status-refresh":
+		needRoot("status-refresh")
+		if err := newSyncer("main").RefreshStatus(); err != nil {
+			fatal("%v", err)
+		}
 	case "version":
 		fmt.Println(version)
 	case "-h", "--help", "help":

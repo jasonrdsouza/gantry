@@ -1,0 +1,11 @@
+# Every minute, refresh /run/gantry/status.json (D53).
+[Unit]
+Description=launch: refresh the status file every minute
+
+[Timer]
+OnActiveSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

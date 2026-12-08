@@ -80,6 +80,8 @@ done < <(sed -n 's/^ *ssh_from = \[\(.*\)\]/\1/p' "$cfg" | tr -d '" ' | tr ',' '
 echo "== web and logs"
 check "caddy active" systemctl is-active --quiet caddy
 check "caddy runs gantry's Caddyfile" bash -c 'systemctl show caddy -p ExecStart --value | grep -q /usr/share/gantry/Caddyfile'
+domain=$(sed -n 's/^[[:space:]]*domain = "\([^"]*\)".*/\1/p' "$cfg")
+check "ping.$domain answers pong over TLS (D52)" bash -c '[ "$(curl -fsS --max-time 10 --resolve "ping.$0:443:127.0.0.1" "https://ping.$0/")" = pong ]' "$domain"
 check "journal is persistent" test -d /var/log/journal
 # A secret must never reach the journal (alerts quote it, backups keep it).
 # Count matches only; never print them.
@@ -116,6 +118,12 @@ check "launch-sync reads host.toml from main" bash -c '! ls /run/systemd/system/
 for u in $(systemctl list-units --plain --no-legend 'launch@*.service' | awk '{print $1}'); do
   check "$u active" systemctl is-active --quiet "$u"
 done
+check "launch-status.timer active" systemctl is-active --quiet launch-status.timer
+if [ -n "$last" ]; then
+  # Written by every sync, refreshed every minute, world-readable (D53).
+  check "status file fresh and world-readable" bash -c '[ "$(stat -c %a /run/gantry/status.json)" = 644 ] && [ $(( $(date +%s) - $(date -d "$(jq -r .refreshed /run/gantry/status.json)" +%s) )) -lt 180 ]'
+  check "launch ls works without sudo" bash -c 'launch ls >/dev/null'
+fi
 check "experiments listen only on loopback" bash -c '! ss -Htln | awk "{print \$4}" | grep -E ":10[0-9]{3}$" | grep -vE "^(127\.0\.0\.1|\[::1\]):"'
 
 echo "== units"

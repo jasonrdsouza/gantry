@@ -34,11 +34,12 @@
 	}
 }
 
-# Host status page (private).
-dsouza-lab.lab.dsouza.io {
+# Caddy's own liveness check, public and independent of launch (D52):
+# it shows certificates, the redirect and the headers working even when
+# no experiment is running.
+ping.lab.dsouza.io {
 	import gantry_common
-	import gantry_private
-	respond "dsouza-lab ok" 200
+	respond "pong" 200
 }
 
 # Experiments: one site each, rendered on the box by `launch render`

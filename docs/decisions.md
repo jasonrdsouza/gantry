@@ -327,6 +327,9 @@ until milestone 5, so certificates, the port-80 redirect, HSTS and the
 401 can't be shown working. With it, they can, now and after every
 update. It's private and returns a fixed string.
 
+*Superseded by D52 in milestone 5c:* the page is now `ping.<domain>`,
+public, answering `pong`.
+
 ### D28. Presets are applied at build to the units our preset file names
 
 Package scriptlets apply presets only when a package is installed, which
@@ -790,7 +793,8 @@ a build or an experiment.
   failed start, not only when the start limit is hit (seen on the box:
   #21). The alert's hourly limit keeps that to one issue and at most one
   comment an hour. launch-sync closes the issue (`gantry-alert
-  resolve`) once the experiment is active and its health check passes.
+  resolve`) once the experiment is active and its health check passes
+  (and, since D57, it has run 10 minutes without a restart).
   It also clears the failed state, so an experiment that hit the start
   limit is retried on each sync.
 
@@ -875,6 +879,84 @@ flush. Resolving with nothing open still skips the lock and the API.
 `TestConcurrentFlushesSendEachEntryOnce` runs four flushes at once
 against a shared queue; it fails without the lock.
 
+### D52. Caddy's own site is `ping.<domain>`, public, answering `pong`
+
+D27's `<hostname>.<domain>` was a placeholder name, and an odd one. A
+site Caddy serves itself is still worth keeping: it shows certificates,
+the port-80 redirect and the security headers working even when launch
+is broken or nothing is deployed. So it's now `ping.<domain>`, which
+answers `pong`. It's public because a fixed `pong` reveals nothing, and
+an outside uptime checker can use it. The basic-auth check moves to the
+private `status` experiment (D54). `ping` is reserved: no experiment
+can take the name. The hostname is no longer reserved.
+
+### D53. `/run/gantry/status.json`: one status file for people and pages
+
+The status page needs facts an experiment's sandbox rightly hides:
+uptime, the booted image, every experiment's state and health. Rather
+than loosen the sandbox for one experiment, the OS publishes them:
+
+- **launch-sync writes the whole file** at the end of every run. It holds
+  the hostname, image version (`IMAGE_VERSION`), boot time, the last
+  sync's time and result, and for each experiment its URL, access,
+  source, release, commit, pin, port, unit state, health, and this run's
+  problem, if any.
+- **launch-status.timer refreshes the live parts every minute** (`launch
+  status-refresh`): uptime, unit states and health checks. It skips while
+  a sync holds the launch lock, since the sync rewrites the file when it
+  finishes. It doesn't alert: failures already alert through their own
+  units, and the file says when it was last refreshed.
+- **World-readable, in `/run`.** `/run/gantry` (tmpfiles, 0755) and the
+  file (0644). Nothing in it is secret: names, sources, ports and states
+  that any local process could already learn. It's rewritten within a
+  minute of boot, so `/run` is the right place; it isn't a record.
+- **`launch ls` prints it,** so it needs no sudo and works as `ssh box
+  launch ls`, and `launch ls --json` prints the file. The status
+  experiment renders the same file. One source, two views.
+
+### D54. Experiments can live in this repo; `status` is the test experiment
+
+The spec put a `hello` experiment in moonshots as the working example
+and end-to-end test. Some experiments are about the box itself, so they
+belong next to it, in `experiments/<name>/` here. The first is `status`,
+the box's status page (`status.<domain>`, private), which renders
+D53's file. It replaces `hello`: it goes through the same fetch, build,
+deploy and health-check path as any experiment, and it keeps running
+afterwards as a canary.
+
+- This repo is public, so fetching it needs no token. The private-repo
+  path is shown by the 5b test and by every real moonshot.
+- Experiments here have no CI of their own (spec: no per-app CI). The
+  box's build is the check, and a failed build opens an issue. Their
+  files aren't in the image, so changing one never publishes or reboots.
+- The acceptance tests break it on purpose (crash loop, failed build),
+  so the page is down while they run.
+
+### D55. How `launch add`, `rm`, `ls`, `logs` and `shell` work
+
+- **`add` and `rm` edit `host.toml` as it is on `origin/main`,** in a
+  temporary git worktree on a new `launch/add-<name>` or
+  `launch/rm-<name>` branch. They commit, push, open the PR (`gh pr
+  create --fill`) and turn on auto-merge (D49). The checkout they run in
+  is never touched, so uncommitted work there doesn't matter. The edit
+  is textual: comments and layout stay as written, and the result is
+  parsed and validated before it's committed.
+- **`rm <name>` matches the last element of an entry's path** (or of
+  its repo, for an experiment at a repo's root), which is normally the
+  experiment's name, or the full path. If more than one entry matches,
+  it refuses and lists them. Comment lines directly above the entry go
+  with it.
+- **`logs` wraps `journalctl`** for `launch@<name>` (or
+  `launch-build-<name>` with `--build`), across boots, with extra
+  options passed through. No sudo: the admin is in `wheel`, which can
+  read the system journal.
+- **`shell` reads the experiment's real unit files** (the `launch@`
+  template and its rendered drop-in) and passes every `[Service]`
+  setting to `systemd-run --pty`, except those about running the app
+  (`ExecStart`, `Restart`, ...). The unit files stay the only list of
+  sandbox settings, so the shell can't drift from what the experiment
+  gets.
+
 ### D56. The package layer also clears kernel-update leftovers
 
 On 2026-12-07 Fedora shipped kernel 7.3.8, and `dnf -y upgrade` in the
@@ -887,3 +969,27 @@ was published (#28). The layer now removes `/boot/*` and
 `/var/lib/rpm-state` along with dnf's other leftovers. Keeping the
 upgrade is still right: it's how kernel fixes reach the box between
 base image rebuilds.
+
+### D57. A crash loop counts as recovered after 10 stable minutes
+
+D49 said a crash-looping experiment has recovered when it's active and
+healthy at a sync. On the box, that closed the issue too early. The
+sync found the unit failed (start limit hit), restarted it, and its
+health check passed in the seconds before the next crash. So the issue
+closed, and the next crash opened a new one: a slow crash loop would
+have opened and closed an issue every sync. launch-sync now resolves
+`launch@<name>`'s issue only when the unit is healthy *and* has been
+active for at least 10 minutes without a restart (systemd's
+`ActiveEnterTimestamp`, which every restart resets, including
+`Restart=on-failure`'s). A fixed experiment's issue therefore closes one
+or two syncs after the fix deploys, not at once.
+
+### D58. Moving past a failed build closes its issue
+
+A failed build's issue (`launch-build-<name>.service`) closed only
+through the build unit's `OnSuccess=`, so only when a later build
+succeeded. On the box, reverting the broken commit returned the folder
+to a release that was already built: nothing built, and the issue would
+have stayed open forever. launch-sync now resolves that issue itself
+when the folder's release differs from the failed one and needs no
+build.

@@ -1,0 +1,25 @@
+# launch-status: refresh the live parts of /run/gantry/status.json (uptime,
+# unit states, health checks) between syncs (D53). launch-sync writes the
+# whole file at the end of every sync; this only re-probes. It skips while
+# a sync is running, since the sync rewrites the file when it finishes.
+#
+# No alerts: a failed experiment alerts through its own unit, and a stale
+# status file shows its age (`refreshed`).
+[Unit]
+Description=launch: refresh the status file
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/launch status-refresh
+ProtectSystem=strict
+# Only the status file. It checks launch's lock read-only (flock needs no
+# write access), so launch's state stays out of reach.
+ReadWritePaths=/run/gantry
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

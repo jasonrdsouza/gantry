@@ -113,8 +113,26 @@ func (s store) setCounter(name string, n int) {
 	writeAtomic(p, []byte(strconv.Itoa(n)+"\n"), 0o600)
 }
 
+// ErrBusy means another launch process holds the lock.
+var ErrBusy = errors.New("launch is busy (a sync is running)")
+
 // Lock takes the launch lock: one sync, rollback or rebuild at a time.
-func Lock(stateDir string) (unlock func(), err error) {
+func Lock(stateDir string) (unlock func(), err error) { return lock(stateDir, syscall.LOCK_EX) }
+
+// TryLock is Lock without waiting (ErrBusy if it's held), for callers that
+// only read launch's state. It opens the lock file read-only and never
+// creates it: flock doesn't need write access, so the caller's sandbox
+// needn't grant any. A missing lock file returns an os.ErrNotExist error,
+// which means no sync has run yet.
+func TryLock(stateDir string) (unlock func(), err error) {
+	f, err := os.Open(filepath.Join(stateDir, "lock"))
+	if err != nil {
+		return nil, err
+	}
+	return flock(f, syscall.LOCK_EX|syscall.LOCK_NB)
+}
+
+func lock(stateDir string, how int) (unlock func(), err error) {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -122,8 +140,15 @@ func Lock(stateDir string) (unlock func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	return flock(f, how)
+}
+
+func flock(f *os.File, how int) (unlock func(), err error) {
+	if err := syscall.Flock(int(f.Fd()), how); err != nil {
 		f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, ErrBusy
+		}
 		return nil, err
 	}
 	return func() { syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }, nil
