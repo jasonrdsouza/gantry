@@ -1,6 +1,11 @@
 // Command status serves the box's status page from /run/gantry/status.json,
-// the file launch keeps current (D53). It reads the file on every request
-// and holds no state of its own.
+// the file launch keeps current (D53, D61). It reads the file on every
+// request and holds no state of its own.
+//
+// The page answers "is everything OK?" first: a verdict, then the problems
+// behind it, then the details (host, alerts, experiments, activity). The
+// judgement (thresholds, what counts as a problem) lives here in Go, in
+// view(), so it's tested; page.html is layout only.
 package main
 
 import (
@@ -12,6 +17,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sort"
+	"strings"
 	"time"
 )
 
@@ -19,11 +26,13 @@ import (
 var files embed.FS
 
 var page = template.Must(template.New("page.html").Funcs(template.FuncMap{
-	"ago":   ago,
-	"short": func(s string) string { return s[:min(len(s), 12)] },
+	"ago":    ago,
+	"bytes":  humanBytes,
+	"kernel": kernelVersion,
+	"short":  func(s string) string { return s[:min(len(s), 7)] },
 }).ParseFS(files, "page.html"))
 
-// Status mirrors the fields of /run/gantry/status.json this page shows.
+// Status mirrors /run/gantry/status.json (launch's internal/status).
 type Status struct {
 	Hostname  string    `json:"hostname"`
 	Image     string    `json:"image"`
@@ -34,19 +43,321 @@ type Status struct {
 		OK       bool      `json:"ok"`
 		Error    string    `json:"error"`
 	} `json:"sync"`
-	Experiments []struct {
-		Name    string `json:"name"`
-		URL     string `json:"url"`
-		Public  bool   `json:"public"`
-		Static  bool   `json:"static"`
-		Source  string `json:"source"`
-		Release string `json:"release"`
-		Commit  string `json:"commit"`
-		Pinned  bool   `json:"pinned"`
-		State   string `json:"state"`
-		Healthy bool   `json:"healthy"`
-		Problem string `json:"problem"`
-	} `json:"experiments"`
+	Host struct {
+		Fedora          string     `json:"fedora"`
+		Kernel          string     `json:"kernel"`
+		CPUs            int        `json:"cpus"`
+		Load            [3]float64 `json:"load"`
+		MemTotal        uint64     `json:"mem_total"`
+		MemAvailable    uint64     `json:"mem_available"`
+		DiskTotal       uint64     `json:"disk_total"`
+		DiskUsed        uint64     `json:"disk_used"`
+		ImageBuilt      time.Time  `json:"image_built"`
+		ImageMaxAgeDays int        `json:"image_max_age_days"`
+		Staged          string     `json:"staged"`
+		Rollback        string     `json:"rollback"`
+	} `json:"host"`
+	Experiments []Experiment `json:"experiments"`
+	Alerts      []Alert      `json:"alerts"`
+	Activity    []Event      `json:"activity"`
+}
+
+type Experiment struct {
+	Name      string    `json:"name"`
+	URL       string    `json:"url"`
+	Public    bool      `json:"public"`
+	Static    bool      `json:"static"`
+	Source    string    `json:"source"`
+	Release   string    `json:"release"`
+	Commit    string    `json:"commit"`
+	CommitURL string    `json:"commit_url"`
+	Pinned    bool      `json:"pinned"`
+	State     string    `json:"state"`
+	Healthy   bool      `json:"healthy"`
+	Problem   string    `json:"problem"`
+	Deployed  time.Time `json:"deployed"`
+	Memory    uint64    `json:"memory"`
+	MemoryMax uint64    `json:"memory_max"`
+	Restarts  int       `json:"restarts"`
+}
+
+type Alert struct {
+	Key   string    `json:"key"`
+	Issue int       `json:"issue"`
+	URL   string    `json:"url"`
+	Since time.Time `json:"since"`
+}
+
+type Event struct {
+	Time time.Time `json:"time"`
+	Kind string    `json:"kind"`
+	Name string    `json:"name"`
+	Text string    `json:"text"`
+}
+
+// Levels, worst last. They're also the CSS classes that color things.
+const (
+	OK   = "ok"
+	Warn = "warn"
+	Bad  = "bad"
+)
+
+func worse(a, b string) string {
+	rank := map[string]int{"": 0, OK: 0, Warn: 1, Bad: 2}
+	if rank[b] > rank[a] {
+		return b
+	}
+	return a
+}
+
+// Thresholds for the host meters (percent of capacity).
+const (
+	WarnPct = 80
+	BadPct  = 90
+	// StaleAfter is how old the status file may get before the page says
+	// so: launch-status refreshes it every minute.
+	StaleAfter = 3 * time.Minute
+)
+
+// Meter is one bar: a fraction of capacity with a level.
+type Meter struct {
+	Label  string
+	Value  string // e.g. "15.9 of 49.9 GB"
+	Pct    int    // 0-100, the bar's width
+	Level  string
+	Detail string // e.g. "5m 0.12 · 15m 0.08"
+}
+
+// Problem is one line under the verdict, linking to where it shows.
+type Problem struct {
+	Level  string
+	Text   string
+	Anchor string
+}
+
+// ExpView is an experiment card.
+type ExpView struct {
+	Experiment
+	Level  string
+	Status string // healthy, down, static, not deployed, ...
+	Mem    *Meter
+	Alert  *Alert // its open issue, if any
+}
+
+type EventView struct {
+	Event
+	Level string // the dot's color
+}
+
+// View is everything page.html shows.
+type View struct {
+	S           Status
+	Err         error
+	Now         time.Time
+	Level       string
+	Verdict     string
+	Problems    []Problem
+	Meters      []Meter
+	ImageAge    string
+	ImageLevel  string
+	Experiments []ExpView
+	Alerts      []Alert
+	Activity    []EventView
+	Stale       bool
+}
+
+func view(st Status, err error, now time.Time) View {
+	v := View{S: st, Err: err, Now: now, Level: OK}
+	if err != nil {
+		v.Level, v.Verdict = Warn, "No status yet"
+		return v
+	}
+	add := func(level, anchor, format string, a ...any) {
+		v.Problems = append(v.Problems, Problem{level, fmt.Sprintf(format, a...), anchor})
+		v.Level = worse(v.Level, level)
+	}
+
+	if !st.Sync.OK {
+		add(Bad, "top", "last sync failed: %s", firstLine(st.Sync.Error))
+	}
+	if now.Sub(st.Refreshed) > StaleAfter {
+		v.Stale = true
+		add(Warn, "top", "this status is %s old; launch-status may not be running", ago(now, st.Refreshed))
+	}
+
+	// Host meters.
+	h := st.Host
+	if h.DiskTotal > 0 {
+		m := meter("Disk", h.DiskUsed, h.DiskTotal)
+		m.Value = fmt.Sprintf("%s of %s", humanBytes(h.DiskUsed), humanBytes(h.DiskTotal))
+		m.Detail = "/var: releases, builds, journal and data"
+		v.Meters = append(v.Meters, m)
+		if m.Level != OK {
+			add(m.Level, "host", "disk %d%% full", m.Pct)
+		}
+	}
+	if h.MemTotal > 0 {
+		used := h.MemTotal - min(h.MemAvailable, h.MemTotal)
+		m := meter("Memory", used, h.MemTotal)
+		m.Value = fmt.Sprintf("%s of %s", humanBytes(used), humanBytes(h.MemTotal))
+		v.Meters = append(v.Meters, m)
+		if m.Level != OK {
+			add(m.Level, "host", "memory %d%% used", m.Pct)
+		}
+	}
+	if h.CPUs > 0 {
+		// Load relative to CPUs: 100% means every CPU busy on average.
+		per := h.Load[0] / float64(h.CPUs)
+		m := Meter{Label: "Load", Pct: clamp(int(per * 100)), Level: OK,
+			Value:  fmt.Sprintf("%.2f on %d CPU%s", h.Load[0], h.CPUs, plural(h.CPUs)),
+			Detail: fmt.Sprintf("5 min %.2f · 15 min %.2f", h.Load[1], h.Load[2])}
+		switch {
+		case per >= 2:
+			m.Level = Bad
+		case per >= 1:
+			m.Level = Warn
+		}
+		v.Meters = append(v.Meters, m)
+		if m.Level != OK {
+			add(m.Level, "host", "load %.2f on %d CPU%s", h.Load[0], h.CPUs, plural(h.CPUs))
+		}
+	}
+	v.ImageLevel = OK
+	if !h.ImageBuilt.IsZero() {
+		v.ImageAge = ago(now, h.ImageBuilt)
+		if h.ImageMaxAgeDays > 0 && now.Sub(h.ImageBuilt) > time.Duration(h.ImageMaxAgeDays)*24*time.Hour {
+			v.ImageLevel = Bad
+			add(Bad, "host", "image is %s old (limit %d days)", v.ImageAge, h.ImageMaxAgeDays)
+		}
+	}
+
+	// Alerts, matched to their experiment where they belong to one, so a
+	// down experiment and its issue count as one problem.
+	v.Alerts = append(v.Alerts, st.Alerts...)
+	sort.Slice(v.Alerts, func(i, j int) bool { return v.Alerts[i].Since.Before(v.Alerts[j].Since) })
+	owned := map[string]bool{}
+	for _, e := range st.Experiments {
+		ev := ExpView{Experiment: e, Level: OK, Status: "healthy"}
+		for i, a := range v.Alerts {
+			if alertFor(a.Key, e.Name) {
+				ev.Alert, owned[a.Key] = &v.Alerts[i], true
+				break
+			}
+		}
+		switch {
+		case e.State == "not deployed":
+			ev.Level, ev.Status = Bad, "not deployed"
+		case e.Static && e.Healthy:
+			ev.Status = "static"
+		case !e.Healthy:
+			ev.Level, ev.Status = Bad, "down"
+			if e.State != "" && e.State != "active" {
+				ev.Status = e.State
+			}
+		case e.Problem != "" || ev.Alert != nil:
+			ev.Level = Warn
+		}
+		if e.MemoryMax > 0 && e.Memory > 0 {
+			m := meter("Memory", e.Memory, e.MemoryMax)
+			m.Value = fmt.Sprintf("%s of %s", humanBytes(e.Memory), humanBytes(e.MemoryMax))
+			ev.Mem = &m
+			ev.Level = worse(ev.Level, m.Level)
+		}
+		if ev.Level != OK {
+			why := e.Problem
+			if why == "" {
+				why = ev.Status
+			}
+			if why == "" && ev.Mem != nil {
+				why = fmt.Sprintf("memory %d%% of its limit", ev.Mem.Pct)
+			}
+			add(ev.Level, "exp-"+e.Name, "%s: %s", e.Name, firstLine(why))
+		}
+		v.Experiments = append(v.Experiments, ev)
+	}
+	for _, a := range v.Alerts {
+		if !owned[a.Key] {
+			add(Bad, "alerts", "open alert: %s", a.Key)
+		}
+	}
+
+	for _, e := range st.Activity {
+		lv := OK
+		switch e.Kind {
+		case "build-failed":
+			lv = Bad
+		case "rollback":
+			lv = Warn
+		case "boot", "update", "removed":
+			lv = ""
+		}
+		v.Activity = append(v.Activity, EventView{e, lv})
+	}
+
+	v.Verdict = verdict(v.Problems)
+	return v
+}
+
+// verdict counts problems (red) and warnings (amber) separately:
+// "All good", "2 warnings", "1 problem · 2 warnings".
+func verdict(ps []Problem) string {
+	var bad, warn int
+	for _, p := range ps {
+		if p.Level == Bad {
+			bad++
+		} else {
+			warn++
+		}
+	}
+	var parts []string
+	if bad > 0 {
+		parts = append(parts, fmt.Sprintf("%d problem%s", bad, plural(bad)))
+	}
+	if warn > 0 {
+		parts = append(parts, fmt.Sprintf("%d warning%s", warn, plural(warn)))
+	}
+	if len(parts) == 0 {
+		return "All good"
+	}
+	return strings.Join(parts, " · ")
+}
+
+// kernelVersion shortens 7.3.8-300.fc45.x86_64 to 7.3.8.
+func kernelVersion(k string) string {
+	v, _, _ := strings.Cut(k, "-")
+	return v
+}
+
+// alertFor reports whether an alert key (a unit, usually) belongs to the
+// experiment: its service, its build, or a launch-sync problem about it.
+func alertFor(key, name string) bool {
+	return key == "launch@"+name+".service" || key == "launch-build-"+name+".service" || key == "launch-"+name
+}
+
+func meter(label string, used, total uint64) Meter {
+	pct := clamp(int(float64(used) / float64(total) * 100))
+	m := Meter{Label: label, Pct: pct, Level: OK}
+	switch {
+	case pct >= BadPct:
+		m.Level = Bad
+	case pct >= WarnPct:
+		m.Level = Warn
+	}
+	return m
+}
+
+func clamp(p int) int { return max(0, min(100, p)) }
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(s, "\n")
+	return line
 }
 
 func main() {
@@ -56,10 +367,10 @@ func main() {
 	}
 	addr := net.JoinHostPort(os.Getenv("HOST"), os.Getenv("PORT"))
 	log.Printf("status: listening on %s, reading %s", addr, file)
-	log.Fatal(http.ListenAndServe(addr, handler(file)))
+	log.Fatal(http.ListenAndServe(addr, handler(file, time.Now)))
 }
 
-func handler(file string) http.Handler {
+func handler(file string, now func() time.Time) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok\n"))
@@ -74,15 +385,16 @@ func handler(file string) http.Handler {
 		if err == nil {
 			err = json.Unmarshal(b, &st)
 		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		if err := page.Execute(w, map[string]any{"S": st, "Err": err, "Now": time.Now()}); err != nil {
+		if err := page.Execute(w, view(st, err, now())); err != nil {
 			log.Printf("render: %v", err)
 		}
 	})
 	return mux
 }
 
-// ago is the rough time since t: 45s, 12m, 5h3m, 2d4h.
+// ago is the rough time since t: 45s, 12m, 5h 3m, 2d 4h.
 func ago(now, t time.Time) string {
 	if t.IsZero() {
 		return "never"
@@ -90,11 +402,30 @@ func ago(now, t time.Time) string {
 	d := now.Sub(t)
 	switch {
 	case d < time.Minute:
-		return fmt.Sprintf("%ds", int(d.Seconds()))
+		return fmt.Sprintf("%ds", max(0, int(d.Seconds())))
 	case d < time.Hour:
 		return fmt.Sprintf("%dm", int(d.Minutes()))
 	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh%dm", int(d.Hours()), int(d.Minutes())%60)
+		return fmt.Sprintf("%dh %dm", int(d.Hours()), int(d.Minutes())%60)
 	}
-	return fmt.Sprintf("%dd%dh", int(d.Hours())/24, int(d.Hours())%24)
+	return fmt.Sprintf("%dd %dh", int(d.Hours())/24, int(d.Hours())%24)
+}
+
+// humanBytes prints sizes the way people read them: 42 MB, 3.7 GB.
+func humanBytes(n uint64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := uint64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	val := float64(n) / float64(div)
+	suffix := []string{"KB", "MB", "GB", "TB"}[exp]
+	if val >= 100 {
+		return fmt.Sprintf("%.0f %s", val, suffix)
+	}
+	return fmt.Sprintf("%.1f %s", val, suffix)
 }

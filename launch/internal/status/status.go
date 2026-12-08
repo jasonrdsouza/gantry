@@ -31,7 +31,52 @@ type Status struct {
 	Refreshed time.Time `json:"refreshed"`
 	// Sync is the last finished launch-sync run.
 	Sync        Sync         `json:"sync"`
+	Host        Host         `json:"host"`
 	Experiments []Experiment `json:"experiments"`
+	// Alerts are the GitHub issues the box has open (D61).
+	Alerts []Alert `json:"alerts"`
+	// Activity is recent events, newest first (D61).
+	Activity []Event `json:"activity,omitempty"`
+}
+
+// Host is a snapshot of the machine, refreshed every minute (D61).
+type Host struct {
+	Fedora string `json:"fedora,omitempty"` // VERSION_ID
+	Kernel string `json:"kernel,omitempty"`
+	CPUs   int    `json:"cpus,omitempty"`
+	// Load is the 1, 5 and 15 minute load averages.
+	Load         [3]float64 `json:"load"`
+	MemTotal     uint64     `json:"mem_total,omitempty"`     // bytes
+	MemAvailable uint64     `json:"mem_available,omitempty"` // bytes
+	// Disk is the filesystem holding /var: releases, builds, the journal
+	// and experiment data all live there.
+	DiskTotal uint64 `json:"disk_total,omitempty"` // bytes
+	DiskUsed  uint64 `json:"disk_used,omitempty"`  // bytes
+	// ImageBuilt is when the booted image was built; ImageMaxAgeDays is
+	// host.toml's [updates] max_image_age_days, past which it's stale.
+	ImageBuilt      time.Time `json:"image_built,omitempty"`
+	ImageMaxAgeDays int       `json:"image_max_age_days,omitempty"`
+	// Staged is the image version that boots next, if an update is
+	// waiting for a reboot; Rollback is the previous one, if any.
+	Staged   string `json:"staged,omitempty"`
+	Rollback string `json:"rollback,omitempty"`
+}
+
+// Alert is one open issue, from the alert tool's state.
+type Alert struct {
+	Key   string    `json:"key"` // usually the failed unit
+	Issue int       `json:"issue,omitempty"`
+	URL   string    `json:"url,omitempty"`
+	Since time.Time `json:"since"`
+}
+
+// Event is one line of the activity feed.
+type Event struct {
+	Time time.Time `json:"time"`
+	// Kind is deploy, rollback, build-failed, removed, boot or update.
+	Kind string `json:"kind"`
+	Name string `json:"name,omitempty"` // the experiment, if any
+	Text string `json:"text"`
 }
 
 type Sync struct {
@@ -61,28 +106,65 @@ type Experiment struct {
 	Healthy bool   `json:"healthy"`
 	// Problem is what's wrong, as of the last sync; empty when nothing is.
 	Problem string `json:"problem,omitempty"`
+	// CommitURL links the commit on GitHub; Deployed is when the current
+	// release went live.
+	CommitURL string    `json:"commit_url,omitempty"`
+	Deployed  time.Time `json:"deployed,omitempty"`
+	// Live unit figures, refreshed every minute (D61).
+	Memory    uint64    `json:"memory,omitempty"`     // bytes in use
+	MemoryMax uint64    `json:"memory_max,omitempty"` // its MemoryMax
+	Restarts  int       `json:"restarts"`             // automatic restarts since it last started
+	Since     time.Time `json:"since,omitempty"`      // active since
+}
+
+// UnitInfo is what systemd reports about one unit.
+type UnitInfo struct {
+	State     string // ActiveState
+	Memory    uint64
+	MemoryMax uint64 // 0 if unlimited
+	Restarts  int
+	Since     time.Time
+}
+
+// Bootc is what bootc status reports.
+type Bootc struct {
+	Built    time.Time
+	Staged   string
+	Rollback string
 }
 
 // NotDeployed is the state of an experiment that has never built.
 const NotDeployed = "not deployed"
 
-// Probe asks the host about one experiment. The real one runs systemctl
-// and an HTTP request; tests fake it.
+// Probe asks the host what can't be read from files under root. The real
+// one runs systemctl, bootc, statfs and an HTTP request; tests fake it.
 type Probe struct {
-	UnitState func(unit string) string
-	Healthy   func(port int, path string) bool
+	Unit    func(unit string) UnitInfo
+	Healthy func(port int, path string) bool
 	// Caddy reports whether caddy.service is active (static sites).
 	Caddy func() bool
+	// Disk returns the size and use of the filesystem holding path.
+	Disk  func(path string) (total, used uint64, ok bool)
+	Bootc func() (Bootc, bool)
+	// AlertsRepo is owner/name, for issue links.
+	AlertsRepo string
 }
 
+// AlertsDir holds one file per open issue, named by its key and holding
+// its number (the alert tool's state, D43).
+const AlertsDir = "/var/lib/gantry/alerts/open"
+
 // Fill refreshes the live fields: host facts read under root (os-release,
-// /proc/uptime) and each experiment's unit state and health.
+// /proc), open alerts, and each experiment's unit figures and health.
 func (s *Status) Fill(root string, p Probe, now time.Time) {
 	s.Refreshed = now.UTC().Truncate(time.Second)
-	s.Image = osRelease(filepath.Join(root, "usr/lib/os-release"))["IMAGE_VERSION"]
-	if up, ok := uptime(filepath.Join(root, "proc/uptime")); ok {
-		s.Booted = now.Add(-up).UTC().Truncate(time.Second)
+	osr := osRelease(filepath.Join(root, "usr/lib/os-release"))
+	s.Image = osr["IMAGE_VERSION"]
+	if t, ok := BootTime(root, now); ok {
+		s.Booted = t
 	}
+	s.fillHost(root, osr, p)
+	s.Alerts = readAlerts(filepath.Join(root, AlertsDir), p.AlertsRepo)
 	caddy := p.Caddy()
 	for i := range s.Experiments {
 		e := &s.Experiments[i]
@@ -92,10 +174,118 @@ func (s *Status) Fill(root string, p Probe, now time.Time) {
 		case e.Static:
 			e.State, e.Healthy = "static", caddy
 		default:
-			e.State = p.UnitState("launch@" + e.Name + ".service")
+			u := p.Unit("launch@" + e.Name + ".service")
+			e.State, e.Memory, e.MemoryMax, e.Restarts = u.State, u.Memory, u.MemoryMax, u.Restarts
+			e.Since = u.Since.UTC()
 			e.Healthy = e.State == "active" && p.Healthy(e.Port, e.Health)
 		}
 	}
+}
+
+func (s *Status) fillHost(root string, osr map[string]string, p Probe) {
+	h := &s.Host
+	h.Fedora = osr["VERSION_ID"]
+	if b, err := os.ReadFile(filepath.Join(root, "proc/sys/kernel/osrelease")); err == nil {
+		h.Kernel = strings.TrimSpace(string(b))
+	}
+	h.CPUs = cpus(filepath.Join(root, "proc/stat"))
+	if b, err := os.ReadFile(filepath.Join(root, "proc/loadavg")); err == nil {
+		f := strings.Fields(string(b))
+		for i := 0; i < 3 && i < len(f); i++ {
+			h.Load[i], _ = strconv.ParseFloat(f[i], 64)
+		}
+	}
+	mem := meminfo(filepath.Join(root, "proc/meminfo"))
+	h.MemTotal, h.MemAvailable = mem["MemTotal"], mem["MemAvailable"]
+	if total, used, ok := p.Disk(filepath.Join(root, "var")); ok {
+		h.DiskTotal, h.DiskUsed = total, used
+	}
+	if b, ok := p.Bootc(); ok {
+		h.ImageBuilt, h.Staged, h.Rollback = b.Built.UTC(), b.Staged, b.Rollback
+	}
+}
+
+// cpus counts the cpuN lines in /proc/stat: the CPUs the kernel schedules
+// on, which is what load averages are relative to.
+func cpus(path string) int {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, l := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(l, "cpu") && len(l) > 3 && l[3] >= '0' && l[3] <= '9' {
+			n++
+		}
+	}
+	return n
+}
+
+// meminfo reads /proc/meminfo in bytes.
+func meminfo(path string) map[string]uint64 {
+	out := map[string]uint64{}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return out
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		k, v, ok := strings.Cut(l, ":")
+		if !ok {
+			continue
+		}
+		f := strings.Fields(v)
+		if len(f) == 0 {
+			continue
+		}
+		n, err := strconv.ParseUint(f[0], 10, 64)
+		if err != nil {
+			continue
+		}
+		if len(f) > 1 && f[1] == "kB" {
+			n *= 1024
+		}
+		out[k] = n
+	}
+	return out
+}
+
+func readAlerts(dir, repo string) []Alert {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	out := []Alert{}
+	for _, e := range ents {
+		if e.IsDir() {
+			continue
+		}
+		a := Alert{Key: e.Name()}
+		if fi, err := e.Info(); err == nil {
+			a.Since = fi.ModTime().UTC().Truncate(time.Second)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil {
+			a.Issue, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+		}
+		if a.Issue > 0 && repo != "" {
+			a.URL = "https://github.com/" + repo + "/issues/" + strconv.Itoa(a.Issue)
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// ImageVersion is the booted image's IMAGE_VERSION (<date>.<short sha>).
+func ImageVersion(root string) string {
+	return osRelease(filepath.Join(root, "usr/lib/os-release"))["IMAGE_VERSION"]
+}
+
+// BootTime is when the host booted, from /proc/uptime.
+func BootTime(root string, now time.Time) (time.Time, bool) {
+	up, ok := uptime(filepath.Join(root, "proc/uptime"))
+	if !ok {
+		return time.Time{}, false
+	}
+	return now.Add(-up).UTC().Truncate(time.Second), true
 }
 
 // Read loads the status file.

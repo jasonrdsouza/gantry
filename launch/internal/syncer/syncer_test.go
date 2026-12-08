@@ -2,6 +2,7 @@ package syncer
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -62,11 +63,15 @@ func (f *fakeSys) ActiveSince(unit string) time.Time {
 	}
 	return f.since[unit].Add(-f.age)
 }
-func (f *fakeSys) UnitState(unit string) string {
+func (f *fakeSys) Unit(unit string) status.UnitInfo {
 	if f.active[unit] {
-		return "active"
+		return status.UnitInfo{State: "active", Memory: 42 << 20, MemoryMax: 512 << 20, Restarts: 1, Since: f.ActiveSince(unit)}
 	}
-	return "inactive"
+	return status.UnitInfo{State: "inactive"}
+}
+func (f *fakeSys) Disk(string) (uint64, uint64, bool) { return 100 << 30, 31 << 30, true }
+func (f *fakeSys) Bootc() (status.Bootc, bool) {
+	return status.Bootc{Built: time.Date(2026, 12, 8, 17, 57, 0, 0, time.UTC), Rollback: "20261207.8a671c0"}, true
 }
 func (f *fakeSys) PortBusy(int) bool { return false }
 func (f *fakeSys) Alert(args ...string) error {
@@ -481,6 +486,74 @@ func TestInvalidManifestKeepsPrevious(t *testing.T) {
 	}
 }
 
+func (e *env) kinds() []string {
+	var out []string
+	for _, ev := range e.status().Activity {
+		out = append(out, ev.Kind+" "+ev.Name)
+	}
+	return out
+}
+
+// The activity feed (D61): boots, image updates and what launch did,
+// newest first, kept across syncs and capped.
+func TestActivity(t *testing.T) {
+	e := setup(t)
+	write := func(rel, content string) {
+		p := filepath.Join(e.s.Root, rel)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(content), 0o644)
+	}
+	write("proc/sys/kernel/random/boot_id", "boot-1\n")
+	write("usr/lib/os-release", "IMAGE_VERSION=20261207.aaaaaaa\n")
+	e.sync()
+	if got := strings.Join(e.kinds(), ","); got != "deploy hello,boot " {
+		t.Fatalf("first sync: %s", got)
+	}
+	if ev := e.status().Activity[0]; !strings.HasPrefix(ev.Text, "deployed ") || len(ev.Text) != len("deployed ")+7 {
+		t.Errorf("deploy text names the commit: %q", ev.Text)
+	}
+	// A quiet sync in the same boot adds nothing.
+	e.sync()
+	if n := len(e.status().Activity); n != 2 {
+		t.Errorf("quiet sync added events: %v", e.kinds())
+	}
+	// A broken build, then removal.
+	e.moon.write(map[string]string{"hello/launch.toml": strings.Replace(helloToml, `build = "`, `build = "exit 1; `, 1)})
+	e.sync()
+	e.setExperiments("")
+	e.sync()
+	if got := strings.Join(e.kinds()[:2], ","); got != "removed hello,build-failed hello" {
+		t.Errorf("after build failure and removal: %v", e.kinds())
+	}
+	// A reboot into a new image is an update; into the same image, a boot.
+	write("proc/sys/kernel/random/boot_id", "boot-2\n")
+	write("usr/lib/os-release", "IMAGE_VERSION=20261208.bbbbbbb\n")
+	e.sync()
+	if ev := e.status().Activity[0]; ev.Kind != "update" || ev.Text != "booted new image 20261208.bbbbbbb (was 20261207.aaaaaaa)" {
+		t.Errorf("update: %+v", ev)
+	}
+	write("proc/sys/kernel/random/boot_id", "boot-3\n")
+	e.sync()
+	if ev := e.status().Activity[0]; ev.Kind != "boot" || ev.Text != "booted 20261208.bbbbbbb" {
+		t.Errorf("boot: %+v", ev)
+	}
+	// The minute refresh keeps the feed.
+	if err := e.s.RefreshStatus(); err != nil || len(e.status().Activity) != 6 {
+		t.Errorf("refresh dropped activity: %v %v", err, e.kinds())
+	}
+	// The file is capped, and the status file carries the newest few.
+	for i := 0; i < ActivityKeep; i++ {
+		write("proc/sys/kernel/random/boot_id", fmt.Sprintf("boot-x%d\n", i))
+		e.sync()
+	}
+	var feed []status.Event
+	b, _ := os.ReadFile(filepath.Join(e.s.StateDir(), activityFile))
+	json.Unmarshal(b, &feed)
+	if len(feed) != ActivityKeep || len(e.status().Activity) != ActivityShow {
+		t.Errorf("kept %d (want %d), showing %d (want %d)", len(feed), ActivityKeep, len(e.status().Activity), ActivityShow)
+	}
+}
+
 func TestReleaseName(t *testing.T) {
 	a := ReleaseName("0123456789abcdef", []byte("go 1"))
 	if !strings.HasPrefix(a, "0123456789ab-") || a == ReleaseName("0123456789abcdef", []byte("go 2")) {
@@ -542,6 +615,12 @@ path = "missing"
 	if h.Name != "hello" || !h.Public || h.State != "active" || !h.Healthy || h.Port != 10000 || h.Health != "/healthz" ||
 		h.Release != e.current("hello") || h.Commit == "" || h.Problem != "" || !strings.HasPrefix(h.URL, "https://hello.") {
 		t.Errorf("hello: %+v", h)
+	}
+	if h.Deployed.IsZero() || h.Memory != 42<<20 || h.MemoryMax != 512<<20 || h.CommitURL != "https://github.com/example/moonshots/commit/"+h.Commit {
+		t.Errorf("hello's deploy and unit figures: %+v", h)
+	}
+	if st.Host.DiskTotal == 0 || st.Host.Rollback == "" || st.Host.ImageMaxAgeDays != e.s.Host.Updates.MaxImageAgeDays || st.Alerts != nil {
+		t.Errorf("host: %+v alerts %+v", st.Host, st.Alerts)
 	}
 	m := e.statusOf("missing")
 	if m.State != status.NotDeployed || !strings.Contains(m.Problem, `path "missing" not found`) {

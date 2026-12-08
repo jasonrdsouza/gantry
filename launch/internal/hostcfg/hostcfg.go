@@ -103,6 +103,10 @@ const MaxName = 24
 // experiment can take it.
 const PingName = "ping"
 
+// launchFiles are launch's own files next to each experiment's
+// <name>.json state, so no experiment can take those names either.
+var launchFiles = map[string]bool{"ports": true, "problems": true, "activity": true, "boot": true, "lock": true}
+
 type Experiment struct {
 	// Name is this box's name for the experiment (D60): the subdomain
 	// (<name>.<domain>), the unit (launch@<name>), the dynamic user
@@ -384,6 +388,8 @@ func (h *Host) validate() []string {
 			add(f+".name", "%q must be lowercase letters, digits and hyphens, start with a letter, at most %d characters", e.Name, MaxName)
 		case e.Name == PingName:
 			add(f+".name", "%q is reserved for Caddy's own ping site (D52)", e.Name)
+		case launchFiles[e.Name]:
+			add(f+".name", "%q is reserved: launch keeps a file of that name next to each experiment's state", e.Name)
 		}
 		if j, ok := seenName[e.Name]; ok && e.Name != "" {
 			add(f+".name", "%q is already used by experiment[%d]", e.Name, j)

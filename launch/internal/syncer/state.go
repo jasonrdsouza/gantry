@@ -74,7 +74,7 @@ func (s store) names() []string {
 	ents, _ := os.ReadDir(s.dir)
 	var out []string
 	for _, e := range ents {
-		if n, ok := strings.CutSuffix(e.Name(), ".json"); ok && n != "ports" && n != "problems" {
+		if n, ok := strings.CutSuffix(e.Name(), ".json"); ok && n != "ports" && n != "problems" && n != "activity" {
 			out = append(out, n)
 		}
 	}

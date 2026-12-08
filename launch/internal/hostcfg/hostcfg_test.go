@@ -66,6 +66,7 @@ func TestInvalid(t *testing.T) {
 		{"exp name uppercase", `name = "hello"`, `name = "Hello"`, "experiment[0].name: \"Hello\" must be"},
 		{"exp name too long", `name = "hello"`, `name = "` + strings.Repeat("a", MaxName+1) + `"`, "at most 24"},
 		{"exp name ping", `name = "hello"`, `name = "ping"`, "reserved for Caddy's own ping site"},
+		{"exp name launch file", `name = "hello"`, `name = "ports"`, "launch keeps a file of that name"},
 		{"exp url scheme", `repo = "github.com/example/moonshots"`, `repo = "https://github.com/example/moonshots"`, "experiment[0].repo"},
 	}
 	base := load(t)

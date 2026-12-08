@@ -33,6 +33,7 @@ import (
 	"github.com/jasonrdsouza/gantry/launch/internal/manifest"
 	"github.com/jasonrdsouza/gantry/launch/internal/ports"
 	"github.com/jasonrdsouza/gantry/launch/internal/render"
+	"github.com/jasonrdsouza/gantry/launch/internal/status"
 )
 
 const (
@@ -70,9 +71,11 @@ type Syncer struct {
 	// close when the problem goes away for any reason, including the
 	// entry leaving host.toml.
 	reported map[string]string
-	// notes holds this run's one-line problem per experiment (name, or
-	// source when it has no usable name), for the status file.
+	// notes holds this run's one-line problem per experiment, for the
+	// status file.
 	notes map[string]string
+	// events is this run's activity, saved at the end (D61).
+	events []status.Event
 }
 
 func (s *Syncer) p(abs string) string { return filepath.Join(s.Root, abs) }
@@ -136,6 +139,7 @@ func (s *Syncer) Run() error {
 	var failures []string
 	s.reported = map[string]string{}
 	s.notes = map[string]string{}
+	s.noteBoot(st, time.Now())
 
 	fetched := map[string]error{}
 	fetch := func(repo string) error {
@@ -318,6 +322,7 @@ func (s *Syncer) plan(st store, exps []*exp) ([]*running, map[string]bool) {
 			if err := s.build(x, name, commit, target); err != nil {
 				s.logf("%s: %v", name, err)
 				s.notes[name] = fmt.Sprintf("release %s failed to build (launch logs --build %s)", target, name)
+				s.event("build-failed", name, "build of %s failed", shortCommit(commit, target))
 				// The build unit opened its own alert.
 				state.BuildFailed = target
 			} else {
@@ -345,6 +350,7 @@ func (s *Syncer) plan(st store, exps []*exp) ([]*running, map[string]bool) {
 			} else {
 				r.deployed = true
 				s.logf("%s: deploying %s (was %s)", name, target, orNone(r.prev))
+				s.event("deploy", name, "deployed %s", shortCommit(commit, target))
 			}
 		}
 		if !exists(filepath.Join(s.releases(name), "current")) {
@@ -562,6 +568,7 @@ func (s *Syncer) apply(st store, run []*running, exps []*exp) map[string]int {
 		msg := fmt.Sprintf("release `%s` didn't answer %s with 2xx within %s", bad, r.m.Health, DeployTimeout)
 		if r.prev != "" && exists(filepath.Join(s.releases(r.name), r.prev)) {
 			msg += fmt.Sprintf("; rolled back to `%s`", r.prev)
+			s.event("rollback", r.name, "%.12s failed its health check; rolled back to %.12s", bad, r.prev)
 			s.swap(r.name, r.prev)
 			if m, err := s.currentManifest(r.name); err == nil {
 				r.m = m
@@ -616,6 +623,15 @@ func without(list []string, v string) []string {
 		}
 	}
 	return out
+}
+
+// shortCommit names a release for people: its commit when known, else
+// the release.
+func shortCommit(commit, release string) string {
+	if commit != "" {
+		return fmt.Sprintf("%.7s", commit)
+	}
+	return fmt.Sprintf("%.12s", release)
 }
 
 func currentRelease(dir string) string {
@@ -724,6 +740,7 @@ func (s *Syncer) removeGone(st store, keep map[string]bool) {
 		}
 		unit := "launch@" + n + ".service"
 		s.logf("%s: no longer in host.toml; stopping (data in /var/lib/launch/%s is kept)", n, n)
+		s.event("removed", n, "removed from host.toml; stopped (data kept)")
 		s.quiet("stop", unit)
 		s.quiet("reset-failed", unit)
 		os.RemoveAll(s.releases(n))
@@ -853,6 +870,8 @@ func (s *Syncer) Rollback(name string, clear bool) (string, error) {
 	// Drop the release we're leaving from history, so a second rollback
 	// steps further back instead of toggling.
 	state.History = append(state.History[:i:i], state.History[i+1:]...)
+	s.event("rollback", name, "rolled back to %.7s by launch rollback", commit)
+	s.saveActivity(st)
 	return fmt.Sprintf("pinned to %s (commit %.12s) until %s changes", prev, commit, state.Source), st.save(name, state)
 }
 

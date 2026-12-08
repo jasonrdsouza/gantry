@@ -3,7 +3,9 @@ package syncer
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jasonrdsouza/gantry/launch/internal/status"
@@ -14,12 +16,33 @@ func (s *Syncer) StatusPath() string { return s.p(status.Path) }
 
 func (s *Syncer) probe() status.Probe {
 	return status.Probe{
-		UnitState: s.Sys.UnitState,
+		Unit: s.Sys.Unit,
 		Healthy: func(port int, path string) bool {
 			return s.Sys.Healthy(port, path, SteadyTimeout)
 		},
-		Caddy: func() bool { return s.Sys.Active("caddy.service") },
+		Caddy:      func() bool { return s.Sys.Active("caddy.service") },
+		Disk:       s.Sys.Disk,
+		Bootc:      s.Sys.Bootc,
+		AlertsRepo: s.Host.Alerts.Repo,
 	}
+}
+
+// commitURL links a commit on GitHub, for repos hosted there.
+func commitURL(repo, commit string) string {
+	if commit == "" || !strings.HasPrefix(repo, "github.com/") {
+		return ""
+	}
+	return "https://" + repo + "/commit/" + commit
+}
+
+// deployedAt is when the current release went live: when launch-sync last
+// swapped the current symlink.
+func deployedAt(releases string) time.Time {
+	fi, err := os.Lstat(filepath.Join(releases, "current"))
+	if err != nil {
+		return time.Time{}
+	}
+	return fi.ModTime().UTC().Truncate(time.Second)
 }
 
 // writeStatus records this sync's outcome in the status file (D53): what
@@ -33,21 +56,26 @@ func (s *Syncer) writeStatus(run []*running, exps []*exp, ports map[string]int, 
 	if syncErr != nil {
 		st.Sync.Error = syncErr.Error()
 	}
+	st.Host.ImageMaxAgeDays = s.Host.Updates.MaxImageAgeDays
+	feed := s.saveActivity(store{s.StateDir()})
+	st.Activity = feed[:min(len(feed), ActivityShow)]
 	listed := map[string]bool{}
 	for _, r := range run {
 		rel := currentRelease(s.releases(r.name))
 		st.Experiments = append(st.Experiments, status.Experiment{
-			Name:    r.name,
-			URL:     "https://" + r.name + "." + s.Host.Caddy.Domain,
-			Public:  r.entry.Public,
-			Static:  r.m.Static != "",
-			Source:  r.st.Source,
-			Release: rel,
-			Commit:  r.st.Commits[rel],
-			Pinned:  r.st.PinCommit != "",
-			Port:    ports[r.name],
-			Health:  r.m.Health,
-			Problem: s.notes[r.name],
+			Name:      r.name,
+			URL:       "https://" + r.name + "." + s.Host.Caddy.Domain,
+			Public:    r.entry.Public,
+			Static:    r.m.Static != "",
+			Source:    r.st.Source,
+			Release:   rel,
+			Commit:    r.st.Commits[rel],
+			Pinned:    r.st.PinCommit != "",
+			Port:      ports[r.name],
+			Health:    r.m.Health,
+			Problem:   s.notes[r.name],
+			CommitURL: commitURL(r.entry.Repo, r.st.Commits[rel]),
+			Deployed:  deployedAt(s.releases(r.name)),
 		})
 		listed[r.name] = true
 	}

@@ -1,13 +1,17 @@
 package syncer
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
 	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
+
+	"github.com/jasonrdsouza/gantry/launch/internal/status"
 )
 
 // System is everything launch-sync does to the host besides files and
@@ -19,8 +23,14 @@ type System interface {
 	Build(b BuildSpec) error
 	Systemctl(args ...string) error
 	Active(unit string) bool
-	// UnitState is the unit's ActiveState: active, failed, inactive, ...
-	UnitState(unit string) string
+	// Unit is what systemd reports about a unit: its ActiveState (active,
+	// failed, inactive, ...), memory, restarts and when it started.
+	Unit(unit string) status.UnitInfo
+	// Disk is the size and use of the filesystem holding path.
+	Disk(path string) (total, used uint64, ok bool)
+	// Bootc is the booted image's build time, and any staged or rollback
+	// image (bootc status).
+	Bootc() (status.Bootc, bool)
 	// ActiveSince is when the unit last became active (zero if unknown).
 	ActiveSince(unit string) time.Time
 	Restorecon(path string) error
@@ -111,12 +121,87 @@ func (Host) Active(unit string) bool {
 	return exec.Command("systemctl", "is-active", "--quiet", unit).Run() == nil
 }
 
-func (Host) UnitState(unit string) string {
-	out, err := exec.Command("systemctl", "show", "-p", "ActiveState", "--value", unit).Output()
+func (Host) Unit(unit string) status.UnitInfo {
+	out, err := exec.Command("systemctl", "show", "--timestamp=unix",
+		"-p", "ActiveState,MemoryCurrent,MemoryMax,NRestarts,ActiveEnterTimestamp", unit).Output()
 	if err != nil {
-		return "unknown"
+		return status.UnitInfo{State: "unknown"}
 	}
-	return strings.TrimSpace(string(out))
+	return parseUnit(string(out))
+}
+
+// parseUnit reads `systemctl show` key=value output. systemd prints
+// [not set] or infinity for figures it doesn't have; those stay zero.
+func parseUnit(out string) status.UnitInfo {
+	var u status.UnitInfo
+	for _, l := range strings.Split(out, "\n") {
+		k, v, _ := strings.Cut(l, "=")
+		n, numErr := strconv.ParseUint(v, 10, 64)
+		switch k {
+		case "ActiveState":
+			u.State = v
+		case "MemoryCurrent":
+			if numErr == nil {
+				u.Memory = n
+			}
+		case "MemoryMax":
+			if numErr == nil {
+				u.MemoryMax = n
+			}
+		case "NRestarts":
+			u.Restarts = int(n)
+		case "ActiveEnterTimestamp":
+			if sec, err := strconv.ParseInt(strings.TrimPrefix(v, "@"), 10, 64); err == nil && sec > 0 {
+				u.Since = time.Unix(sec, 0)
+			}
+		}
+	}
+	return u
+}
+
+func (Host) Disk(path string) (total, used uint64, ok bool) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(path, &st); err != nil {
+		return 0, 0, false
+	}
+	bs := uint64(st.Bsize)
+	return st.Blocks * bs, (st.Blocks - st.Bfree) * bs, true
+}
+
+func (Host) Bootc() (status.Bootc, bool) {
+	out, err := exec.Command("bootc", "status", "--format=json").Output()
+	if err != nil {
+		return status.Bootc{}, false
+	}
+	return parseBootc(out)
+}
+
+func parseBootc(out []byte) (status.Bootc, bool) {
+	type entry struct {
+		Image *struct {
+			Version   string    `json:"version"`
+			Timestamp time.Time `json:"timestamp"`
+		} `json:"image"`
+	}
+	var doc struct {
+		Status struct {
+			Booted, Staged, Rollback *entry
+		} `json:"status"`
+	}
+	if err := json.Unmarshal(out, &doc); err != nil {
+		return status.Bootc{}, false
+	}
+	var b status.Bootc
+	if e := doc.Status.Booted; e != nil && e.Image != nil {
+		b.Built = e.Image.Timestamp
+	}
+	if e := doc.Status.Staged; e != nil && e.Image != nil {
+		b.Staged = e.Image.Version
+	}
+	if e := doc.Status.Rollback; e != nil && e.Image != nil {
+		b.Rollback = e.Image.Version
+	}
+	return b, true
 }
 
 func (Host) ActiveSince(unit string) time.Time {

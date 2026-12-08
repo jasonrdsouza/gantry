@@ -1,14 +1,45 @@
 {
   "hostname": "dsouza-lab",
-  "image": "20261206.abc1234",
-  "booted": "2026-12-04T09:00:00Z",
-  "refreshed": "2026-12-06T15:00:00Z",
-  "sync": {"finished": "2026-12-06T14:58:00Z", "ok": true},
+  "image": "20261208.e110876",
+  "booted": "2026-12-06T15:00:00Z",
+  "refreshed": "2026-12-08T19:59:30Z",
+  "sync": {"finished": "2026-12-08T19:56:00Z", "ok": true},
+  "host": {
+    "fedora": "45", "kernel": "7.3.8-300.fc45.x86_64", "cpus": 2, "load": [0.42, 0.31, 0.18],
+    "mem_total": 4085403648, "mem_available": 1102151680,
+    "disk_total": 53578039296, "disk_used": 44478017536,
+    "image_built": "2026-12-08T17:57:01Z", "image_max_age_days": 7,
+    "staged": "20261209.4c1d2e3", "rollback": "20261208.64e772f"
+  },
   "experiments": [
-    {"name": "status", "url": "https://status.lab.dsouza.io", "public": false, "source": "github.com/jasonrdsouza/gantry//experiments/status@main",
-     "release": "1a2b3c4d5e6f-0a1b2c3d", "commit": "abc", "port": 10000, "health": "/healthz", "state": "active", "healthy": true},
-    {"name": "weather", "url": "https://weather.lab.dsouza.io", "public": true, "source": "github.com/jasonrdsouza/moonshots//weather@main",
-     "release": "ffeeddccbbaa-0a1b2c3d", "port": 10001, "health": "/healthz", "state": "failed", "healthy": false,
-     "problem": "release 0123456789ab-0a1b2c3d failed to build (launch logs --build weather)"}
+    {"name": "status", "url": "https://status.lab.dsouza.io", "public": false,
+     "source": "github.com/jasonrdsouza/gantry/experiments/status@main",
+     "release": "6ab19776598a-53aa1ff2", "commit": "e110876c0ffee", "commit_url": "https://github.com/jasonrdsouza/gantry/commit/e110876c0ffee",
+     "port": 10000, "health": "/healthz", "state": "active", "healthy": true,
+     "deployed": "2026-12-08T18:35:03Z", "memory": 9437184, "memory_max": 536870912, "restarts": 0},
+    {"name": "weather", "url": "https://weather.lab.dsouza.io", "public": true,
+     "source": "github.com/jasonrdsouza/moonshots/weather@main",
+     "release": "ffeeddccbbaa-53aa1ff2", "commit": "9f8e7d6c5b4a", "commit_url": "https://github.com/jasonrdsouza/moonshots/commit/9f8e7d6c5b4a",
+     "port": 10001, "health": "/healthz", "state": "active", "healthy": true,
+     "problem": "release 0123456789ab-53aa1ff2 failed to build (launch logs --build weather)",
+     "deployed": "2026-12-07T09:12:00Z", "memory": 471859200, "memory_max": 536870912, "restarts": 2},
+    {"name": "notes", "url": "https://notes.lab.dsouza.io", "public": false,
+     "source": "github.com/jasonrdsouza/moonshots/notes@main",
+     "release": "a1b2c3d4e5f6-53aa1ff2", "commit": "1234567abcdef",
+     "port": 10002, "health": "/healthz", "state": "failed", "healthy": false,
+     "problem": "not healthy: /healthz on port 10002 didn't answer 2xx",
+     "deployed": "2026-12-08T11:02:00Z", "memory_max": 536870912, "restarts": 5}
+  ],
+  "alerts": [
+    {"key": "launch-build-weather.service", "issue": 47, "url": "https://github.com/jasonrdsouza/gantry/issues/47", "since": "2026-12-08T19:20:00Z"},
+    {"key": "launch@notes.service", "issue": 48, "url": "https://github.com/jasonrdsouza/gantry/issues/48", "since": "2026-12-08T19:41:00Z"}
+  ],
+  "activity": [
+    {"time": "2026-12-08T19:41:00Z", "kind": "rollback", "name": "notes", "text": "a1b2c3d4e5f6 failed its health check; rolled back to 77aa88bb99cc"},
+    {"time": "2026-12-08T19:20:00Z", "kind": "build-failed", "name": "weather", "text": "build of 0a1b2c3 failed"},
+    {"time": "2026-12-08T18:35:03Z", "kind": "deploy", "name": "status", "text": "deployed e110876"},
+    {"time": "2026-12-08T18:34:16Z", "kind": "update", "text": "booted new image 20261208.e110876 (was 20261208.64e772f)"},
+    {"time": "2026-12-08T16:51:00Z", "kind": "removed", "name": "status-two", "text": "removed from host.toml; stopped (data kept)"},
+    {"time": "2026-12-07T09:12:00Z", "kind": "deploy", "name": "weather", "text": "deployed 9f8e7d6"}
   ]
 }
