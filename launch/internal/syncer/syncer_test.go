@@ -2,6 +2,7 @@ package syncer
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jasonrdsouza/gantry/launch/internal/hostcfg"
+	"github.com/jasonrdsouza/gantry/launch/internal/status"
 )
 
 // fakeSys records what launch-sync asks of the host. Builds really run
@@ -20,6 +22,10 @@ type fakeSys struct {
 	builds  int
 	active  map[string]bool
 	healthy func(port int) bool
+	// since is when each unit was last (re)started; ActiveSince reports
+	// it minus age, so tests choose how long units seem to have run.
+	since map[string]time.Time
+	age   time.Duration
 }
 
 func (f *fakeSys) Build(b BuildSpec) error {
@@ -40,6 +46,7 @@ func (f *fakeSys) Systemctl(args ...string) error {
 		switch args[0] {
 		case "restart", "start":
 			f.active[args[1]] = true
+			f.since[args[1]] = time.Now()
 		case "stop":
 			delete(f.active, args[1])
 		}
@@ -49,7 +56,19 @@ func (f *fakeSys) Systemctl(args ...string) error {
 
 func (f *fakeSys) Active(unit string) bool { return f.active[unit] }
 func (f *fakeSys) Restorecon(string) error { return nil }
-func (f *fakeSys) PortBusy(int) bool       { return false }
+func (f *fakeSys) ActiveSince(unit string) time.Time {
+	if !f.active[unit] {
+		return time.Time{}
+	}
+	return f.since[unit].Add(-f.age)
+}
+func (f *fakeSys) UnitState(unit string) string {
+	if f.active[unit] {
+		return "active"
+	}
+	return "inactive"
+}
+func (f *fakeSys) PortBusy(int) bool { return false }
 func (f *fakeSys) Alert(args ...string) error {
 	f.calls = append(f.calls, "alert "+args[0]+" "+args[1])
 	return nil
@@ -136,7 +155,7 @@ func setup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	tmp := t.TempDir()
-	e := &env{t: t, hostT: hostT, sys: &fakeSys{active: map[string]bool{}}}
+	e := &env{t: t, hostT: hostT, sys: &fakeSys{active: map[string]bool{}, since: map[string]time.Time{}, age: time.Hour}}
 	e.host = newRepo(t, filepath.Join(tmp, "repos", "gantry"))
 	e.moon = newRepo(t, filepath.Join(tmp, "repos", "moonshots"))
 	e.moon.write(map[string]string{"hello/launch.toml": helloToml, "hello/main.go": "v1", "other/x": "1"})
@@ -254,6 +273,16 @@ func TestBrokenBuildKeepsPrevious(t *testing.T) {
 	if e.sys.builds != builds {
 		t.Error("a failed build was retried without a change")
 	}
+	// Reverting the breakage returns to a release that's already built:
+	// nothing builds, so the sync closes the build's issue itself.
+	e.moon.write(map[string]string{"hello/launch.toml": helloToml})
+	e.sync()
+	if e.sys.builds != builds || e.state("hello").BuildFailed != "" || !e.sys.did("alert resolve launch-build-hello.service") {
+		t.Errorf("revert: builds=%d state=%+v calls=%v", e.sys.builds-builds, e.state("hello"), e.sys.calls)
+	}
+	// A fix builds and deploys.
+	e.moon.write(map[string]string{"hello/launch.toml": strings.Replace(helloToml, `build = "`, `build = "exit 1; `, 1)})
+	e.sync()
 	// A fix builds and deploys.
 	e.moon.write(map[string]string{"hello/launch.toml": helloToml, "hello/main.go": "v2"})
 	e.sync()
@@ -441,5 +470,114 @@ func TestReleaseName(t *testing.T) {
 	a := ReleaseName("0123456789abcdef", []byte("go 1"))
 	if !strings.HasPrefix(a, "0123456789ab-") || a == ReleaseName("0123456789abcdef", []byte("go 2")) {
 		t.Errorf("bad release name %q", a)
+	}
+}
+
+func (e *env) status() *status.Status {
+	e.t.Helper()
+	st, err := status.Read(e.s.StatusPath())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return st
+}
+
+func (e *env) statusOf(name string) status.Experiment {
+	e.t.Helper()
+	for _, x := range e.status().Experiments {
+		if x.Name == name {
+			return x
+		}
+	}
+	e.t.Fatalf("%s not in status", name)
+	return status.Experiment{}
+}
+
+func TestStatusFile(t *testing.T) {
+	e := setup(t)
+	// Before any sync there's no lock file: the refresh does nothing and,
+	// being read-only, creates nothing.
+	if err := e.s.RefreshStatus(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(e.s.StateDir(), "lock")); !os.IsNotExist(err) {
+		t.Errorf("refresh created the lock file: %v", err)
+	}
+	os.MkdirAll(filepath.Join(e.s.Root, "usr/lib"), 0o755)
+	os.WriteFile(filepath.Join(e.s.Root, "usr/lib/os-release"), []byte("ID=fedora\nIMAGE_VERSION=20261206.abc1234\n"), 0o644)
+	e.setExperiments(`[[experiment]]
+repo = "github.com/example/moonshots"
+path = "hello"
+public = true
+
+[[experiment]]
+repo = "github.com/example/moonshots"
+path = "missing"
+`)
+	if err := e.sync(); err != nil {
+		t.Fatal(err)
+	}
+	st := e.status()
+	if st.Hostname != e.s.Host.Hostname || st.Image != "20261206.abc1234" || !st.Sync.OK || len(st.Experiments) != 2 {
+		t.Fatalf("status: %+v", st)
+	}
+	h := e.statusOf("hello")
+	if h.Name != "hello" || !h.Public || h.State != "active" || !h.Healthy || h.Port != 10000 || h.Health != "/healthz" ||
+		h.Release != e.current("hello") || h.Commit == "" || h.Problem != "" || !strings.HasPrefix(h.URL, "https://hello.") {
+		t.Errorf("hello: %+v", h)
+	}
+	m := e.statusOf("github.com/example/moonshots//missing@main")
+	if m.State != status.NotDeployed || !strings.Contains(m.Problem, `path "missing" not found`) {
+		t.Errorf("missing: %+v", m)
+	}
+	if fi, _ := os.Stat(e.s.StatusPath()); fi.Mode().Perm() != 0o644 {
+		t.Errorf("status file mode %v, want world-readable", fi.Mode().Perm())
+	}
+
+	// A broken build: still running the old release, with the problem noted.
+	e.moon.write(map[string]string{"hello/launch.toml": strings.Replace(helloToml, `build = "`, `build = "exit 1; `, 1)})
+	e.sync()
+	if h := e.statusOf("hello"); !h.Healthy || !strings.Contains(h.Problem, "failed to build") {
+		t.Errorf("after broken build: %+v", h)
+	}
+
+	// The minute refresh updates live fields only, and skips during a sync.
+	e.sys.healthy = func(int) bool { return false }
+	unlock, _ := Lock(e.s.StateDir())
+	if _, err := TryLock(e.s.StateDir()); !errors.Is(err, ErrBusy) {
+		t.Errorf("read-only TryLock during a sync: %v, want ErrBusy", err)
+	}
+	if err := e.s.RefreshStatus(); err != nil {
+		t.Fatal(err)
+	}
+	if !e.statusOf("hello").Healthy {
+		t.Error("refresh ran while the lock was held")
+	}
+	unlock()
+	if err := e.s.RefreshStatus(); err != nil {
+		t.Fatal(err)
+	}
+	if h := e.statusOf("hello"); h.Healthy || h.Release == "" {
+		t.Errorf("after refresh: %+v", h)
+	}
+}
+
+func TestCrashLoopRecoversOnlyWhenStable(t *testing.T) {
+	e := setup(t)
+	e.sys.age = 0 // units seem to have just started
+	e.sync()
+	unit := "launch@hello.service"
+	// Crashed and hit the start limit: the sync restarts it and it answers
+	// its health check, but it has only just started, so the issue stays.
+	delete(e.sys.active, unit)
+	e.sync()
+	if !e.sys.did("systemctl restart "+unit) || e.sys.did("alert recover "+unit) {
+		t.Fatalf("restarted crash-looper reported recovered: %v", e.sys.calls)
+	}
+	// Still up StableFor later, untouched: now it has recovered.
+	e.sys.age = StableFor + time.Minute
+	e.sync()
+	if e.sys.did("systemctl restart "+unit) || !e.sys.did("alert recover "+unit) {
+		t.Errorf("stable experiment not reported recovered: %v", e.sys.calls)
 	}
 }

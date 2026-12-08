@@ -198,7 +198,7 @@ Jason has already settled most of the design. Confirm the decided items in one p
     └── toolchain-bump.yml
 ```
 
-The `launch` tool lives in this repo too, as `files/usr/bin/launch` plus its systemd units (`launch@.service`, `launch-sync.timer`) and `backup.timer`, so it ships and is versioned with the OS. A `hello` experiment in a moonshots folder serves as the working example and the end-to-end test.
+The `launch` tool lives in this repo too, as `files/usr/bin/launch` plus its systemd units (`launch@.service`, `launch-sync.timer`) and `backup.timer`, so it ships and is versioned with the OS. Experiments about the box itself live here too, in `experiments/<name>/` (D54). The first, `status`, is the box's status page and serves as the working example and the end-to-end test.
 
 ## Image requirements
 
@@ -315,20 +315,21 @@ Secrets are referenced by path, as \*\_file keys pointing into /etc/gantry/secre
   These checks live in one library in the image, `/usr/libexec/<slug>/checks.sh`: one function per check, each printing an `ok` or `FAIL` line. The drift check and `verify-host.sh` both run it (verify-host sources the copy in the booted image, so it always checks against that image's expectations), so the two can never disagree. verify-host adds the checks that only make sense right after a change, such as services having started. Fixing a finding means putting the change into git or deleting it, never allowlisting it on the box.
 - **Validate before applying.** CI validates `host.toml` against a schema on every push. The box validates again before applying, and an invalid config is rejected with an alert while the previous one stays live.
 - **Keep secrets out.** `host.toml` names secrets but never contains them. The age recipient and bucket name are public; the bucket credentials are not.
-- **Adding an experiment is a commit.** `launch add` is a convenience on Jason's laptop that edits `host.toml` in his checkout and commits. On the box, `launch` only reports and operates (`ls`, `logs`, `rebuild`, `render`).
+- **Adding an experiment is a commit.** `launch add` is a convenience on Jason's laptop that edits `host.toml` in his checkout and commits. On the box, `launch` only reports and operates (`ls`, `logs`, `shell`, `sync`, `rebuild`, `rollback`).
 
 ## Experiments
 
-An `[[experiment]]` entry in `host.toml` puts an experiment on the box, whether it lives in its own repo or in a folder of the moonshots monorepo. The box builds it with toolchains baked into the OS image and runs it as a sandboxed systemd service. There are no registries, catalog repos or per-app CI. The `launch` CLI is a convenience on top of that file.
+An `[[experiment]]` entry in `host.toml` puts an experiment on the box, whether it lives in its own repo, in a folder of the moonshots monorepo, or in `experiments/` in the OS repo (D54). The box builds it with toolchains baked into the OS image and runs it as a sandboxed systemd service. There are no registries, catalog repos or per-app CI. The `launch` CLI is a convenience on top of that file.
 
 ```
-# on the laptop, in the OS repo checkout: edits host.toml and commits
-launch add github.com/jasonrdsouza/moonshots --path weather-viz
+# on the laptop, in the OS repo checkout: edits host.toml and opens an
+# auto-merging PR (D49, D55)
+launch add github.com/jasonrdsouza/moonshots --path weather-viz [--public]
 launch rm weather-viz
 
 # on the box: report and operate, never change desired state
-launch ls | launch logs <name> | launch sync | launch rebuild <name>
-launch rollback <name> | launch render
+launch ls | launch logs <name> | launch shell <name> | launch sync
+launch rebuild <name> | launch rollback <name>
 ```
 
 ### The manifest
@@ -371,7 +372,7 @@ The box serves the internet on 80 and 443 from day one, and nothing else. SSH st
 - **Firewall:** the build renders a firewalld zone (target DROP) from `[firewall]`: http and https from anywhere, ssh from `ssh_from` only. It goes into `/usr/lib/firewalld/zones/` as the default zone (shipped as `public.xml`, the zone firewalld falls back to; D26) and is validated with firewalld's config check, so a bad zone fails CI. Everything else inbound is dropped; outbound stays open in v1. The cloud's own firewall rules mirror this and are set by hand (out of scope).
 - **Experiments are private by default, behind basic auth.** For `public = false`, the rendered Caddy route wraps the experiment in Caddy's built-in `basic_auth`, the same pattern Jason uses on dsouza-server today. One shared credential covers all private experiments: the username is `[caddy] private_user` in `host.toml`, and the bcrypt hash is a host secret that reaches Caddy as an environment variable (`EnvironmentFile=`). The file is /etc/\<slug>/secrets/caddy.env (root-owned, mode 0600, holding only PRIVATE\_AUTH\_HASH, single-quoted because bcrypt hashes contain $), loaded by a caddy.service drop-in that ships in the image. Caddy is the one documented exception to LoadCredential=, because the Caddyfile reads secrets through environment variables. The hash is never in git, since a hash in a public repo can be attacked offline. Use a long random password, since there's no rate limiting. Private experiments work from anywhere and still get real certificates, because Caddy answers certificate challenges before auth. `public = true` drops the auth. Hostnames appear in public certificate logs either way, so names are never a secret.
 - **Public hardening:** public experiments get standard security headers and access logging to the journal. Resource limits come from each experiment's systemd sandbox (MemoryMax plus a CPUQuota). Rate limiting would need a third-party Caddy module, so it's out of v1.
-- **DNS:** a wildcard record (`*.<domain>`) pointing at the host's public address, so new experiments need no DNS changes. Use a dedicated subdomain (e.g. lab.dsouza.io) so the wildcard never catches names meant for other hosts. Names with no experiment get no site block and no certificate, so the wildcard adds no attack surface (on-demand TLS stays off). The one exception is the host's own private status page, `<hostname>.<domain>` (D27). On GCP that's a reserved static external IP. At home it's the home IP, with 80 and 443 forwarded on the router.
+- **DNS:** a wildcard record (`*.<domain>`) pointing at the host's public address, so new experiments need no DNS changes. Use a dedicated subdomain (e.g. lab.dsouza.io) so the wildcard never catches names meant for other hosts. Names with no experiment get no site block and no certificate, so the wildcard adds no attack surface (on-demand TLS stays off). The one exception is `ping.<domain>`, which Caddy serves itself and answers `pong` (D52). On GCP that's a reserved static external IP. At home it's the home IP, with 80 and 443 forwarded on the router.
 - **Experiment ports** (10000–10999, D45) are bound to `127.0.0.1`, so only Caddy can reach them; `SocketBindAllow=` limits each experiment to listening on its own port. Caddy's config lives in the OS repo and imports the per-experiment routes `launch` renders.
 - **Host check:** verify-host.sh fails if anything other than 22, 80 and 443 listens on a non-loopback address.
 
@@ -530,10 +531,10 @@ The work is done when every item below has been demonstrated, not just configure
 - [ ] An anonymous pull works, and the host refuses an unsigned image.
 - [ ] Reboot-to-ready time is measured and recorded in the README.
 - [ ] The README covers rebuild-from-scratch, recovery and the secrets list.
-- [ ] A `hello` experiment in a moonshots folder ships end to end: `launch add` (a commit to host.toml) starts it, a commit touching its folder rebuilds it within one sync cycle, a commit elsewhere in moonshots does nothing, and `launch rm` stops it, all without a reboot.
+- [ ] The `status` experiment ships end to end: `launch add` (a commit to host.toml) starts it, a commit touching its folder rebuilds it within one sync cycle, a commit elsewhere in the repo does nothing, and `launch rm` stops it, all without a reboot.
 - [ ] An experiment can't read another experiment's data, write outside its state directory, or reach home directories. A deliberately broken build leaves the previous version running.
 - [ ] From the internet only 80 and 443 answer, and port 80 only redirects; SSH answers only from ssh\_from. A private experiment returns 401 without the shared credential, works with it from any network, and has a valid certificate. Password, keyboard-interactive and root SSH logins are refused, and a key added on the box doesn't work.
-- [ ] A nightly archive lands in the bucket, and a restore drill brings `hello`'s data back using the off-box age key.
+- [ ] A nightly archive lands in the bucket, and a restore drill brings an experiment's data back using the off-box age key.
 - [ ] A forced failure in host updates, experiment sync or build, and backup each opens a GitHub issue.
 - [ ] Hand-editing a file in `/etc`, dropping a directory in /var/lib, adding a user systemd unit, enabling an extra service, opening a port at runtime (`firewall-cmd` without `--permanent`), turning SELinux off, making `/usr` writable, adding a user or a password, an extra sshd drop-in, or a setuid file in `/var` is each flagged by the drift check within a day, and an invalid `host.toml` is rejected with an alert while the previous config stays live.
 - [ ] Wiping `/var/cache/launch` and rebooting restores every experiment from `host.toml` alone, with data untouched. On a fresh host, restoring the latest archive brings back every experiment's data and every secret.

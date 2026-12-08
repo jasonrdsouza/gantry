@@ -47,6 +47,8 @@ ENV PATH=/toolchains/go/bin:$PATH GOTOOLCHAIN=local CGO_ENABLED=0 \
     GOCACHE=/tmp/gocache GOMODCACHE=/tmp/gomod GOFLAGS=-mod=readonly
 COPY launch/ /src/launch/
 COPY host.toml /src/host.toml
+# launch shell's test reads the real experiment unit (launch/internal/sandbox).
+COPY files/usr/lib/systemd/system/launch@.service /src/files/usr/lib/systemd/system/
 WORKDIR /src/launch
 RUN go vet ./... && go test ./... \
  && go build -trimpath -ldflags "-s -w -X main.version=${IMAGE_VERSION}" -o /out/launch . \

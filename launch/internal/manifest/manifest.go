@@ -162,15 +162,18 @@ func (m *Manifest) validate() []string {
 	return errs
 }
 
+// PingName is the site Caddy serves itself (ping.<domain>, D52), so no
+// experiment can take it.
+const PingName = "ping"
+
 // CheckNames validates the names of every experiment on one box: unique,
-// and never the host's own status page name (<hostname>.<domain>, D27).
-// sources[i] describes names[i] in messages.
-func CheckNames(hostname string, names, sources []string) []string {
+// and never PingName. sources[i] describes names[i] in messages.
+func CheckNames(names, sources []string) []string {
 	var errs []string
 	first := map[string]int{}
 	for i, n := range names {
-		if n == hostname {
-			errs = append(errs, fmt.Sprintf("%s: name %q is the host's own status page", sources[i], n))
+		if n == PingName {
+			errs = append(errs, fmt.Sprintf("%s: name %q is reserved for Caddy's own ping site", sources[i], n))
 		}
 		if j, ok := first[n]; ok {
 			errs = append(errs, fmt.Sprintf("%s: name %q is already used by %s", sources[i], n, sources[j]))

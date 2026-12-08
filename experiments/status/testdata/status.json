@@ -1,0 +1,14 @@
+{
+  "hostname": "dsouza-lab",
+  "image": "20261206.abc1234",
+  "booted": "2026-12-04T09:00:00Z",
+  "refreshed": "2026-12-06T15:00:00Z",
+  "sync": {"finished": "2026-12-06T14:58:00Z", "ok": true},
+  "experiments": [
+    {"name": "status", "url": "https://status.lab.dsouza.io", "public": false, "source": "github.com/jasonrdsouza/gantry//experiments/status@main",
+     "release": "1a2b3c4d5e6f-0a1b2c3d", "commit": "abc", "port": 10000, "health": "/healthz", "state": "active", "healthy": true},
+    {"name": "weather", "url": "https://weather.lab.dsouza.io", "public": true, "source": "github.com/jasonrdsouza/moonshots//weather@main",
+     "release": "ffeeddccbbaa-0a1b2c3d", "port": 10001, "health": "/healthz", "state": "failed", "healthy": false,
+     "problem": "release 0123456789ab-0a1b2c3d failed to build (launch logs --build weather)"}
+  ]
+}

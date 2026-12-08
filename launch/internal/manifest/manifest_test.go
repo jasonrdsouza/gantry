@@ -77,11 +77,11 @@ func TestParseErrors(t *testing.T) {
 }
 
 func TestCheckNames(t *testing.T) {
-	errs := CheckNames("dsouza-lab",
-		[]string{"hello", "dsouza-lab", "hello"},
+	errs := CheckNames(
+		[]string{"hello", "ping", "hello"},
 		[]string{"moonshots//hello", "a//b", "other//hello"})
 	got := strings.Join(errs, "\n")
-	for _, want := range []string{"a//b: name \"dsouza-lab\" is the host's own status page", "other//hello: name \"hello\" is already used by moonshots//hello"} {
+	for _, want := range []string{"a//b: name \"ping\" is reserved for Caddy's own ping site", "other//hello: name \"hello\" is already used by moonshots//hello"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}

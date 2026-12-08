@@ -41,6 +41,12 @@ const (
 	// check (D44); steady-state checks are quicker.
 	DeployTimeout = 30 * time.Second
 	SteadyTimeout = 5 * time.Second
+	// StableFor is how long an experiment must have run without a restart
+	// before a healthy check counts as recovered from a crash loop. Without
+	// it, a sync that restarts a crashed experiment sees it healthy for a
+	// few seconds and closes the issue, and the next crash opens another
+	// (found on the box, D57).
+	StableFor = 10 * time.Minute
 	// FetchFailLimit consecutive syncs with a failed fetch fail the sync,
 	// which alerts (D49). Fewer are logged and ride on cached clones.
 	FetchFailLimit = 3
@@ -65,6 +71,9 @@ type Syncer struct {
 	// close when the problem goes away for any reason, including the
 	// entry leaving host.toml.
 	reported map[string]string
+	// notes holds this run's one-line problem per experiment (name, or
+	// source when it has no usable name), for the status file.
+	notes map[string]string
 }
 
 func (s *Syncer) p(abs string) string { return filepath.Join(s.Root, abs) }
@@ -137,6 +146,7 @@ func (s *Syncer) Run() error {
 	st := store{s.StateDir()}
 	var failures []string
 	s.reported = map[string]string{}
+	s.notes = map[string]string{}
 
 	fetched := map[string]error{}
 	fetch := func(repo string) error {
@@ -178,14 +188,18 @@ func (s *Syncer) Run() error {
 	}
 
 	run, wanted := s.plan(st, exps)
-	s.apply(st, run, exps)
+	alloc := s.apply(st, run, exps)
 	s.removeGone(st, wanted)
 	s.closeStale(st)
 
+	var err2 error
 	if len(failures) > 0 {
-		return errors.New(strings.Join(failures, "\n"))
+		err2 = errors.New(strings.Join(failures, "\n"))
 	}
-	return nil
+	if err := s.writeStatus(run, exps, alloc, err2); err != nil {
+		s.logf("status: %v", err)
+	}
+	return err2
 }
 
 // desired returns host.toml from the OS repo's branch, or the last good
@@ -258,7 +272,7 @@ func (s *Syncer) resolve(h *hostcfg.Host, fetch func(string) error) []*exp {
 			names, sources, idx = append(names, x.m.Name), append(sources, x.source), append(idx, x)
 		}
 	}
-	for _, msg := range manifest.CheckNames(s.Host.Hostname, names, sources) {
+	for _, msg := range manifest.CheckNames(names, sources) {
 		for _, x := range idx {
 			if strings.HasPrefix(msg, x.source+":") && x.problem == "" {
 				// Reported under its source, not the name it can't have,
@@ -322,13 +336,16 @@ func (s *Syncer) plan(st store, exps []*exp) ([]*running, map[string]bool) {
 		switch {
 		case target == state.Failed && !force:
 			s.logf("%s: release %s failed its health check before; not retrying (launch rebuild %s to retry)", name, target, name)
+			s.notes[name] = fmt.Sprintf("release %s failed its health check; not retrying until its folder changes or launch rebuild", target)
 			s.stillProblem(x)
 		case target == state.BuildFailed && !force:
 			s.logf("%s: release %s failed to build before; not retrying (launch rebuild %s to retry)", name, target, name)
+			s.notes[name] = fmt.Sprintf("release %s failed to build; not retrying until its folder changes or launch rebuild", target)
 		case force || !exists(filepath.Join(s.releases(name), target)):
 			os.Remove(st.flag(name, "rebuild"))
 			if err := s.build(x, name, commit, target); err != nil {
 				s.logf("%s: %v", name, err)
+				s.notes[name] = fmt.Sprintf("release %s failed to build (launch logs --build %s)", target, name)
 				// The build unit opened its own alert.
 				state.BuildFailed = target
 			} else {
@@ -339,6 +356,15 @@ func (s *Syncer) plan(st store, exps []*exp) ([]*running, map[string]bool) {
 			}
 		}
 
+		if state.BuildFailed != "" && target != state.BuildFailed && exists(filepath.Join(s.releases(name), target)) {
+			// The folder moved past the failed build to a release that's
+			// already built (typically a revert), so no build runs and the
+			// build unit's OnSuccess never closes its issue.
+			state.BuildFailed = ""
+			unit := "launch-build-" + name + ".service"
+			s.alert("resolve", unit, fmt.Sprintf("[%s] %s failed", s.Host.Hostname, unit),
+				fmt.Sprintf("Resolved: `%s` moved on to release `%s`, which is already built.", name, target))
+		}
 		r := &running{name: name, entry: x.entry, st: state, commit: commit}
 		if exists(filepath.Join(s.releases(name), target)) && target != state.Release && target != state.Failed {
 			r.prev = state.Release
@@ -490,7 +516,7 @@ func (s *Syncer) swap(name, release string) error {
 
 // apply renders units and routes for everything running, restarts what
 // changed, checks health, and rolls back a deploy that fails it.
-func (s *Syncer) apply(st store, run []*running, exps []*exp) {
+func (s *Syncer) apply(st store, run []*running, exps []*exp) map[string]int {
 	problems := map[string]*exp{}
 	for _, x := range exps {
 		if x.m != nil {
@@ -548,14 +574,18 @@ func (s *Syncer) apply(st store, run []*running, exps []*exp) {
 			if restarted {
 				s.logf("%s: healthy on port %d", r.name, alloc[r.name])
 			}
-			// Healthy at a sync is what "recovered" means for a
-			// long-running unit (D49).
-			s.alert("recover", unit)
+			// Healthy at a sync, after running StableFor without a
+			// restart, is what "recovered" means for a long-running unit
+			// (D49, D57).
+			if since := s.Sys.ActiveSince(unit); !since.IsZero() && time.Since(since) >= StableFor {
+				s.alert("recover", unit)
+			}
 			s.deployed(st, r, x)
 			continue
 		}
 		if !r.deployed {
 			s.logf("%s: not healthy (%s on port %d)", r.name, r.m.Health, alloc[r.name])
+			s.notes[r.name] = fmt.Sprintf("not healthy: %s on port %d didn't answer 2xx", r.m.Health, alloc[r.name])
 			st.save(r.name, r.st)
 			continue
 		}
@@ -583,6 +613,7 @@ func (s *Syncer) apply(st store, run []*running, exps []*exp) {
 		s.problem(x, msg)
 		st.save(r.name, r.st)
 	}
+	return alloc
 }
 
 // deployed records a release as running and healthy.
@@ -762,6 +793,10 @@ func (s *Syncer) stillProblem(x *exp) {
 // problem opens (or comments on) the experiment's deploy issue.
 func (s *Syncer) problem(x *exp, msg string) {
 	s.logf("%s: %s", x.label(), msg)
+	if _, ok := s.notes[x.label()]; !ok {
+		first, _, _ := strings.Cut(msg, "\n")
+		s.notes[x.label()] = first
+	}
 	s.reported[x.problemKey()] = s.problemTitle(x.label())
 	body := fmt.Sprintf("**%s** (`%s`) can't be deployed on **%s**:\n\n```\n%s\n```\n\nAnything already running keeps running. This issue closes itself when the experiment deploys and passes its health check.\n",
 		x.label(), x.source, s.Host.Hostname, msg)
