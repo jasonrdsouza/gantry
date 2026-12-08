@@ -1149,7 +1149,12 @@ light and dark follow the system; no JavaScript, no graphs. Graphs need
 stored time series, which is a monitoring stack (Tenet 1); the current
 snapshot plus the journal is enough.
 
-**Reserved names.** launch's own files (`ports.json`, `problems.json`,
-`activity.json`, `boot`, `lock`) share a directory with each experiment's
-`<name>.json`, so an experiment named `ports` would have overwritten the
-port allocations. Those names are now refused in host.toml, like `ping`.
+**Reserved names.** launch's own `ports.json`, `problems.json` and
+`activity.json` share a directory with each experiment's `<name>.json`
+state, so an experiment named `ports` would have shared the port map's
+file: each save clobbering the other, and the experiment invisible to
+removal (which skips those names). `ports`, `problems` and `activity` are
+now refused in host.toml, like `ping`. (`boot` and `lock` have no `.json`
+suffix, so they don't collide.) If launch ever needs more files of its
+own, the structural fix is a `state/experiments/` subdirectory instead of
+a longer list.
