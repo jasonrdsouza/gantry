@@ -30,15 +30,8 @@ type Deployed struct {
 	Port     int // 0 for static experiments
 }
 
-// Source names where the experiment comes from, e.g.
-// github.com/jasonrdsouza/moonshots//hello@main, or repo@branch for an
-// experiment at a repo's root.
-func (d Deployed) Source() string {
-	if d.Entry.Path == "" {
-		return d.Entry.Repo + "@" + d.Entry.Branch
-	}
-	return d.Entry.Repo + "//" + d.Entry.Path + "@" + d.Entry.Branch
-}
+// Source names where the experiment comes from (hostcfg.Experiment.Source).
+func (d Deployed) Source() string { return d.Entry.Source() }
 
 // Limits returns the experiment's memory and CPU limits: its own override
 // in host.toml, else the [launch] defaults.

@@ -1,5 +1,5 @@
 # Rendered by `launch render` from host.toml and the experiment's launch.toml.
-# Do not edit: rewritten on every sync. Source: github.com/example/moonshots//hello@main
+# Do not edit: rewritten on every sync. Source: github.com/example/moonshots/hello@main
 # private: basic auth
 hello.lab.dsouza.io {
 	import gantry_common

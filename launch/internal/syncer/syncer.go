@@ -576,7 +576,9 @@ func (s *Syncer) apply(st store, run []*running, exps []*exp) map[string]int {
 		}
 		s.logf("%s: %s", r.name, msg)
 		if x == nil {
-			x = &exp{source: r.st.Source, m: r.m}
+			entry := r.entry
+			entry.Name = r.name // label and issue key come from the entry (D60)
+			x = &exp{entry: entry, source: r.st.Source, m: r.m}
 		}
 		s.problem(x, msg)
 		st.save(r.name, r.st)

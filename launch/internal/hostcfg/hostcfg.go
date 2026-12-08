@@ -116,6 +116,20 @@ type Experiment struct {
 	CPUQuota  string `toml:"cpu_quota,omitempty"`
 }
 
+// Source names where an experiment comes from, in messages and logs:
+// repo/path@branch, or repo@branch at a repo's root. Repos are always
+// host/owner/name, so the path needs no separator of its own.
+func (e Experiment) Source() string {
+	s := e.Repo
+	if e.Path != "" {
+		s += "/" + e.Path
+	}
+	if e.Branch != "" {
+		s += "@" + e.Branch
+	}
+	return s
+}
+
 // required lists every key host.toml must set explicitly. Keys whose empty
 // value is meaningful (reboot_window = "", logs = false) are still required,
 // so the file always states the choice instead of inheriting a zero value.

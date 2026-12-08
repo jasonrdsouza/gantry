@@ -105,7 +105,7 @@ name = "weather"
 repo = "github.com/jasonrdsouza/moonshots"
 path = "zz/weather-viz"
 `
-	if _, _, err := Remove([]byte(src), "weather-viz"); err == nil || !strings.Contains(err.Error(), "weather (github.com/jasonrdsouza/moonshots//zz/weather-viz@main)") {
+	if _, _, err := Remove([]byte(src), "weather-viz"); err == nil || !strings.Contains(err.Error(), "weather (github.com/jasonrdsouza/moonshots/zz/weather-viz@main)") {
 		t.Errorf("by folder: %v", err)
 	}
 	if _, _, err := Remove([]byte(src), "zz/weather-viz"); err == nil {
