@@ -1149,12 +1149,15 @@ light and dark follow the system; no JavaScript, no graphs. Graphs need
 stored time series, which is a monitoring stack (Tenet 1); the current
 snapshot plus the journal is enough.
 
-**Reserved names.** launch's own `ports.json`, `problems.json` and
-`activity.json` share a directory with each experiment's `<name>.json`
-state, so an experiment named `ports` would have shared the port map's
-file: each save clobbering the other, and the experiment invisible to
-removal (which skips those names). `ports`, `problems` and `activity` are
-now refused in host.toml, like `ping`. (`boot` and `lock` have no `.json`
-suffix, so they don't collide.) If launch ever needs more files of its
-own, the structural fix is a `state/experiments/` subdirectory instead of
-a longer list.
+**Experiment state in its own directory.** launch's own files
+(`ports.json`, `problems.json`, `activity.json`, the last good host.toml,
+counters, the lock) used to share `state/` with each experiment's
+`<name>.json`, so an experiment named `ports` would have shared the port
+map's file: each save clobbering the other, and the experiment invisible
+to removal. Rather than reserve names, each experiment's files (its state
+and flags like `<name>.rebuild`) now live in `state/experiments/`, so no
+name can collide. The first run of the new launch moves the old flat
+layout's files there (gathered in `experiments.new` and published with
+one rename; an interrupted move is finished by the next run), keeping
+history and rollback pins. `launch rebuild` now takes the lock, like
+`rollback`, so it never reads state mid-move.
