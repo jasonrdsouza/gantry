@@ -2,6 +2,7 @@ package syncer
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -494,6 +495,14 @@ func (e *env) statusOf(name string) status.Experiment {
 
 func TestStatusFile(t *testing.T) {
 	e := setup(t)
+	// Before any sync there's no lock file: the refresh does nothing and,
+	// being read-only, creates nothing.
+	if err := e.s.RefreshStatus(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(e.s.StateDir(), "lock")); !os.IsNotExist(err) {
+		t.Errorf("refresh created the lock file: %v", err)
+	}
 	os.MkdirAll(filepath.Join(e.s.Root, "usr/lib"), 0o755)
 	os.WriteFile(filepath.Join(e.s.Root, "usr/lib/os-release"), []byte("ID=fedora\nIMAGE_VERSION=20261206.abc1234\n"), 0o644)
 	e.setExperiments(`[[experiment]]
@@ -535,6 +544,9 @@ path = "missing"
 	// The minute refresh updates live fields only, and skips during a sync.
 	e.sys.healthy = func(int) bool { return false }
 	unlock, _ := Lock(e.s.StateDir())
+	if _, err := TryLock(e.s.StateDir()); !errors.Is(err, ErrBusy) {
+		t.Errorf("read-only TryLock during a sync: %v, want ErrBusy", err)
+	}
 	if err := e.s.RefreshStatus(); err != nil {
 		t.Fatal(err)
 	}

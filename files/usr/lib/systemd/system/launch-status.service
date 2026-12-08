@@ -12,8 +12,9 @@ Description=launch: refresh the status file
 Type=oneshot
 ExecStart=/usr/bin/launch status-refresh
 ProtectSystem=strict
-# The status file, and the launch lock it checks.
-ReadWritePaths=/run/gantry /var/cache/launch/state
+# Only the status file. It checks launch's lock read-only (flock needs no
+# write access), so launch's state stays out of reach.
+ReadWritePaths=/run/gantry
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

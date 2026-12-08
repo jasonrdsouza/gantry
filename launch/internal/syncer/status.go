@@ -75,9 +75,10 @@ func (s *Syncer) writeStatus(run []*running, exps []*exp, ports map[string]int, 
 // every minute). A sync in progress will write the whole file when it
 // finishes, so the refresh skips rather than wait or race it.
 func (s *Syncer) RefreshStatus() error {
+	// Read-only: launch-status.service may write only /run/gantry.
 	unlock, err := TryLock(s.StateDir())
-	if errors.Is(err, ErrBusy) {
-		return nil
+	if errors.Is(err, ErrBusy) || errors.Is(err, os.ErrNotExist) {
+		return nil // a sync is running, or none has run yet
 	}
 	if err != nil {
 		return err
