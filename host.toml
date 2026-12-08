@@ -65,9 +65,3 @@ cpu_quota = "100%"
 # path = "weather-viz"
 # branch = "main"               # optional; default main
 # public = false                # exposure is decided here, not in the experiment's repo
-
-[[experiment]]
-repo = "github.com/jasonrdsouza/gantry"
-path = "experiments/status"
-branch = "main"
-public = false
