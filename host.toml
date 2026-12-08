@@ -61,6 +61,7 @@ cpu_quota = "100%"
 # Experiments: added and removed with `launch add` / `launch rm` on the
 # laptop, which open an auto-merging PR (D55). Example:
 # [[experiment]]
+# name = "weather-viz"          # this box's name for it: weather-viz.<domain> (D60)
 # repo = "github.com/jasonrdsouza/moonshots"
 # path = "weather-viz"
 # branch = "main"               # optional; default main

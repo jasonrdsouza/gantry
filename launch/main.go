@@ -32,8 +32,9 @@ commands:
   version                  print the launch version
 
 on the laptop, in the OS repo checkout (opens an auto-merging PR):
-  add <repo> [--path DIR] [--branch BRANCH] [--public]
-                           add an [[experiment]] entry to host.toml
+  add <repo> [--path DIR] [--branch BRANCH] [--name NAME] [--public]
+                           add an [[experiment]] entry to host.toml, named
+                           after its folder unless --name says otherwise
   rm <name>                remove an experiment's entry (its data stays on the box)
 
 on the box:
@@ -98,7 +99,7 @@ func main() {
 		if m.Static != "" {
 			kind = "static: " + m.Static
 		}
-		fmt.Printf("%s: ok (%s; %s)\n", file, m.Name, kind)
+		fmt.Printf("%s: ok (%s)\n", file, kind)
 	case "sync":
 		if len(args) > 0 && args[0] == "--run" {
 			ref := "main"

@@ -25,7 +25,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -107,21 +106,11 @@ type exp struct {
 	problem string             // why it can't be deployed this sync
 }
 
-func (x *exp) label() string {
-	if x.m != nil {
-		return x.m.Name
-	}
-	return x.source
-}
+// label is the experiment's name: host.toml sets it (D60), so it's known
+// even when the experiment's repo or launch.toml can't be read.
+func (x *exp) label() string { return x.entry.Name }
 
-var reKey = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
-
-func (x *exp) problemKey() string {
-	if x.m != nil {
-		return "launch-" + x.m.Name
-	}
-	return "launch-" + reKey.ReplaceAllString(x.source, "_")
-}
+func (x *exp) problemKey() string { return "launch-" + x.entry.Name }
 
 // running is an experiment that has a release to run this sync.
 type running struct {
@@ -265,23 +254,6 @@ func (s *Syncer) resolve(h *hostcfg.Host, fetch func(string) error) []*exp {
 			x.m, x.problem = nil, fmt.Sprintf("%s is invalid:\n%v", manifest.File, err)
 		}
 	}
-	var names, sources []string
-	var idx []*exp
-	for _, x := range exps {
-		if x.m != nil && x.problem == "" {
-			names, sources, idx = append(names, x.m.Name), append(sources, x.source), append(idx, x)
-		}
-	}
-	for _, msg := range manifest.CheckNames(names, sources) {
-		for _, x := range idx {
-			if strings.HasPrefix(msg, x.source+":") && x.problem == "" {
-				// Reported under its source, not the name it can't have,
-				// so it never shares an issue with the experiment that
-				// does own the name.
-				x.problem, x.m = msg, nil
-			}
-		}
-	}
 	return exps
 }
 
@@ -307,7 +279,7 @@ func (s *Syncer) plan(st store, exps []*exp) ([]*running, map[string]bool) {
 			}
 			continue
 		}
-		name := x.m.Name
+		name := x.entry.Name
 		seen[name] = true
 		state, err := st.load(name)
 		if err != nil {
@@ -398,19 +370,17 @@ func orNone(s string) string {
 // previous finds an existing deployment of x's source, to keep running
 // while x has a problem.
 func (s *Syncer) previous(st store, x *exp) *running {
-	for _, n := range st.names() {
-		state, err := st.load(n)
-		if err != nil || state.Source != x.source || !exists(filepath.Join(s.releases(n), "current")) {
-			continue
-		}
-		m, err := s.currentManifest(n)
-		if err != nil {
-			return nil
-		}
-		s.logf("%s: keeping release %s running", n, state.Release)
-		return &running{name: n, entry: x.entry, m: m, st: state}
+	n := x.entry.Name
+	state, err := st.load(n)
+	if err != nil || state.Release == "" || !exists(filepath.Join(s.releases(n), "current")) {
+		return nil
 	}
-	return nil
+	m, err := s.currentManifest(n)
+	if err != nil {
+		return nil
+	}
+	s.logf("%s: keeping release %s running", n, state.Release)
+	return &running{name: n, entry: x.entry, m: m, st: state}
 }
 
 func (s *Syncer) currentManifest(name string) (*manifest.Manifest, error) {
@@ -519,9 +489,7 @@ func (s *Syncer) swap(name, release string) error {
 func (s *Syncer) apply(st store, run []*running, exps []*exp) map[string]int {
 	problems := map[string]*exp{}
 	for _, x := range exps {
-		if x.m != nil {
-			problems[x.m.Name] = x
-		}
+		problems[x.entry.Name] = x
 	}
 	var runNames []string
 	for _, r := range run {

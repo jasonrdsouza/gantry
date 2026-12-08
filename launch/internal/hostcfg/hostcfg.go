@@ -95,7 +95,19 @@ type Launch struct {
 	CPUQuota      string `toml:"cpu_quota"`
 }
 
+// MaxName keeps launch-<name> within the 31-character limit for user names
+// (DynamicUser), and the hostname label comfortably short.
+const MaxName = 24
+
+// PingName is the site Caddy serves itself (ping.<domain>, D52), so no
+// experiment can take it.
+const PingName = "ping"
+
 type Experiment struct {
+	// Name is this box's name for the experiment (D60): the subdomain
+	// (<name>.<domain>), the unit (launch@<name>), the dynamic user
+	// (launch-<name>) and the data directory (/var/lib/launch/<name>).
+	Name      string `toml:"name"`
 	Repo      string `toml:"repo"`
 	Path      string `toml:"path,omitempty"`
 	Branch    string `toml:"branch,omitempty"`
@@ -181,6 +193,7 @@ var (
 	reRepo       = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 	reGitRepo    = regexp.MustCompile(`^[a-z0-9.-]+\.[a-z]+/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
 	reBranch     = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
+	reName       = regexp.MustCompile(`^[a-z]([a-z0-9-]*[a-z0-9])?$`)
 	reCPU        = regexp.MustCompile(`^[1-9][0-9]*%$`)
 	reCalendarOK = regexp.MustCompile(`^[A-Za-z0-9 *:.,/~-]+$`)
 )
@@ -347,8 +360,22 @@ func (h *Host) validate() []string {
 
 	// [[experiment]]
 	seenExp := map[string]int{}
+	seenName := map[string]int{}
 	for i, e := range h.Experiments {
 		f := fmt.Sprintf("experiment[%d]", i)
+		switch {
+		case e.Name == "":
+			add(f+".name", "required")
+		case len(e.Name) > MaxName || !reName.MatchString(e.Name):
+			add(f+".name", "%q must be lowercase letters, digits and hyphens, start with a letter, at most %d characters", e.Name, MaxName)
+		case e.Name == PingName:
+			add(f+".name", "%q is reserved for Caddy's own ping site (D52)", e.Name)
+		}
+		if j, ok := seenName[e.Name]; ok && e.Name != "" {
+			add(f+".name", "%q is already used by experiment[%d]", e.Name, j)
+		} else {
+			seenName[e.Name] = i
+		}
 		if !reGitRepo.MatchString(e.Repo) {
 			add(f+".repo", "%q must look like github.com/owner/repo, without a scheme", e.Repo)
 		}
@@ -359,9 +386,11 @@ func (h *Host) validate() []string {
 			add(f+".branch", "%q is not a valid branch name", e.Branch)
 		}
 		errs = append(errs, limits(f, e.MemoryMax, e.CPUQuota, true)...)
-		key := e.Repo + "//" + e.Path
+		// The same folder may run twice from different branches, under
+		// different names (D60), but never twice from the same branch.
+		key := e.Repo + "//" + e.Path + "@" + e.Branch
 		if j, ok := seenExp[key]; ok {
-			add(f, "same repo and path as experiment[%d]", j)
+			add(f, "same repo, path and branch as experiment[%d]", j)
 		}
 		seenExp[key] = i
 	}

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/jasonrdsouza/gantry/launch/internal/hostcfg"
-	"github.com/jasonrdsouza/gantry/launch/internal/manifest"
 )
 
 // FirewallZone renders [firewall] as firewalld's default zone. firewalld
@@ -78,7 +77,7 @@ func Caddyfile(h *hostcfg.Host) File {
 # Caddy's own liveness check, public and independent of launch (D52):
 # it shows certificates, the redirect and the headers working even when
 # no experiment is running.
-` + manifest.PingName + `.` + h.Caddy.Domain + ` {
+` + hostcfg.PingName + `.` + h.Caddy.Domain + ` {
 	import gantry_common
 	respond "pong" 200
 }

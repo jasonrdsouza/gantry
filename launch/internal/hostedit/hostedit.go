@@ -15,8 +15,9 @@ import (
 
 const header = "[[experiment]]"
 
-// Add appends an [[experiment]] entry. Branch "main" (the default) and
-// public = false are written out anyway, so the entry says what it does.
+// Add appends an [[experiment]] entry. e.Name is required; DefaultName
+// gives the usual one. Branch "main" (the default) and public = false are
+// written out anyway, so the entry says what it does.
 func Add(src []byte, e hostcfg.Experiment) ([]byte, error) {
 	h, err := hostcfg.Parse(src)
 	if err != nil {
@@ -33,6 +34,7 @@ func Add(src []byte, e hostcfg.Experiment) ([]byte, error) {
 	var b bytes.Buffer
 	b.Write(bytes.TrimRight(src, "\n"))
 	b.WriteString("\n\n" + header + "\n")
+	fmt.Fprintf(&b, "name = %s\n", strconv.Quote(e.Name))
 	fmt.Fprintf(&b, "repo = %s\n", strconv.Quote(e.Repo))
 	if e.Path != "" {
 		fmt.Fprintf(&b, "path = %s\n", strconv.Quote(e.Path))
@@ -48,40 +50,38 @@ func Add(src []byte, e hostcfg.Experiment) ([]byte, error) {
 	return out, nil
 }
 
-// Remove deletes the one entry that name refers to: the last element of
-// its path (or of its repo, for an experiment at a repo's root), which is
-// normally the experiment's name, or its full path. Comment lines directly
-// above the entry go with it.
+// DefaultName is the name launch add suggests: the experiment's folder, or
+// the repo for an experiment at a repo's root.
+func DefaultName(e hostcfg.Experiment) string {
+	if e.Path != "" {
+		return path.Base(e.Path)
+	}
+	return path.Base(e.Repo)
+}
+
+// Remove deletes the entry with that name (names are unique, D60). Comment
+// lines directly above the entry go with it.
 func Remove(src []byte, name string) ([]byte, hostcfg.Experiment, error) {
 	h, err := hostcfg.Parse(src)
 	if err != nil {
 		return nil, hostcfg.Experiment{}, fmt.Errorf("host.toml is invalid before the edit:\n%v", err)
 	}
-	var match []int
+	want := -1
 	for i, x := range h.Experiments {
-		base := path.Base(x.Repo)
-		if x.Path != "" {
-			base = path.Base(x.Path)
-		}
-		if name == base || (x.Path != "" && name == x.Path) {
-			match = append(match, i)
+		if x.Name == name {
+			want = i
 		}
 	}
-	switch {
-	case len(match) == 0:
+	if want < 0 {
 		var have []string
 		for _, x := range h.Experiments {
-			have = append(have, "  "+Source(x))
+			have = append(have, fmt.Sprintf("  %s (%s)", x.Name, Source(x)))
+		}
+		if len(have) == 0 {
+			have = []string{"  (none)"}
 		}
 		return nil, hostcfg.Experiment{}, fmt.Errorf("no experiment named %q in host.toml; it has:\n%s", name, strings.Join(have, "\n"))
-	case len(match) > 1:
-		var have []string
-		for _, i := range match {
-			have = append(have, "  "+Source(h.Experiments[i]))
-		}
-		return nil, hostcfg.Experiment{}, fmt.Errorf("%q matches more than one entry; edit host.toml by hand:\n%s", name, strings.Join(have, "\n"))
 	}
-	want := match[0]
 
 	lines := strings.SplitAfter(string(src), "\n")
 	var headers []int

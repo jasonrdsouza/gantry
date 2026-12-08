@@ -1,7 +1,8 @@
 // Package manifest defines launch.toml, the file in each experiment's
 // folder that says how to build and run it. The experiment's repo owns
-// this file; the host owns exposure and limits (host.toml), so nothing
-// here can make an experiment public or give it more resources.
+// this file; the host owns the name, exposure and limits (host.toml), so
+// nothing here can make an experiment public, give it more resources or
+// take another experiment's name.
 package manifest
 
 import (
@@ -23,9 +24,6 @@ const File = "launch.toml"
 const DefaultHealth = "/healthz"
 
 type Manifest struct {
-	// Name is unique on the box: the hostname prefix (<name>.<domain>),
-	// the unit (launch@<name>) and the dynamic user (launch-<name>).
-	Name string `toml:"name"`
 	// Build runs in the release directory, in a sandboxed transient unit,
 	// with /usr/bin/sh -c. Optional: a static site may need no build.
 	Build string `toml:"build"`
@@ -47,12 +45,7 @@ type Manifest struct {
 	Backup string `toml:"backup"`
 }
 
-// MaxName keeps launch-<name> within the 31-character limit for user names
-// (DynamicUser), and the hostname label comfortably short.
-const MaxName = 24
-
 var (
-	reName   = regexp.MustCompile(`^[a-z]([a-z0-9-]*[a-z0-9])?$`)
 	reEnv    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	reSecret = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
 	reStatic = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
@@ -83,6 +76,9 @@ func Parse(data []byte) (*Manifest, error) {
 		if k.String() == "public" {
 			msg += " (exposure is the host's decision: set public on the [[experiment]] entry in host.toml)"
 		}
+		if k.String() == "name" {
+			msg += " (the name is the host's decision: set name on the [[experiment]] entry in host.toml, D60)"
+		}
 		errs = append(errs, msg)
 	}
 	if m.Run != "" && m.Health == "" {
@@ -100,13 +96,6 @@ func (m *Manifest) validate() []string {
 	var errs []string
 	add := func(field, format string, a ...any) {
 		errs = append(errs, field+": "+fmt.Sprintf(format, a...))
-	}
-
-	switch {
-	case m.Name == "":
-		add("name", "required")
-	case len(m.Name) > MaxName || !reName.MatchString(m.Name):
-		add("name", "%q must be lowercase letters, digits and hyphens, start with a letter, at most %d characters", m.Name, MaxName)
 	}
 
 	switch {
@@ -158,28 +147,6 @@ func (m *Manifest) validate() []string {
 			add(f, "duplicate secret %q", s)
 		}
 		seen[s] = true
-	}
-	return errs
-}
-
-// PingName is the site Caddy serves itself (ping.<domain>, D52), so no
-// experiment can take it.
-const PingName = "ping"
-
-// CheckNames validates the names of every experiment on one box: unique,
-// and never PingName. sources[i] describes names[i] in messages.
-func CheckNames(names, sources []string) []string {
-	var errs []string
-	first := map[string]int{}
-	for i, n := range names {
-		if n == PingName {
-			errs = append(errs, fmt.Sprintf("%s: name %q is reserved for Caddy's own ping site", sources[i], n))
-		}
-		if j, ok := first[n]; ok {
-			errs = append(errs, fmt.Sprintf("%s: name %q is already used by %s", sources[i], n, sources[j]))
-			continue
-		}
-		first[n] = i
 	}
 	return errs
 }

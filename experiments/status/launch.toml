@@ -1,6 +1,5 @@
 # The box's status page: status.<domain>, private (host.toml decides).
 # It renders /run/gantry/status.json, which launch writes (D53). It's also
 # gantry's test experiment: the acceptance checks deploy, break and remove it.
-name = "status"
 build = "go build -o bin/status ."
 run = "./bin/status"

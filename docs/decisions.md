@@ -661,11 +661,12 @@ land, so milestone 8 re-checks it rather than reconstructing it.
 
 The spec's starting fields, with the details it left to the agent:
 
-- **`name`**: lowercase letters, digits and hyphens, starting with a
+- **`name`**: moved to host.toml's `[[experiment]]` entry (D60), with
+  the same rules: lowercase letters, digits and hyphens, starting with a
   letter, at most 24 characters. It becomes the hostname label, the unit
   `launch@<name>` and the dynamic user `launch-<name>`, and user names are
-  limited to 31 characters. It must be unique on the box and can't be the
-  host's own status page name (D27).
+  limited to 31 characters. It must be unique on the box and can't be
+  `ping`, Caddy's own site (D52).
 - **`build`**: optional (a static site may need none), run with
   `/usr/bin/sh -c` in the release directory. It may span several lines.
 - **`run`** or **`static`**, exactly one. `run` is a single line, run
@@ -941,11 +942,9 @@ afterwards as a canary.
   is never touched, so uncommitted work there doesn't matter. The edit
   is textual: comments and layout stay as written, and the result is
   parsed and validated before it's committed.
-- **`rm <name>` matches the last element of an entry's path** (or of
-  its repo, for an experiment at a repo's root), which is normally the
-  experiment's name, or the full path. If more than one entry matches,
-  it refuses and lists them. Comment lines directly above the entry go
-  with it.
+- **`rm <name>` removes the entry with that name** (D60; it first matched
+  folder names, which could be ambiguous). Comment lines directly above
+  the entry go with it.
 - **`logs` wraps `journalctl`** for `launch@<name>` (or
   `launch-build-<name>` with `--build`), across boots, with extra
   options passed through. No sudo: the admin is in `wheel`, which can
@@ -1052,3 +1051,49 @@ services having started.
 The fix for any finding is the usual one: undo it (`firewall-cmd
 --reload`, `setenforce 1`, a reboot) or put it in git. Never allowlist it
 on the box.
+
+### D60. An experiment's name lives in host.toml
+
+D44 put `name` in the experiment's `launch.toml`, but host.toml held no
+names. `launch rm` runs on the laptop and edits only host.toml, so it had
+to guess the name from the folder (`experiments/status` → `status`),
+which breaks when a folder and its name differ and is ambiguous when two
+folders share a last element. Reading host.toml didn't tell you what was
+running, or under what names.
+
+The name now lives only on the `[[experiment]]` entry, and `launch.toml`
+rejects a `name` key with a pointer here:
+
+```toml
+[[experiment]]
+name = "status"
+repo = "github.com/jasonrdsouza/gantry"
+path = "experiments/status"
+public = false
+```
+
+- **It's the host's decision, like `public`.** The name sets the
+  subdomain, the unit, the sandbox user and the data directory: how this
+  box runs the experiment, not how to build it. An experiment repo can
+  no longer take a name another experiment has.
+- **One copy, not two.** Keeping it in both files would need a rule for
+  when they disagree.
+- **Checked where host.toml is checked.** `launch validate host.toml`
+  (CI on every push, and the box before applying) enforces the rules and
+  uniqueness, so a clash is caught at the PR, not at sync. Sync no longer
+  needs its own name check, and a problem with an experiment (an
+  unreadable repo, an invalid `launch.toml`) is reported under its name
+  instead of under its source.
+- **One folder, several branches.** host.toml may list the same folder
+  from different branches under different names (`weather` and
+  `weather-beta`); only the same folder from the same branch twice is
+  refused.
+- **`launch add` writes it,** defaulting to the folder's name (or the
+  repo's, at a repo's root); `--name` overrides it. **`launch rm <name>`**
+  matches it exactly.
+
+Renaming is a host.toml edit and, as before, moves the experiment to a
+new data directory. A release built from a commit older than this change
+has `name` in its `launch.toml` and no longer parses, so a rollback past
+it fails loudly instead of deploying. No experiment was deployed when
+this landed, so nothing needed migrating.

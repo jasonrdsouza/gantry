@@ -277,6 +277,7 @@ memory_max = "512M"          # defaults for every experiment
 cpu_quota = "100%"
 
 [[experiment]]
+name = "hello"               # unique on the box: hello.<domain>, launch@hello (D60)
 repo = "github.com/jasonrdsouza/moonshots"
 path = "hello"
 branch = "main"              # optional; default main
@@ -315,7 +316,7 @@ Secrets are referenced by path, as \*\_file keys pointing into /etc/gantry/secre
   These checks live in one library in the image, `/usr/libexec/<slug>/checks.sh`: one function per check, each printing an `ok` or `FAIL` line. The drift check and `verify-host.sh` both run it (verify-host sources the copy in the booted image, so it always checks against that image's expectations), so the two can never disagree. verify-host adds the checks that only make sense right after a change, such as services having started. Fixing a finding means putting the change into git or deleting it, never allowlisting it on the box.
 - **Validate before applying.** CI validates `host.toml` against a schema on every push. The box validates again before applying, and an invalid config is rejected with an alert while the previous one stays live.
 - **Keep secrets out.** `host.toml` names secrets but never contains them. The age recipient and bucket name are public; the bucket credentials are not.
-- **Adding an experiment is a commit.** `launch add` is a convenience on Jason's laptop that edits `host.toml` in his checkout and commits. On the box, `launch` only reports and operates (`ls`, `logs`, `shell`, `sync`, `rebuild`, `rollback`).
+- **Adding an experiment is a commit.** `launch add` is a convenience on Jason's laptop that edits `host.toml` and opens an auto-merging PR (D55). On the box, `launch` only reports and operates (`ls`, `logs`, `shell`, `sync`, `rebuild`, `rollback`).
 
 ## Experiments
 
@@ -324,8 +325,8 @@ An `[[experiment]]` entry in `host.toml` puts an experiment on the box, whether 
 ```
 # on the laptop, in the OS repo checkout: edits host.toml and opens an
 # auto-merging PR (D49, D55)
-launch add github.com/jasonrdsouza/moonshots --path weather-viz [--public]
-launch rm weather-viz
+launch add github.com/jasonrdsouza/moonshots --path weather-viz [--name NAME] [--public]
+launch rm weather-viz        # by name, as host.toml gives it
 
 # on the box: report and operate, never change desired state
 launch ls | launch logs <name> | launch shell <name> | launch sync
@@ -336,7 +337,6 @@ launch rebuild <name> | launch rollback <name>
 
 Each experiment's folder (the repo root, or its folder in moonshots) holds a `launch.toml`. The agent writes the schema, validates it in `launch`, and documents it in the README. Starting fields:
 
-- `name`: unique on the box; also the hostname prefix.
 - `build`: the command that produces the runnable output, e.g. `go build -o bin/app .`
 - `run`: the command to start it. It must listen on `$PORT` (assigned by `launch`) and should serve `/healthz`.
 - `health`: optional path checked after each deploy, default `/healthz`; it must answer 2xx within 30 seconds (D44).
@@ -345,6 +345,7 @@ Each experiment's folder (the repo root, or its folder in moonshots) holds a `la
 - `secrets`: names of secret files the service needs, from `/etc/<slug>/secrets/<name>/<secret>`, passed with `LoadCredential=` and read at `$CREDENTIALS_DIRECTORY/<secret>` (D44).
 - `backup`: optional command that writes a consistent snapshot (e.g. `sqlite3 .backup`) before the nightly backup.
 - `public`: not set here. Exposure is the host's decision, so public = true goes on the experiment's \[\[experiment\]\] entry in host.toml. A commit to an experiment repo can't make itself public.
+- `name`: not set here either (D60). The \[\[experiment\]\] entry names the experiment on the box: its subdomain, its unit and user, and where its data lives. `launch add` uses the folder's name unless told otherwise. Names are unique on the box, so one folder can run twice from different branches under different names.
 
 ### How it runs
 

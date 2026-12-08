@@ -118,7 +118,7 @@ printf 'smoke.example.test {\n\timport gantry_common\n\timport gantry_private\n\
 domain=$(sed -n 's/^[[:space:]]*domain = "\([^"]*\)".*/\1/p' /usr/share/gantry/host.toml)
 check "Caddy serves ping.$domain (D52)" bash -c 'env PRIVATE_AUTH_HASH="$0" caddy adapt --config /usr/share/gantry/Caddyfile | jq -e --arg h "ping.$1" "[.. | .host? // empty | .[]] | index(\$h)"' "$hash" "$domain"
 check "Caddyfile imports experiment routes" bash -c 'env PRIVATE_AUTH_HASH="$0" caddy adapt --config /usr/share/gantry/Caddyfile | jq -e "[.. | .host? // empty | .[]] | index(\"smoke.example.test\")"' "$hash"
-printf 'name = "smoke"\nbuild = "go build -o bin/smoke ."\nrun = "./bin/smoke"\n' > /tmp/exp/launch.toml
+printf 'build = "go build -o bin/smoke ."\nrun = "./bin/smoke"\n' > /tmp/exp/launch.toml
 check "launch validate-manifest"    launch validate-manifest /tmp/exp
 rm -rf /run/systemd/system
 exit $fail
