@@ -1237,3 +1237,24 @@ A `launch.toml` that sets `backup` fails validation with a pointer to
 this entry, rather than being silently ignored. If an always-recording
 experiment ever needs it, the hook comes back with that experiment as
 its test.
+
+### D64. The package step mounts tmpfs on /run and /tmp instead of deleting what scriptlets leave there
+
+`bootc container lint` rejects any content in `/run` or `/tmp` in the
+image. Package scriptlets sometimes create directories there: `/run/dnf`
+always, and `/run/samba` since samba-common 4.25.2, which broke the build
+on 2026-12-09 (#47) with no change on our side. The fix then was another
+path on the cleanup `rm -rf`; the next package to do it would break the
+build again, at a random time.
+
+Instead the package step runs with `--mount=type=tmpfs,target=/run` and
+`--mount=type=tmpfs,target=/tmp` (a standard BuildKit/buildah flag on
+`RUN`, no new tool). Whatever scriptlets write there goes to a tmpfs that
+disappears with the step. This mirrors the host, where both are empty
+tmpfs at every boot, so nothing written there at build time could ever
+be seen at runtime; anything a package needs there it recreates from its
+own tmpfiles.d entry (samba ships `d /run/samba`).
+
+`/var` keeps its explicit cleanup on purpose: content there ships at first
+install and then never updates, so a package leaving something in `/var`
+is worth a failed check, not a silent mount.
