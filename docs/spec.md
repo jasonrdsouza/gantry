@@ -330,7 +330,7 @@ launch rm weather-viz        # by name, as host.toml gives it
 
 # on the box: report and operate, never change desired state
 launch ls | launch logs <name> | launch shell <name> | launch sync
-launch rebuild <name> | launch rollback <name>
+launch rebuild <name> | launch rollback <name> | launch backup
 ```
 
 ### The manifest
@@ -404,13 +404,13 @@ Nothing that changes at runtime or grants access goes in the image, and CI enfor
 Each night the box writes one age-encrypted tar.gz of its state and uploads it to a cloud bucket. The box holds only the age public key, so even a compromised box can't read old backups.
 
 - **What:** only what can't be rebuilt: each experiment's data (`/var/lib/launch`, archived with `tar --dereference` because `DynamicUser` makes those entries symlinks) and the host secrets (`/etc/<slug>/secrets`, including `caddy.env`), plus any other paths listed under `[backup]` in `host.toml`. Not backed up because they're rebuilt from git or regenerated: the OS, `host.toml` and experiment code, `/var/cache/launch` (clones and builds), and Caddy's certificates (reissued automatically).
-- **Logs, on by default (`[backup] logs = true`):** logs are kept for later analysis, in a separate, incremental archive. Each night `journalctl --rotate` closes the active journal files, so every archived file is complete and never changes again. Only journal files closed since the last backup go into `logs/<slug>-logs-<date>.tar.age`, encrypted to the same age key. Each night's log archive is small, and history outlives the 30-day local journal. To analyse logs, download, decrypt and untar, then run `journalctl --directory=<dir>` with the usual filters.
+- **Logs, on by default (`[backup] logs = true`):** logs are kept for later analysis, in a separate, incremental archive. Each night `journalctl --rotate` closes the active journal files, so every archived file is complete and never changes again. Only journal files closed since the last backup go into `logs/<slug>-logs-<time>.tar.gz.age` (gzipped: journald preallocates its files, D62), encrypted to the same age key. Each night's log archive is small, and history outlives the 30-day local journal. To analyse logs, download, decrypt and untar, then run `journalctl --directory=<dir>` with the usual filters.
 - **Consistency:** before the tar, run each experiment's `backup` command if it has one. Experiments without one are stopped for the few seconds the tar takes.
-- **Pipeline:** `tar -cz … | age -r <public key> > <slug>-<date>.tar.gz.age`, then upload it with `curl` to the Cloud Storage JSON API (a single-request upload, which needs only `storage.objects.create`) in a bucket in a different region from the VM. On GCP the bearer token comes from the VM metadata server for the attached service account; no Google CLI is installed. Run from `backup.timer` nightly, staggered away from update reboots.
+- **Pipeline:** `launch backup` (D62) runs `tar -cz … | age -r <public key> > <slug>-<time>.tar.gz.age`, then uploads it over plain HTTP to the Cloud Storage JSON API (a single-request upload, which needs only `storage.objects.create`) in a bucket in a different region from the VM. On GCP the bearer token comes from the VM metadata server for the attached service account; no Google CLI is installed. Run from `backup.timer` nightly, staggered away from update reboots.
 - **Retention:** bucket lifecycle rules delete data archives after 30 days and log archives (the logs/ prefix) after 365 days. On GCP the box uses the VM's attached service account, which can only create objects in that bucket: no key file, and it can't read or delete archives.
 - **Keys:** the age private key never touches the box. Jason keeps it in his password manager, plus one offline copy.
 - **Size:** every archive is a full copy, which is fine while the data is small. Revisit if an experiment starts storing media.
-- **Proof:** a documented restore drill (download, `age -d`, untar into a VM or scratch directory, start an experiment from it) is part of acceptance.
+- **Proof:** a documented restore drill ([docs/restore.md](restore.md): download, `age -d`, untar into a VM or scratch directory, start an experiment from it) is part of acceptance.
 - **Failures** raise an alert through the same path as host update failures.
 
 ## CI workflows
