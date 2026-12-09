@@ -1,0 +1,17 @@
+#!/bin/bash
+# The daily drift check (spec: Drift, D59, D65): runs every host check in
+# checks.sh and prints only the findings, so the alert issue (which quotes
+# the unit's last 50 journal lines) lists them all. Exits non-zero on any,
+# so drift-check.service fails and alerts; the next clean run closes it.
+set -uo pipefail
+. /usr/libexec/gantry/checks.sh
+out=$(run_checks)
+findings=$(grep -E '^(FAIL|warn) ' <<< "$out")
+n=$(grep -c '^FAIL ' <<< "$out")
+total=$(grep -cE '^(ok|warn|FAIL) ' <<< "$out")
+[ -n "$findings" ] && printf '%s\n' "$findings"
+if [ "$n" -gt 0 ]; then
+  echo "drift-check: $n of $total checks failed. Undo each change or put it in git (docs/spec.md, Drift)."
+  exit 1
+fi
+echo "drift-check: all $total checks passed"

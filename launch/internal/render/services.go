@@ -142,3 +142,29 @@ func BackupTimer(h *hostcfg.Host) File {
 	return File{Path: "usr/lib/systemd/system/backup.timer.d/gantry-schedule.conf", Mode: 0o644, Content: header +
 		"# [backup] schedule (" + h.Timezone + ")\n[Timer]\nOnCalendar=*-*-* " + h.Backup.Schedule + ":00\n"}
 }
+
+// DriftTimer renders [drift] schedule as a drop-in for the image's
+// drift-check.timer.
+func DriftTimer(h *hostcfg.Host) File {
+	return File{Path: "usr/lib/systemd/system/drift-check.timer.d/gantry-schedule.conf", Mode: 0o644, Content: header +
+		"# [drift] schedule (" + h.Timezone + ")\n[Timer]\nOnCalendar=" + h.Drift.Schedule + "\n"}
+}
+
+// DriftConf renders what the host checks (/usr/libexec/gantry/checks.sh)
+// need from host.toml as plain "key value" lines, so the shell never
+// parses TOML: the admin, the image the box must run, and [drift]'s
+// allowlists, one pattern a line.
+func DriftConf(h *hostcfg.Host) File {
+	var b strings.Builder
+	b.WriteString(header + "# Read by /usr/libexec/gantry/checks.sh (drift-check, verify-host).\n")
+	fmt.Fprintf(&b, "admin %s\nimage %s\n", h.Admin.User, h.Updates.Image)
+	for _, l := range []struct {
+		key  string
+		vals []string
+	}{{"etc_allow", h.Drift.EtcAllow}, {"var_allow", h.Drift.VarAllow}, {"home_allow", h.Drift.HomeAllow}} {
+		for _, v := range l.vals {
+			fmt.Fprintf(&b, "%s %s\n", l.key, v)
+		}
+	}
+	return File{Path: "usr/share/gantry/drift.conf", Mode: 0o644, Content: b.String()}
+}

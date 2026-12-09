@@ -3,45 +3,39 @@
 # Run after every install, switch or upgrade, as root:
 #   ssh dsouza-lab sudo bash -s < scripts/verify-host.sh
 # Prints one line per check and exits non-zero if any check fails.
-# Grows with each milestone; see docs/spec.md for the full list.
+#
+# It runs the drift check's 13 host checks first, from the booted image's
+# /usr/libexec/gantry/checks.sh (so it checks the box against that image's
+# expectations, D59), then the checks that only make sense right after a
+# change: services started, timers active, last runs succeeded.
 set -uo pipefail
 
 cfg=/usr/share/gantry/host.toml
+lib=/usr/libexec/gantry/checks.sh
 fail=0
-ok()   { echo "ok   $*"; }
-warn() { echo "warn $*"; }
-bad()  { echo "FAIL $*"; fail=1; }
-check() { local d=$1; shift; if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fi; }
-# sshd -T prints keywords in CamelCase on current OpenSSH, so its checks are
-# case-insensitive.
 # Value of a top-level or [section] key from the rendered host.toml.
 get() { awk -v sec="$1" -v key="$2" '
   /^\[/ { cur = $0; gsub(/[][ ]/, "", cur); next }
   cur == sec && $1 == key { sub(/^[^=]*= */, ""); gsub(/^"|"$/, ""); print; exit }' "$cfg"; }
 
 [ "$(id -u)" = 0 ] || { echo "run as root (sudo)"; exit 2; }
-[ -r "$cfg" ] || { bad "$cfg missing: not a gantry image"; exit 1; }
+[ -r "$cfg" ] || { echo "FAIL $cfg missing: not a gantry image"; exit 1; }
+[ -r "$lib" ] || { echo "FAIL $lib missing: this image predates the shared checks (D59)"; exit 1; }
+# shellcheck source=../files/usr/libexec/gantry/checks.sh
+. "$lib"
+
+# The drift check's checks. A local test build is a warning here (D38).
+CHECKS_LOCAL_OK=1 run_checks
 
 echo "== image"
 . /usr/lib/os-release
 check "IMAGE_ID=gantry ($PRETTY_NAME)" test "${IMAGE_ID:-}" = gantry
 booted=$(bootc status --format=json 2>/dev/null \
   | jq -r '.status.booted.image.image | "\(.transport):\(.image)"' 2>/dev/null)
-if [ -n "$booted" ]; then ok "booted via bootc: $booted"; else bad "bootc status: no booted image"; fi
-check "/usr is read-only" bash -c '! touch /usr/.gantry-rw-test 2>/dev/null'
-# Local builds are for testing only (D38): warn while booted from one, and
-# once back on the registry, fail on anything the test left behind.
+# Once back on the registry, fail on anything a local test left behind.
 if [[ "$booted" == registry:* ]]; then
-  # The box enforces signatures once switched with --enforce-container-sigpolicy (D40).
-  sig=$(bootc status --format=json 2>/dev/null | jq -r '.spec.image.signature // "none"')
-  if [ "$sig" = containerPolicy ]; then ok "signature enforcement on (containerPolicy)"
-  else bad "signature enforcement off (signature: $sig); switch with --enforce-container-sigpolicy"; fi
-  check "policy default rejects" jq -e '.default == [{"type": "reject"}]' /usr/share/containers/policy.json
-  check "no /etc policy overrides /usr" test ! -e /etc/containers/policy.json
   check "no leftover local gantry images" bash -c '[ -z "$(podman images -q localhost/gantry 2>/dev/null)" ]'
   check "no leftover /var/tmp/gantry-src" test ! -e /var/tmp/gantry-src
-else
-  warn "booted from a local build; switch back to $(get updates image) when testing is done"
 fi
 
 echo "== identity"
@@ -53,18 +47,7 @@ u=$(get admin user)
 check "admin user $u exists (uid 1000)" test "$(id -u "$u" 2>/dev/null)" = 1000
 check "admin home owned by $u" test "$(stat -c %U "/var/home/$u" 2>/dev/null)" = "$u"
 check "keys file in the image" test -s "/usr/share/gantry/ssh/$u.keys"
-eff=$(sshd -T -C "user=$u,host=verify,addr=203.0.113.9" 2>/dev/null)
-for kv in "passwordauthentication no" "kbdinteractiveauthentication no" "permitrootlogin no" \
-          "authenticationmethods publickey" "allowusers $u" "authorizedkeysfile /usr/share/gantry/ssh/%u.keys"; do
-  check "sshd: $kv" grep -qix "$kv" <<< "$eff"
-done
 check "sshd running" systemctl is-active --quiet sshd
-
-echo "== network"
-# Only 22, 80 and 443 may listen on a non-loopback address.
-extra=$(ss -Hltnu | awk '{print $5}' | grep -Ev '^(127\.|\[::1\]|\[::ffff:127\.)' \
-  | sed -E 's/.*:([0-9]+)$/\1/' | sort -un | grep -Evx '22|80|443' | tr '\n' ' ')
-if [ -z "$extra" ]; then ok "non-loopback listeners only on 22/80/443"; else bad "unexpected non-loopback listeners on: $extra"; fi
 
 echo "== firewall"
 check "firewalld active" systemctl is-active --quiet firewalld
@@ -108,6 +91,12 @@ for s in gantry-heartbeat gantry-secrets-check gantry-update-check; do
   last=$(systemctl show -p ExecMainExitTimestamp --value "$s.service")
   if [ -z "$last" ]; then ok "$s: not run yet this boot"; elif [ "$r" = success ]; then ok "$s: last run succeeded"; else bad "$s: last run $r"; fi
 done
+
+echo "== drift check"
+check "drift-check.timer active" systemctl is-active --quiet drift-check.timer
+r=$(systemctl show -p Result --value drift-check.service)
+last=$(systemctl show -p ExecMainExitTimestamp --value drift-check.service)
+if [ -z "$last" ]; then ok "drift-check: not run yet this boot"; elif [ "$r" = success ]; then ok "drift-check: last run succeeded"; else bad "drift-check: last run $r"; fi
 
 echo "== backup"
 check "backup.timer active" systemctl is-active --quiet backup.timer

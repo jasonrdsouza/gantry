@@ -44,7 +44,7 @@ credentials_file = ""           # empty on GCP: the attached service account
 schedule = "daily"
 etc_allow = ["/etc/gantry/secrets/*", "/etc/machine-id", "/etc/ssh/ssh_host_*"]
 var_allow = []
-home_allow = [".bashrc", ".bash_profile", ".ssh/known_hosts",
+home_allow = [".bashrc", ".bash_profile", ".bash_history", ".ssh/known_hosts",
               ".local/share/containers"]  # gantry-sandbox's rootless image cache
 
 [alerts]
