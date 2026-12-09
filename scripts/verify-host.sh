@@ -109,6 +109,14 @@ for s in gantry-heartbeat gantry-secrets-check gantry-update-check; do
   if [ -z "$last" ]; then ok "$s: not run yet this boot"; elif [ "$r" = success ]; then ok "$s: last run succeeded"; else bad "$s: last run $r"; fi
 done
 
+echo "== backup"
+check "backup.timer active" systemctl is-active --quiet backup.timer
+check "backup schedule from host.toml" bash -c 'grep -qx "OnCalendar=\*-\*-\* $(sed -n "s/^[[:space:]]*schedule = \"\([0-9:]*\)\".*/\1/p" /usr/share/gantry/host.toml | head -1):00" /usr/lib/systemd/system/backup.timer.d/gantry-schedule.conf'
+r=$(systemctl show -p Result --value backup.service)
+last=$(systemctl show -p ExecMainExitTimestamp --value backup.service)
+if [ -z "$last" ]; then ok "backup: not run yet this boot"; elif [ "$r" = success ]; then ok "backup: last run succeeded"; else bad "backup: last run $r"; fi
+check "VM service account token available" bash -c 'curl -sf -o /dev/null -H "Metadata-Flavor: Google" http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token'
+
 echo "== launch"
 check "launch-sync.timer active" systemctl is-active --quiet launch-sync.timer
 r=$(systemctl show -p Result --value launch-sync.service)

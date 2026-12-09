@@ -5,12 +5,17 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
+	"github.com/jasonrdsouza/gantry/launch/internal/backup"
 	"github.com/jasonrdsouza/gantry/launch/internal/hostcfg"
 	"github.com/jasonrdsouza/gantry/launch/internal/manifest"
 	"github.com/jasonrdsouza/gantry/launch/internal/render"
@@ -48,12 +53,14 @@ on the box (sudo):
   rebuild <name>           rebuild an experiment at the next sync, even if unchanged; sync
   rollback <name>          pin an experiment to its previous release until its folder changes; sync
   rollback --clear <name>  remove the pin; sync
+  backup                   run tonight's backup now and show its log
 
 internal:
   sync --run [--ref BRANCH]
                            one sync, as launch-sync.service runs it (--ref: read host.toml
                            from another branch, for testing)
   status-refresh           update the status file's live fields (launch-status.timer)
+  backup --run             one backup, as backup.service runs it
 `
 
 func main() {
@@ -136,6 +143,18 @@ func main() {
 		}
 		fmt.Printf("%s: %s\n", args[len(args)-1], msg)
 		runSync()
+	case "backup":
+		if len(args) == 1 && args[0] == "--run" {
+			needRoot("backup")
+			if err := runBackup(); err != nil {
+				fatal("backup failed:\n%v", err)
+			}
+			return
+		}
+		if len(args) != 0 {
+			fatal("usage: sudo launch backup")
+		}
+		runUnit("backup.service", "backup")
 	case "add":
 		cmdAdd(args)
 	case "rm":
@@ -184,18 +203,38 @@ func newSyncer(ref string) *syncer.Syncer {
 // runSync starts launch-sync.service, which waits for the run to finish
 // (it's a oneshot), then shows that run's log. Running through the unit
 // keeps manual syncs identical to timer syncs: same sandbox, same alerts.
-func runSync() {
-	needRoot("sync")
-	err := exec.Command("systemctl", "start", "launch-sync.service").Run()
-	id, _ := exec.Command("systemctl", "show", "-p", "InvocationID", "--value", "launch-sync.service").Output()
+func runSync() { runUnit("launch-sync.service", "sync") }
+
+// runUnit starts a oneshot unit, waits for it, and shows that run's log.
+func runUnit(unit, cmd string) {
+	needRoot(cmd)
+	err := exec.Command("systemctl", "start", unit).Run()
+	id, _ := exec.Command("systemctl", "show", "-p", "InvocationID", "--value", unit).Output()
 	if inv := strings.TrimSpace(string(id)); inv != "" {
 		j := exec.Command("journalctl", "--no-pager", "-o", "cat", "_SYSTEMD_INVOCATION_ID="+inv)
 		j.Stdout, j.Stderr = os.Stdout, os.Stderr
 		j.Run()
 	}
 	if err != nil {
-		fatal("launch-sync failed (an alert issue opens for it): %v", err)
+		fatal("%s failed (an alert issue opens for it): %v", unit, err)
 	}
+}
+
+// runBackup is one backup, as backup.service runs it. SIGTERM (the unit
+// being stopped) cancels it, and any experiment it stopped starts again.
+func runBackup() error {
+	h := mustLoad([]string{imageHostConfig})
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	b := &backup.Backup{
+		Root: "/", Host: h,
+		Sys:   backup.Host{Out: os.Stdout, Props: sandboxProps},
+		Store: backup.NewGCS(h.Backup.Bucket),
+		Lock:  func() (func(), error) { return syncer.Lock(render.CacheDir + "/state") },
+		Now:   time.Now,
+		Out:   os.Stdout,
+	}
+	return b.Run(ctx)
 }
 
 func needRoot(cmd string) {

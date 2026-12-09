@@ -1,0 +1,13 @@
+# Starts backup.service nightly. The time comes from host.toml ([backup]
+# schedule), in a rendered drop-in (backup.timer.d/gantry-schedule.conf),
+# in the box's local time zone. Persistent: a night the box was off runs
+# at the next boot.
+[Unit]
+Description=gantry nightly backup
+
+[Timer]
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
