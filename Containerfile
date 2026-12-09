@@ -74,11 +74,14 @@ RUN test ! -L /usr/local && test -d /usr/local
 # the image checks require: /var is created on the host by tmpfiles.d.
 # A kernel update also leaves files in /boot and /var/lib/rpm-state that
 # bootc ignores (the kernel boots from /usr/lib/modules) and its lint
-# rejects, so those go too (D56).
+# rejects, so those go too (D56). Package scriptlets that create /run
+# directories leave them in the image, which lint also rejects; each one
+# removed here is recreated at boot by its package's tmpfiles.d entry
+# (/run/samba: samba-common since 4.25.2, /usr/lib/tmpfiles.d/samba.conf).
 RUN dnf -y install caddy age git-core firewalld jq libatomic which tmux htop \
  && dnf -y upgrade \
  && dnf clean all \
- && rm -rf /var/lib/dnf /var/lib/rpm-state /var/cache/* /var/log/* /run/dnf /boot/*
+ && rm -rf /var/lib/dnf /var/lib/rpm-state /var/cache/* /var/log/* /run/dnf /run/samba /boot/*
 
 COPY --from=toolchains /toolchains/go /usr/local/go
 COPY --from=toolchains /toolchains/node /usr/local/node
