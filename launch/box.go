@@ -147,14 +147,9 @@ func cmdShell(args []string) {
 	}
 	needRoot("shell")
 	name := args[0]
-	dropIn := filepath.Join(render.DropInRoot, "launch@"+name+".service.d", "50-launch.conf")
-	tmpl, err := os.ReadFile("/usr/lib/systemd/system/launch@.service")
+	props, err := sandboxProps(name)
 	if err != nil {
 		fatal("%v", err)
-	}
-	di, err := os.ReadFile(dropIn)
-	if err != nil {
-		fatal("%s isn't deployed (no %s); see launch ls", name, dropIn)
 	}
 	// With a terminal, an interactive shell; otherwise (a script piped
 	// in) a shell reading commands from stdin.
@@ -169,7 +164,7 @@ func cmdShell(args []string) {
 	argv := []string{"systemd-run", mode, "--wait", "--collect", "--quiet",
 		fmt.Sprintf("--unit=launch-shell-%s-%d", name, os.Getpid()),
 		"--description=launch shell " + name}
-	for _, p := range sandbox.Properties(name, tmpl, di) {
+	for _, p := range props {
 		argv = append(argv, "--property="+p)
 	}
 	if t := os.Getenv("TERM"); t != "" {
@@ -179,6 +174,21 @@ func cmdShell(args []string) {
 	fmt.Fprintf(os.Stderr, "Shell in %s's sandbox, as user launch-%s, in its current release.\n"+
 		"Writable: /var/lib/launch/%s only. Exit to leave.\n", name, name, name)
 	execv(argv)
+}
+
+// sandboxProps is an experiment's sandbox as systemd-run properties: the
+// launch@ template plus its rendered drop-in (D33).
+func sandboxProps(name string) ([]string, error) {
+	dropIn := filepath.Join(render.DropInRoot, "launch@"+name+".service.d", "50-launch.conf")
+	tmpl, err := os.ReadFile("/usr/lib/systemd/system/launch@.service")
+	if err != nil {
+		return nil, err
+	}
+	di, err := os.ReadFile(dropIn)
+	if err != nil {
+		return nil, fmt.Errorf("%s isn't deployed (no %s); see launch ls", name, dropIn)
+	}
+	return sandbox.Properties(name, tmpl, di), nil
 }
 
 func execv(argv []string) {

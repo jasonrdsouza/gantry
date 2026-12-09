@@ -296,7 +296,7 @@ Secrets are referenced by path, as \*\_file keys pointing into /etc/gantry/secre
 
 **Rules**
 
-- **Render, don't edit.** Per-experiment Caddy routes, systemd drop-ins and the backup path list are rendered from `host.toml` and each `launch.toml` by `launch render`. They are outputs, never edited by hand.
+- **Render, don't edit.** Per-experiment Caddy routes and systemd drop-ins are rendered from `host.toml` and each `launch.toml` by `launch render`. They are outputs, never edited by hand.
 - **Never hand-edit `/etc` on the box.** bootc's 3-way merge stops updating a file that was changed locally, so it silently drifts from git. Services read config from `/usr` or from rendered files.
 - **Detect drift; don't prevent it with custom machinery.** `/etc` stays persistent, the bootc default; transient `/etc` is what upstream recommends where possible, but v1 keeps persistent /etc (the Fedora image default) to avoid relocating machine-local state such as SSH host keys and machine-id. Revisit later; keeping config in /usr makes that switch easier. Most runtime-only changes (`sysctl`, `systemctl set-property`) vanish at the next update reboot on their own and aren't checked. The exceptions are the ones that weaken security until then, which can be days away: the firewall, SELinux, a writable `/usr` (`bootc usr-overlay`) and new listeners. A drift check on `[drift] schedule` (default daily) covers those and what survives a reboot, using only read-only commands. It ships in the image as drift-check.timer (daily, Persistent=true) and a oneshot drift-check.service running a short script as root, sandboxed read-only (ProtectSystem=strict, ProtectHome=read-only). It prints each finding to the journal and exits non-zero, so the normal alert path opens one issue listing them all, and the next clean run closes it. It checks:
   1. `/etc` files changed from the image (`ostree admin config-diff`), apart from the \[drift\] allowlist in host.toml (secrets, machine identity, SSH host keys) and the account files, which check 9 covers by content because sysusers rewrites them at every boot.
@@ -330,7 +330,7 @@ launch rm weather-viz        # by name, as host.toml gives it
 
 # on the box: report and operate, never change desired state
 launch ls | launch logs <name> | launch shell <name> | launch sync
-launch rebuild <name> | launch rollback <name>
+launch rebuild <name> | launch rollback <name> | launch backup
 ```
 
 ### The manifest
@@ -343,7 +343,6 @@ Each experiment's folder (the repo root, or its folder in moonshots) holds a `la
 - `static`: instead of `run`, a directory Caddy serves as files. Covers single-page apps with no backend.
 - `env`: non-secret environment variables.
 - `secrets`: names of secret files the service needs, from `/etc/<slug>/secrets/<name>/<secret>`, passed with `LoadCredential=` and read at `$CREDENTIALS_DIRECTORY/<secret>` (D44).
-- `backup`: optional command that writes a consistent snapshot (e.g. `sqlite3 .backup`) before the nightly backup.
 - `public`: not set here. Exposure is the host's decision, so public = true goes on the experiment's \[\[experiment\]\] entry in host.toml. A commit to an experiment repo can't make itself public.
 - `name`: not set here either (D60). The \[\[experiment\]\] entry names the experiment on the box: its subdomain, its unit and user, and where its data lives. `launch add` uses the folder's name unless told otherwise. Names are unique on the box, so one folder can run twice from different branches under different names.
 
@@ -404,13 +403,13 @@ Nothing that changes at runtime or grants access goes in the image, and CI enfor
 Each night the box writes one age-encrypted tar.gz of its state and uploads it to a cloud bucket. The box holds only the age public key, so even a compromised box can't read old backups.
 
 - **What:** only what can't be rebuilt: each experiment's data (`/var/lib/launch`, archived with `tar --dereference` because `DynamicUser` makes those entries symlinks) and the host secrets (`/etc/<slug>/secrets`, including `caddy.env`), plus any other paths listed under `[backup]` in `host.toml`. Not backed up because they're rebuilt from git or regenerated: the OS, `host.toml` and experiment code, `/var/cache/launch` (clones and builds), and Caddy's certificates (reissued automatically).
-- **Logs, on by default (`[backup] logs = true`):** logs are kept for later analysis, in a separate, incremental archive. Each night `journalctl --rotate` closes the active journal files, so every archived file is complete and never changes again. Only journal files closed since the last backup go into `logs/<slug>-logs-<date>.tar.age`, encrypted to the same age key. Each night's log archive is small, and history outlives the 30-day local journal. To analyse logs, download, decrypt and untar, then run `journalctl --directory=<dir>` with the usual filters.
-- **Consistency:** before the tar, run each experiment's `backup` command if it has one. Experiments without one are stopped for the few seconds the tar takes.
-- **Pipeline:** `tar -cz … | age -r <public key> > <slug>-<date>.tar.gz.age`, then upload it with `curl` to the Cloud Storage JSON API (a single-request upload, which needs only `storage.objects.create`) in a bucket in a different region from the VM. On GCP the bearer token comes from the VM metadata server for the attached service account; no Google CLI is installed. Run from `backup.timer` nightly, staggered away from update reboots.
+- **Logs, on by default (`[backup] logs = true`):** logs are kept for later analysis, in a separate, incremental archive. Each night `journalctl --rotate` closes the active journal files, so every archived file is complete and never changes again. Only journal files closed since the last backup go into `logs/<slug>-logs-<time>.tar.gz.age` (gzipped: journald preallocates its files, D62), encrypted to the same age key. Each night's log archive is small, and history outlives the 30-day local journal. To analyse logs, download, decrypt and untar, then run `journalctl --directory=<dir>` with the usual filters.
+- **Consistency:** every running experiment is stopped for the few seconds the tar takes, then started again. No per-experiment snapshot commands (D63).
+- **Pipeline:** `launch backup` (D62) runs `tar -cz … | age -r <public key> > <slug>-<time>.tar.gz.age`, then uploads it over plain HTTP to the Cloud Storage JSON API (a single-request upload, which needs only `storage.objects.create`) in a bucket in a different region from the VM. On GCP the bearer token comes from the VM metadata server for the attached service account; no Google CLI is installed. Run from `backup.timer` nightly, staggered away from update reboots.
 - **Retention:** bucket lifecycle rules delete data archives after 30 days and log archives (the logs/ prefix) after 365 days. On GCP the box uses the VM's attached service account, which can only create objects in that bucket: no key file, and it can't read or delete archives.
 - **Keys:** the age private key never touches the box. Jason keeps it in his password manager, plus one offline copy.
 - **Size:** every archive is a full copy, which is fine while the data is small. Revisit if an experiment starts storing media.
-- **Proof:** a documented restore drill (download, `age -d`, untar into a VM or scratch directory, start an experiment from it) is part of acceptance.
+- **Proof:** a documented restore drill ([docs/restore.md](restore.md): download, `age -d`, untar into a VM or scratch directory, start an experiment from it) is part of acceptance.
 - **Failures** raise an alert through the same path as host update failures.
 
 ## CI workflows

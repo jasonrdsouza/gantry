@@ -40,9 +40,6 @@ type Manifest struct {
 	// Secrets names files under /etc/gantry/secrets/<name>/, passed with
 	// LoadCredential= and read from $CREDENTIALS_DIRECTORY/<secret>.
 	Secrets []string `toml:"secrets"`
-	// Backup writes a consistent snapshot into the state directory before
-	// the nightly backup (milestone 6).
-	Backup string `toml:"backup"`
 }
 
 var (
@@ -75,6 +72,9 @@ func Parse(data []byte) (*Manifest, error) {
 		msg := fmt.Sprintf("%s: unknown key", k)
 		if k.String() == "public" {
 			msg += " (exposure is the host's decision: set public on the [[experiment]] entry in host.toml)"
+		}
+		if k.String() == "backup" {
+			msg += " (there are no backup commands: every running experiment is stopped for the seconds the nightly tar takes, D63)"
 		}
 		if k.String() == "name" {
 			msg += " (the name is the host's decision: set name on the [[experiment]] entry in host.toml, D60)"

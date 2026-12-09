@@ -135,3 +135,10 @@ func SyncTimer(h *hostcfg.Host) File {
 	return File{Path: "usr/lib/systemd/system/launch-sync.timer.d/gantry-interval.conf", Mode: 0o644, Content: header +
 		"# [launch] sync_interval\n[Timer]\nOnUnitInactiveSec=" + h.Launch.SyncInterval + "\n"}
 }
+
+// BackupTimer renders [backup] schedule as a drop-in for the image's
+// backup.timer: the local time the nightly backup starts.
+func BackupTimer(h *hostcfg.Host) File {
+	return File{Path: "usr/lib/systemd/system/backup.timer.d/gantry-schedule.conf", Mode: 0o644, Content: header +
+		"# [backup] schedule (" + h.Timezone + ")\n[Timer]\nOnCalendar=*-*-* " + h.Backup.Schedule + ":00\n"}
+}

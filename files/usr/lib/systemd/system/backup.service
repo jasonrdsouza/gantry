@@ -1,0 +1,28 @@
+# Nightly backup (spec: Backups): `launch backup --run` archives the host
+# secrets and [backup] paths into one age-encrypted tar.gz, and the journal
+# files closed since the last run into logs/, then uploads both to the
+# [backup] bucket as the VM's service account (create-only: the box can't
+# read or delete what it wrote). Run it now with `sudo launch backup`.
+#
+# Running experiments are stopped for the seconds tar takes, under
+# launch's lock so launch-sync can't restart them meanwhile (D63). A failed run opens an issue;
+# the next good one closes it.
+[Unit]
+Description=gantry backup to Cloud Storage
+Wants=network-online.target
+After=network-online.target
+OnFailure=alert@%n.service
+OnSuccess=recover@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/launch backup --run
+# Waiting for a sync's builds holds the lock for up to an hour.
+TimeoutStartSec=3h
+# Reads everything it archives; writes only launch's lock, its list of
+# uploaded journal files, and the archives in its private /var/tmp.
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ReadWritePaths=/var/cache/launch/state /var/lib/gantry/backup
+NoNewPrivileges=yes

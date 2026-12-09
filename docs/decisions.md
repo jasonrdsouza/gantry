@@ -1158,3 +1158,82 @@ to removal. Rather than reserve names, each experiment's files (its state
 and flags like `<name>.rebuild`) now live in `state/experiments/`, so no
 name can collide. launch doesn't convert the old layout: `status` was the
 only experiment deployed, so its one state file was moved by hand once.
+
+### D62. Backups are `launch backup` in Go, uploading with net/http; the logs archive is gzipped too
+
+The spec describes the backup as a shell pipeline: `tar | age`, then
+`curl` to the Cloud Storage JSON API (D5). It's built as a launch
+subcommand instead, run by `backup.service` as `launch backup --run`
+(`sudo launch backup` runs it now and shows the log).
+
+**Why Go (D39: Go once a script holds logic or state).** The backup
+isn't one pipeline. It finds the running experiments and stops them
+(D63), holds launch's lock so launch-sync can't restart or swap them
+meanwhile, starts them again the moment tar has read everything (even
+when tar fails or the unit is stopped), skips dangling data symlinks
+left by removed experiments, and remembers which journal files are
+already uploaded. Each of those is a branch a shell script
+would get wrong quietly; in launch they're unit-tested with a fake host.
+
+**Still tar and age.** The archive is made by the real `tar` and `age`,
+piped together, so a restore needs nothing but those two.
+
+**net/http instead of curl.** D5's choice was the plain JSON API with a
+metadata-server token, no Google SDK or CLI; that stands. Inside a Go
+program, shelling out to curl would add a process and turn HTTP errors
+into exit codes. Two requests do it: the token, then a single-request
+upload (`uploadType=media`, needing only `storage.objects.create`). The
+upload sets `ifGenerationMatch=0`, so it never overwrites, and a retry
+after a lost reply (an object already there) counts as done. Network
+errors, 429 and 5xx are retried twice; a 403 isn't, and its message
+(which permission is missing) goes into the alert.
+
+**Object names** carry the UTC time, not just the date
+(`gantry-20261209-033000.tar.gz.age`), so a manual run never collides
+with the night's.
+
+**The logs archive is gzipped** (`logs/gantry-logs-<time>.tar.gz.age`,
+not the spec's `.tar.age`). journald preallocates its files, so even a
+quiet night's closed files are mostly empty space, and the contents
+compress about 4x (measured on the box: 64 MB to 16 MB). The first
+archive, 192 MB uncompressed, is the whole journal so far; later ones
+hold only the files closed since.
+
+**Which journal files are closed:** archived ones (`<name>@<ids>.journal`)
+and ones journald set aside after an unclean shutdown (`.journal~`).
+After `journalctl --rotate`, neither is ever written again. The names
+already uploaded are kept in `/var/lib/gantry/backup/logs-sent`, one a
+line, and pruned to the files still on disk. Losing the list costs one
+large archive that repeats old files, never a missing one.
+
+**credentials_file** (the home box, D5) isn't built; if it's set, the
+backup fails with a message saying so rather than silently skipping.
+
+### D63. No backup commands: experiments are stopped for the tar
+
+The spec had an optional `backup` command in `launch.toml`, run before
+the nightly tar to write a consistent snapshot (`sqlite3 .backup`), so an
+experiment could keep running. It's dropped; every running experiment is
+stopped while tar reads its data and started again straight after.
+
+**What a command would buy:** a few seconds of uptime at 03:30. On this
+box tar takes under a second (it grows with the data: about 10-30 s per
+GB), and nobody uses personal apps at that hour.
+
+**Who'd need it:** apps that record continuously (a sensor logger, an
+MQTT broker) and would miss readings, though most devices retry; apps
+with slow starts or long-lived connections, where a nightly restart is
+wasteful but harmless; and large data, where tar takes minutes, which
+needs incremental backups rather than a snapshot hook anyway (spec:
+Backups > Size).
+
+**What it costs:** a manifest field to document, a code path (a command
+run in the experiment's sandbox, with a fallback to stopping), and a
+restore that has to know which file is the clean copy. A stop is always
+consistent; a snapshot command is only as good as its author, and a wrong
+one makes backups that look fine and don't restore (Tenet 8).
+
+A `launch.toml` that sets `backup` fails validation with a pointer to
+this entry, rather than being silently ignored. If an always-recording
+experiment ever needs it, the hook comes back with that experiment as
+its test.

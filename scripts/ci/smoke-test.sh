@@ -105,6 +105,10 @@ check "launch-sync.timer enabled (preset)" systemctl is-enabled --quiet launch-s
 check "launch-sync alerts and recovers" bash -c 'systemctl cat launch-sync.service | grep -qx "OnFailure=alert@%n.service" && systemctl cat launch-sync.service | grep -qx "OnSuccess=recover@%n.service"'
 check "sync interval from host.toml" bash -c 'grep -qx "OnUnitInactiveSec=$(sed -n "s/^[[:space:]]*sync_interval = \"\(.*\)\".*/\1/p" /usr/share/gantry/host.toml)" /usr/lib/systemd/system/launch-sync.timer.d/gantry-interval.conf'
 check "launch-status.timer enabled (preset)" systemctl is-enabled --quiet launch-status.timer
+check "backup.timer enabled (preset)" systemctl is-enabled --quiet backup.timer
+check "backup alerts and recovers" bash -c 'systemctl cat backup.service | grep -qx "OnFailure=alert@%n.service" && systemctl cat backup.service | grep -qx "OnSuccess=recover@%n.service"'
+check "backup units pass systemd-analyze verify" systemd-analyze verify --man=no backup.service backup.timer
+check "backup tools present" bash -c 'command -v tar && command -v age && command -v journalctl' 
 check "launch units pass systemd-analyze verify" systemd-analyze verify --man=no launch-sync.service launch-sync.timer launch-status.service launch-status.timer
 check "launch sync is documented"   bash -c 'launch help | grep -q "rollback --clear"'
 check "launch ls/logs/shell/add/rm documented" bash -c 'h=$(launch help); for c in "ls \[--json\]" "logs \[-f\]" "shell <name>" "add <repo>" "rm <name>"; do grep -q "  $c" <<< "$h" || exit 1; done'
