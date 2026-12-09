@@ -191,7 +191,7 @@ check_kargs() {
 
 # 7. The live firewall is the permanent one, and nothing else filters.
 check_firewall() {
-  local norm d kind
+  local d kind
   # Runtime listings add status words and bind interfaces; neither is a rule.
   norm() { sed -E 's/ \((default, )?(active|disabled)\)$//; s/ \(default\)$//; /^[[:space:]]*interfaces:/d'; }
   for kind in zones policies; do
@@ -235,7 +235,7 @@ check_accounts() {
   # Names only: a password hash is never printed.
   open=$(awk -F: '$2 !~ /^[!*]/ { print $1 }' /etc/shadow | tr '\n' ' ')
   if [ -z "$open" ]; then ok "accounts: every password locked"; else bad "accounts: password set or empty for: $open"; fi
-  sudoers=$(ls -A /etc/sudoers.d | grep -vx gantry-admin | tr '\n' ' ')
+  sudoers=$(find /etc/sudoers.d -mindepth 1 -maxdepth 1 ! -name gantry-admin -printf '%f ')
   if [ -z "$sudoers" ]; then ok "accounts: sudoers.d holds only gantry-admin"; else bad "accounts: sudoers.d also holds: $sudoers"; fi
 }
 
