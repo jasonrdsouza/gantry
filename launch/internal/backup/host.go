@@ -13,9 +13,6 @@ import (
 // journal, under backup.service).
 type Host struct {
 	Out io.Writer
-	// Props returns the systemd-run properties of an experiment's sandbox
-	// (its unit file plus rendered drop-in, as `launch shell` uses).
-	Props func(name string) ([]string, error)
 }
 
 func (h Host) run(name string, args ...string) error {
@@ -32,28 +29,9 @@ func (h Host) Systemctl(args ...string) error { return h.run("systemctl", args..
 
 func (h Host) RotateJournal() error { return h.run("journalctl", "--rotate") }
 
-// SandboxTimeout bounds an experiment's backup command.
-const SandboxTimeout = "15min"
-
-func (h Host) InSandbox(ctx context.Context, name, cmd string) error {
-	props, err := h.Props(name)
-	if err != nil {
-		return err
-	}
-	argv := []string{"--pipe", "--wait", "--collect", "--quiet",
-		"--unit=launch-backup-" + name, "--description=launch backup command for " + name}
-	for _, p := range props {
-		argv = append(argv, "--property="+p)
-	}
-	argv = append(argv, "--property=RuntimeMaxSec="+SandboxTimeout, "/usr/bin/sh", "-c", cmd)
-	c := exec.CommandContext(ctx, "systemd-run", argv...)
-	c.Stdout, c.Stderr = h.Out, h.Out
-	return c.Run()
-}
-
 // Archive runs tar | age > Out. tar's exit status 1 means a file changed
-// while it was read: expected for an experiment that kept running because
-// it wrote its own snapshot, so it's reported but not a failure.
+// while it was read (the secrets, or a [backup] path no experiment owns):
+// reported, but the archive is kept.
 func (h Host) Archive(ctx context.Context, a Archive) error {
 	targs := []string{"--create", "--file=-", "--directory=" + a.Dir}
 	if a.Gzip {

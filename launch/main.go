@@ -228,7 +228,7 @@ func runBackup() error {
 	defer stop()
 	b := &backup.Backup{
 		Root: "/", Host: h,
-		Sys:   backup.Host{Out: os.Stdout, Props: sandboxProps},
+		Sys:   backup.Host{Out: os.Stdout},
 		Store: backup.NewGCS(h.Backup.Bucket),
 		Lock:  func() (func(), error) { return syncer.Lock(render.CacheDir + "/state") },
 		Now:   time.Now,

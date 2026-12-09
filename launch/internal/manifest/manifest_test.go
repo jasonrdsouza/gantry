@@ -10,7 +10,6 @@ func TestParseValid(t *testing.T) {
 build = "go build -o bin/hello ."
 run = "./bin/hello"
 secrets = ["api-key"]
-backup = "sqlite3 $STATE_DIRECTORY/db .backup $STATE_DIRECTORY/db.bak"
 
 [env]
 GREETING = "hi"
@@ -70,5 +69,12 @@ func TestParseErrors(t *testing.T) {
 				t.Errorf("got %v, want error containing %q", err, c.want)
 			}
 		})
+	}
+}
+
+func TestBackupKeyExplained(t *testing.T) {
+	_, err := Parse([]byte("run = \"./app\"\nbackup = \"./app snapshot\"\n"))
+	if err == nil || !strings.Contains(err.Error(), "backup: unknown key (there are no backup commands") {
+		t.Errorf("err = %v", err)
 	}
 }

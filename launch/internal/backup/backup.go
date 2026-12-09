@@ -7,6 +7,10 @@
 // in, keeps experiments consistent while tar reads their data, and
 // remembers which journal files are already uploaded. The box holds only
 // the age public key.
+//
+// Consistency is by stopping: every running experiment is stopped while
+// tar reads its data, and started again the moment tar is done. There are
+// no per-experiment snapshot hooks (D63).
 package backup
 
 import (
@@ -22,7 +26,6 @@ import (
 	"time"
 
 	"github.com/jasonrdsouza/gantry/launch/internal/hostcfg"
-	"github.com/jasonrdsouza/gantry/launch/internal/manifest"
 	"github.com/jasonrdsouza/gantry/launch/internal/render"
 )
 
@@ -45,9 +48,6 @@ const (
 type System interface {
 	Active(unit string) bool
 	Systemctl(args ...string) error
-	// InSandbox runs cmd with sh -c in the experiment's own sandbox, the
-	// way `launch shell` does, and waits for it.
-	InSandbox(ctx context.Context, name, cmd string) error
 	// RotateJournal closes the active journal files (journalctl --rotate).
 	RotateJournal() error
 	Archive(ctx context.Context, a Archive) error
@@ -112,9 +112,8 @@ func (b *Backup) Run(ctx context.Context) error {
 }
 
 // data archives the secrets and [backup] paths. Each running experiment
-// either writes its own snapshot first (its launch.toml backup command)
-// or is stopped while tar reads its data, and started again as soon as
-// tar is done.
+// is stopped while tar reads its data, and started again as soon as tar
+// is done.
 func (b *Backup) data(ctx context.Context, stamp string) (err error) {
 	unlock, err := b.Lock()
 	if err != nil {
@@ -132,17 +131,6 @@ func (b *Backup) data(ctx context.Context, stamp string) (err error) {
 		unit := "launch@" + name + ".service"
 		if !b.Sys.Active(unit) {
 			continue // static, or down: nothing is writing its data
-		}
-		m, err := b.manifest(name)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %v; stopping it for the tar instead", name, err))
-		} else if m.Backup != "" {
-			b.logf("%s: running its backup command", name)
-			if err := b.Sys.InSandbox(ctx, name, m.Backup); err != nil {
-				errs = append(errs, fmt.Errorf("%s: backup command failed (%v); stopped it for the tar instead", name, err))
-			} else {
-				continue
-			}
 		}
 		stop = append(stop, name)
 	}
@@ -191,14 +179,6 @@ func (b *Backup) data(ctx context.Context, stamp string) (err error) {
 		return err
 	}
 	return b.upload(ctx, object, out)
-}
-
-func (b *Backup) manifest(name string) (*manifest.Manifest, error) {
-	data, err := os.ReadFile(b.p(filepath.Join(render.ReleasesDir, name, "current", manifest.File)))
-	if err != nil {
-		return nil, err
-	}
-	return manifest.Parse(data)
 }
 
 // deployed lists experiments with a current release.

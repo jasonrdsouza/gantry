@@ -4,9 +4,8 @@
 # [backup] bucket as the VM's service account (create-only: the box can't
 # read or delete what it wrote). Run it now with `sudo launch backup`.
 #
-# Running experiments write their own snapshot first (launch.toml backup)
-# or are stopped for the seconds tar takes, under launch's lock so
-# launch-sync can't restart them meanwhile. A failed run opens an issue;
+# Running experiments are stopped for the seconds tar takes, under
+# launch's lock so launch-sync can't restart them meanwhile (D63). A failed run opens an issue;
 # the next good one closes it.
 [Unit]
 Description=gantry backup to Cloud Storage

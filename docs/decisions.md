@@ -1167,13 +1167,12 @@ subcommand instead, run by `backup.service` as `launch backup --run`
 (`sudo launch backup` runs it now and shows the log).
 
 **Why Go (D39: Go once a script holds logic or state).** The backup
-isn't one pipeline. It reads each deployed experiment's manifest, runs
-its `backup` command in that experiment's own sandbox (the same
-properties `launch shell` uses, D33), stops the ones without a command,
-holds launch's lock so launch-sync can't restart or swap them
+isn't one pipeline. It finds the running experiments and stops them
+(D63), holds launch's lock so launch-sync can't restart or swap them
 meanwhile, starts them again the moment tar has read everything (even
-when tar fails or the unit is stopped), and remembers which journal
-files are already uploaded. Each of those is a branch a shell script
+when tar fails or the unit is stopped), skips dangling data symlinks
+left by removed experiments, and remembers which journal files are
+already uploaded. Each of those is a branch a shell script
 would get wrong quietly; in launch they're unit-tested with a fake host.
 
 **Still tar and age.** The archive is made by the real `tar` and `age`,
@@ -1209,3 +1208,32 @@ large archive that repeats old files, never a missing one.
 
 **credentials_file** (the home box, D5) isn't built; if it's set, the
 backup fails with a message saying so rather than silently skipping.
+
+### D63. No backup commands: experiments are stopped for the tar
+
+The spec had an optional `backup` command in `launch.toml`, run before
+the nightly tar to write a consistent snapshot (`sqlite3 .backup`), so an
+experiment could keep running. It's dropped; every running experiment is
+stopped while tar reads its data and started again straight after.
+
+**What a command would buy:** a few seconds of uptime at 03:30. On this
+box tar takes under a second (it grows with the data: about 10-30 s per
+GB), and nobody uses personal apps at that hour.
+
+**Who'd need it:** apps that record continuously (a sensor logger, an
+MQTT broker) and would miss readings, though most devices retry; apps
+with slow starts or long-lived connections, where a nightly restart is
+wasteful but harmless; and large data, where tar takes minutes, which
+needs incremental backups rather than a snapshot hook anyway (spec:
+Backups > Size).
+
+**What it costs:** a manifest field to document, a code path (a command
+run in the experiment's sandbox, with a fallback to stopping), and a
+restore that has to know which file is the clean copy. A stop is always
+consistent; a snapshot command is only as good as its author, and a wrong
+one makes backups that look fine and don't restore (Tenet 8).
+
+A `launch.toml` that sets `backup` fails validation with a pointer to
+this entry, rather than being silently ignored. If an always-recording
+experiment ever needs it, the hook comes back with that experiment as
+its test.

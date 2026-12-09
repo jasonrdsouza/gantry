@@ -16,7 +16,6 @@ import (
 
 type fakeSys struct {
 	active   map[string]bool
-	failCmd  map[string]bool
 	calls    []string
 	archives []Archive
 	failTar  bool
@@ -25,13 +24,6 @@ type fakeSys struct {
 func (f *fakeSys) Active(unit string) bool { return f.active[unit] }
 func (f *fakeSys) Systemctl(args ...string) error {
 	f.calls = append(f.calls, "systemctl "+strings.Join(args, " "))
-	return nil
-}
-func (f *fakeSys) InSandbox(_ context.Context, name, cmd string) error {
-	f.calls = append(f.calls, "sandbox "+name+": "+cmd)
-	if f.failCmd[name] {
-		return errors.New("exit status 3")
-	}
 	return nil
 }
 func (f *fakeSys) RotateJournal() error { f.calls = append(f.calls, "rotate"); return nil }
@@ -58,9 +50,9 @@ func (s *fakeStore) Put(_ context.Context, object, file string) error {
 }
 func (s *fakeStore) Where(object string) string { return "gs://b/" + object }
 
-// box lays out a root with three deployed experiments: notes (writes its
-// own snapshot), weather (stopped for the tar) and site (static: no
-// running unit), plus a dangling symlink from a removed one.
+// box lays out a root with three deployed experiments: notes and weather
+// (running, so stopped for the tar) and site (static: no running unit),
+// plus a dangling symlink from a removed one.
 func box(t *testing.T) (*Backup, *fakeSys, *fakeStore) {
 	t.Helper()
 	root := t.TempDir()
@@ -74,7 +66,7 @@ func box(t *testing.T) (*Backup, *fakeSys, *fakeStore) {
 		}
 	}
 	for name, m := range map[string]string{
-		"notes":   "run = \"./notes\"\nbackup = \"./notes --snapshot\"\n",
+		"notes":   "run = \"./notes\"\n",
 		"weather": "run = \"./weather\"\n",
 		"site":    "static = \"public\"\n",
 	} {
@@ -122,9 +114,10 @@ func TestRun(t *testing.T) {
 	}
 	want := []string{
 		"lock",
-		"sandbox notes: ./notes --snapshot",
+		"systemctl stop launch@notes.service",
 		"systemctl stop launch@weather.service",
 		"archive gantry-20261209-033005.tar.gz.age",
+		"systemctl start launch@notes.service",
 		"systemctl start launch@weather.service",
 		"unlock",
 		"rotate",
@@ -182,26 +175,6 @@ func TestLogsAreIncremental(t *testing.T) {
 	}
 	if len(store.put) != 1 || strings.HasPrefix(store.put[0], "logs/") {
 		t.Errorf("third night uploaded %v", store.put)
-	}
-}
-
-func TestFailedBackupCommandStopsInstead(t *testing.T) {
-	b, sys, store := box(t)
-	sys.failCmd = map[string]bool{"notes": true}
-	err := b.Run(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "notes: backup command failed (exit status 3); stopped it for the tar instead") {
-		t.Fatalf("err = %v", err)
-	}
-	joined := strings.Join(sys.calls, "\n")
-	for _, want := range []string{"systemctl stop launch@notes.service", "systemctl start launch@notes.service"} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("missing %q in:\n%s", want, joined)
-		}
-	}
-	// The archive is still made and uploaded: a backup with a stopped
-	// experiment beats none.
-	if len(store.put) != 2 {
-		t.Errorf("uploaded %v", store.put)
 	}
 }
 
