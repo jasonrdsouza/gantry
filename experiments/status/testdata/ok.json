@@ -1,0 +1,91 @@
+{
+  "hostname": "dsouza-lab",
+  "image": "20261208.e110876",
+  "booted": "2026-12-06T15:00:00Z",
+  "refreshed": "2026-12-08T19:59:30Z",
+  "sync": {
+    "finished": "2026-12-08T19:56:00Z",
+    "ok": true
+  },
+  "host": {
+    "fedora": "45",
+    "kernel": "7.3.8-300.fc45.x86_64",
+    "cpus": 2,
+    "load": [
+      0.08,
+      0.05,
+      0.02
+    ],
+    "mem_total": 4085403648,
+    "mem_available": 2902151680,
+    "disk_total": 53578039296,
+    "disk_used": 12478017536,
+    "image_built": "2026-12-08T17:57:01Z",
+    "image_max_age_days": 7,
+    "staged": "",
+    "rollback": "20261208.64e772f"
+  },
+  "experiments": [
+    {
+      "name": "status",
+      "url": "https://status.lab.dsouza.io",
+      "public": false,
+      "source": "github.com/jasonrdsouza/gantry/experiments/status@main",
+      "release": "6ab19776598a-53aa1ff2",
+      "commit": "e110876c0ffee",
+      "commit_url": "https://github.com/jasonrdsouza/gantry/commit/e110876c0ffee",
+      "port": 10000,
+      "health": "/healthz",
+      "state": "active",
+      "healthy": true,
+      "deployed": "2026-12-08T18:35:03Z",
+      "memory": 9437184,
+      "memory_max": 536870912,
+      "restarts": 0
+    },
+    {
+      "name": "weather",
+      "url": "https://weather.lab.dsouza.io",
+      "public": true,
+      "source": "github.com/jasonrdsouza/moonshots/weather@main",
+      "release": "ffeeddccbbaa-53aa1ff2",
+      "commit": "9f8e7d6c5b4a",
+      "commit_url": "https://github.com/jasonrdsouza/moonshots/commit/9f8e7d6c5b4a",
+      "port": 10001,
+      "health": "/healthz",
+      "state": "active",
+      "healthy": true,
+      "problem": "",
+      "deployed": "2026-12-07T09:12:00Z",
+      "memory": 128974848,
+      "memory_max": 536870912,
+      "restarts": 0
+    }
+  ],
+  "alerts": [],
+  "activity": [
+    {
+      "time": "2026-12-08T18:35:03Z",
+      "kind": "deploy",
+      "name": "status",
+      "text": "deployed e110876"
+    },
+    {
+      "time": "2026-12-08T18:34:16Z",
+      "kind": "update",
+      "text": "booted new image 20261208.e110876 (was 20261208.64e772f)"
+    },
+    {
+      "time": "2026-12-08T16:51:00Z",
+      "kind": "removed",
+      "name": "status-two",
+      "text": "removed from host.toml; stopped (data kept)"
+    },
+    {
+      "time": "2026-12-07T09:12:00Z",
+      "kind": "deploy",
+      "name": "weather",
+      "text": "deployed 9f8e7d6"
+    }
+  ]
+}

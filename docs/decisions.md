@@ -1100,3 +1100,61 @@ new data directory. A release built from a commit older than this change
 has `name` in its `launch.toml` and no longer parses, so a rollback past
 it fails loudly instead of deploying. No experiment was deployed when
 this landed, so nothing needed migrating.
+
+### D61. The status page: what it shows, and where each figure comes from
+
+The `status` experiment is the box's dashboard, read mostly on a phone.
+Its job is "is everything OK?" first, details second.
+
+**Contents,** top to bottom: a verdict (problems in red, warnings in
+amber, each linking to its section), host meters (disk, memory, load),
+host facts (image and age, staged update, rollback image, Fedora,
+kernel), open alerts, one card per experiment (health, access, deployed
+commit and when, restarts, memory against its limit, the problem and the
+command to run), and recent activity. An experiment's open alert is
+shown on its card and counted once, not twice.
+
+**Still sandboxed.** The page reads only `/run/gantry/status.json`, so
+every new figure is published by launch (D53), not fetched by the
+experiment:
+
+- **Every minute** (`launch-status`, still read-only apart from
+  `/run/gantry`): load, CPUs, memory and kernel from `/proc`; disk from
+  `statfs` on `/var`; image build time, staged and rollback images from
+  `bootc status` (0.3 s, and it works inside the unit's sandbox); each
+  experiment's memory, limit, restarts and start time from `systemctl
+  show`; open alerts from the alert tool's `open/` directory (one file
+  per issue, holding its number; its mtime is when it opened).
+- **Every sync** (`launch-sync`): commit links, deploy times (the
+  `current` symlink's mtime) and the activity feed.
+
+**The activity feed** is a capped file, `activity.json` in launch's state
+directory: the newest 50 events, of which the status file carries 20.
+launch-sync records deploys, failed builds, failed health checks with
+their rollback, removals and `launch rollback`; and, on its first run in
+each boot (a new kernel boot ID), the boot, or an update when the image
+changed. It isn't a log (the journal is); it's a summary for people, and
+losing it (a wiped cache) loses history, never a decision.
+
+**Judgement in Go, layout in HTML.** Thresholds and what counts as a
+problem are in `view()`, tested; the template only lays it out.
+Thresholds: disk and memory warn at 80% and are problems at 90%; load
+warns at 1 per CPU and is a problem at 2; the image is a problem past
+`max_image_age_days` (the same limit `gantry-update-check` alerts on);
+a status file over 3 minutes old is a warning.
+
+**Design.** Cards rather than tables, so it fits a phone; color only for
+meaning (green OK, amber look at it, red down or failing, grey neutral);
+light and dark follow the system; no JavaScript, no graphs. Graphs need
+stored time series, which is a monitoring stack (Tenet 1); the current
+snapshot plus the journal is enough.
+
+**Experiment state in its own directory.** launch's own files
+(`ports.json`, `problems.json`, `activity.json`, the last good host.toml,
+counters, the lock) used to share `state/` with each experiment's
+`<name>.json`, so an experiment named `ports` would have shared the port
+map's file: each save clobbering the other, and the experiment invisible
+to removal. Rather than reserve names, each experiment's files (its state
+and flags like `<name>.rebuild`) now live in `state/experiments/`, so no
+name can collide. launch doesn't convert the old layout: `status` was the
+only experiment deployed, so its one state file was moved by hand once.

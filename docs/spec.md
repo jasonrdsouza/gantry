@@ -198,7 +198,7 @@ Jason has already settled most of the design. Confirm the decided items in one p
     └── toolchain-bump.yml
 ```
 
-The `launch` tool lives in this repo too, as `files/usr/bin/launch` plus its systemd units (`launch@.service`, `launch-sync.timer`) and `backup.timer`, so it ships and is versioned with the OS. Experiments about the box itself live here too, in `experiments/<name>/` (D54). The first, `status`, is the box's status page and serves as the working example and the end-to-end test.
+The `launch` tool lives in this repo too, as `files/usr/bin/launch` plus its systemd units (`launch@.service`, `launch-sync.timer`) and `backup.timer`, so it ships and is versioned with the OS. Experiments about the box itself live here too, in `experiments/<name>/` (D54). The first, `status`, is the box's status page and serves as the working example and the end-to-end test. It answers "is everything OK?" at a glance on a phone: a verdict, the problems behind it, host meters (disk, memory, load), open alerts, each experiment's health and resources, and recent activity, all from `/run/gantry/status.json` (D53, D61).
 
 ## Image requirements
 

@@ -12,7 +12,7 @@ import (
 )
 
 // State is what launch-sync remembers about one experiment, in
-// /var/cache/launch/state/<name>.json. All of it is derived: losing it
+// /var/cache/launch/state/experiments/<name>.json. All of it is derived: losing it
 // costs a rebuild, never a decision (spec: state is split by the systemd
 // convention).
 type State struct {
@@ -40,9 +40,18 @@ type State struct {
 	OriginTree string `json:"origin_tree,omitempty"`
 }
 
+// store is launch's state directory. launch's own files (ports.json,
+// problems.json, activity.json, the last good host.toml, counters, the
+// lock) sit at its top; each experiment's files are under experiments/, so
+// no experiment name can collide with them (D61).
 type store struct{ dir string }
 
-func (s store) path(name string) string { return filepath.Join(s.dir, name+".json") }
+// experimentsDir holds <name>.json and flags such as <name>.rebuild.
+const experimentsDir = "experiments"
+
+func (s store) exps() string { return filepath.Join(s.dir, experimentsDir) }
+
+func (s store) path(name string) string { return filepath.Join(s.exps(), name+".json") }
 
 func (s store) load(name string) (*State, error) {
 	b, err := os.ReadFile(s.path(name))
@@ -61,6 +70,9 @@ func (s store) save(name string, st *State) error {
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(s.exps(), 0o700); err != nil {
+		return err
+	}
 	return writeAtomic(s.path(name), append(b, '\n'), 0o600)
 }
 
@@ -71,10 +83,10 @@ func (s store) remove(name string) {
 
 // names lists every experiment with a state file.
 func (s store) names() []string {
-	ents, _ := os.ReadDir(s.dir)
+	ents, _ := os.ReadDir(s.exps())
 	var out []string
 	for _, e := range ents {
-		if n, ok := strings.CutSuffix(e.Name(), ".json"); ok && n != "ports" && n != "problems" {
+		if n, ok := strings.CutSuffix(e.Name(), ".json"); ok {
 			out = append(out, n)
 		}
 	}
@@ -82,7 +94,7 @@ func (s store) names() []string {
 	return out
 }
 
-func (s store) flag(name, kind string) string { return filepath.Join(s.dir, name+"."+kind) }
+func (s store) flag(name, kind string) string { return filepath.Join(s.exps(), name+"."+kind) }
 
 func (s store) ports() map[string]int {
 	m := map[string]int{}

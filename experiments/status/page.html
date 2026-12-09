@@ -2,52 +2,232 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="refresh" content="60">
-<title>{{with .S.Hostname}}{{.}}{{else}}gantry{{end}} status</title>
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1116" media="(prefers-color-scheme: dark)">
+<title>{{if .Err}}gantry{{else}}{{if eq .Level "ok"}}●{{else}}▲{{end}} {{.S.Hostname}}{{end}} status</title>
 <style>
-  :root { color-scheme: light dark; --ok: #1a7f37; --bad: #cf222e; --muted: #6e7781; }
-  body { font: 15px/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
-  h1 { font-size: 1.4rem; margin-bottom: .25rem; }
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --line: #e3e6eb; --text: #1b1f24; --muted: #667080;
+    --track: #eceff3;
+    --ok: #1a7f45; --ok-soft: #e7f5ec;
+    --warn: #a35d00; --warn-soft: #fdf2df; --warn-bar: #e0901a;
+    --bad: #c4291c; --bad-soft: #fde9e7;
+    --ok-bar: #2da160; --bad-bar: #e0442f;
+    --info: #3b6fd4;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1116; --card: #161b22; --line: #262d36; --text: #e6e9ee; --muted: #8a94a3;
+      --track: #232a33;
+      --ok: #4cc283; --ok-soft: #12261b;
+      --warn: #f0b44c; --warn-soft: #2b2112; --warn-bar: #e0a03a;
+      --bad: #ff7b6e; --bad-soft: #2d1614;
+      --ok-bar: #3fb56f; --bad-bar: #f0604d;
+      --info: #7aa5ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-text-size-adjust: 100%;
+    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 32px max(16px, env(safe-area-inset-left));
+  }
+  main { max-width: 42rem; margin: 0 auto; display: grid; gap: 14px; }
+  a { color: inherit; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 2px; }
+  code, .mono { font: 0.86em/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .num { font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); }
-  table { border-collapse: collapse; width: 100%; margin-top: 1.5rem; }
-  th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
-  th { font-weight: 600; font-size: .85rem; }
-  code { font-size: .85rem; }
-  .ok { color: var(--ok); } .bad { color: var(--bad); font-weight: 600; }
-  .problem { color: var(--bad); font-size: .9rem; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  h2 { font-size: 0.78rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+
+  /* Verdict */
+  .hero { border-width: 1px 1px 1px 6px; }
+  .hero.ok { border-left-color: var(--ok); }
+  .hero.warn { border-left-color: var(--warn-bar); }
+  .hero.bad { border-left-color: var(--bad-bar); }
+  .host { font-size: 0.9rem; color: var(--muted); margin: 0; }
+  .verdict { display: flex; align-items: center; gap: 10px; font-size: 1.6rem; font-weight: 700; margin: 2px 0 6px; letter-spacing: -0.01em; }
+  .ok .verdict { color: var(--ok); } .warn .verdict { color: var(--warn); } .bad .verdict { color: var(--bad); }
+  .facts { margin: 0; color: var(--muted); font-size: 0.88rem; }
+  .facts span { white-space: nowrap; }
+  .problems { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 6px; }
+  .problems a { display: flex; gap: 10px; align-items: baseline; padding: 9px 12px; border-radius: 10px; text-decoration: none; font-size: 0.92rem; }
+  .problems .bad { background: var(--bad-soft); color: var(--bad); }
+  .problems .warn { background: var(--warn-soft); color: var(--warn); }
+
+  /* Dots */
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--muted); display: inline-block; }
+  .verdict .dot { width: 14px; height: 14px; }
+  .dot.ok { background: var(--ok-bar); box-shadow: 0 0 0 4px var(--ok-soft); }
+  .dot.warn { background: var(--warn-bar); box-shadow: 0 0 0 4px var(--warn-soft); }
+  .dot.bad { background: var(--bad-bar); box-shadow: 0 0 0 4px var(--bad-soft); }
+  .problems .dot { width: 8px; height: 8px; box-shadow: none; transform: translateY(-1px); }
+
+  /* Meters */
+  .meters { display: grid; gap: 14px; }
+  .meter-head { display: flex; justify-content: space-between; gap: 12px; font-size: 0.92rem; }
+  .meter-head b { font-weight: 600; }
+  .bar { height: 10px; border-radius: 99px; background: var(--track); overflow: hidden; margin-top: 6px; }
+  .bar i { display: block; height: 100%; width: var(--w); min-width: 4px; border-radius: inherit; background: var(--ok-bar); }
+  .bar.warn i { background: var(--warn-bar); } .bar.bad i { background: var(--bad-bar); }
+  .bar.small { height: 6px; margin-top: 4px; }
+  .meter-detail { font-size: 0.8rem; color: var(--muted); margin-top: 4px; }
+  .pct { font-weight: 600; }
+  .pct.warn { color: var(--warn); } .pct.bad { color: var(--bad); }
+
+  /* Key/value grid */
+  dl.kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 12px 16px; margin: 16px 0 0; padding-top: 14px; border-top: 1px solid var(--line); }
+  dl.kv div { min-width: 0; }
+  dl.kv dt { font-size: 0.76rem; color: var(--muted); }
+  dl.kv dd { margin: 1px 0 0; font-size: 0.92rem; overflow-wrap: anywhere; }
+  dd.bad { color: var(--bad); font-weight: 600; } dd.info { color: var(--info); font-weight: 600; }
+
+  /* Alerts */
+  .empty { display: flex; gap: 10px; align-items: center; color: var(--ok); font-weight: 500; }
+  ul.list { list-style: none; margin: 0; padding: 0; display: grid; }
+  ul.list li { display: flex; gap: 10px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line); }
+  ul.list li:first-child { border-top: 0; padding-top: 0; }
+  ul.list li:last-child { padding-bottom: 0; }
+  .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .when { font-size: 0.82rem; color: var(--muted); white-space: nowrap; }
+
+  /* Experiments */
+  .exps { display: grid; gap: 10px; }
+  .exp { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .exp.bad { border-color: color-mix(in srgb, var(--bad-bar) 55%, var(--line)); background: color-mix(in srgb, var(--bad-soft) 55%, transparent); }
+  .exp.warn { border-color: color-mix(in srgb, var(--warn-bar) 55%, var(--line)); }
+  .exp-head { display: flex; align-items: center; gap: 10px; }
+  .exp-name { font-weight: 650; font-size: 1.05rem; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .state { font-size: 0.85rem; font-weight: 600; }
+  .state.ok { color: var(--ok); } .state.warn { color: var(--warn); } .state.bad { color: var(--bad); }
+  .badge { font-size: 0.72rem; font-weight: 600; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .exp-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.85rem; color: var(--muted); margin-top: 6px; }
+  .exp-meta .warn { color: var(--warn); font-weight: 600; }
+  .exp .meter-head { font-size: 0.82rem; color: var(--muted); margin-top: 10px; }
+  .callout { margin-top: 10px; padding: 9px 11px; border-radius: 9px; font-size: 0.88rem; overflow-wrap: anywhere; }
+  .callout.bad { background: var(--bad-soft); color: var(--bad); }
+  .callout.warn { background: var(--warn-soft); color: var(--warn); }
+  .callout a { font-weight: 600; }
+
+  /* Activity */
+  .feed li { align-items: center; }
+  .feed .dot { width: 8px; height: 8px; box-shadow: none; }
+  .feed .dot.ok { background: var(--info); }
+  .feed b { font-weight: 600; }
+
+  footer { text-align: center; font-size: 0.8rem; color: var(--muted); padding-top: 4px; }
+
+  @media (min-width: 40rem) {
+    body { padding-top: 32px; }
+    .verdict { font-size: 1.9rem; }
+  }
 </style>
 </head>
 <body>
+<main>
 {{if .Err}}
-<h1>No status yet</h1>
-<p class="muted">Couldn't read the status file: {{.Err}}. launch-sync writes it shortly after boot.</p>
-{{else}}{{$now := .Now}}{{with .S}}
-<h1>{{.Hostname}}</h1>
-<p class="muted">
-  image <code>{{.Image}}</code> · up {{ago $now .Booted}} ·
-  last sync {{ago $now .Sync.Finished}} ago:
-  {{if .Sync.OK}}<span class="ok">ok</span>{{else}}<span class="bad">failed</span>{{end}} ·
-  refreshed {{ago $now .Refreshed}} ago
-</p>
-{{with .Sync.Error}}<p class="problem">{{.}}</p>{{end}}
-{{if .Experiments}}
-<table>
-  <tr><th>Experiment</th><th>State</th><th>Health</th><th>Access</th><th>Release</th></tr>
-  {{range .Experiments}}
-  <tr>
-    <td>{{if .URL}}<a href="{{.URL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}<br><span class="muted"><code>{{.Source}}</code></span></td>
-    <td>{{.State}}</td>
-    <td>{{if .Healthy}}<span class="ok">ok</span>{{else}}<span class="bad">down</span>{{end}}</td>
-    <td>{{if .Public}}public{{else}}private{{end}}</td>
-    <td><code>{{short .Release}}</code>{{if .Pinned}} (pinned){{end}}</td>
-  </tr>
-  {{with .Problem}}<tr><td colspan="5" class="problem">{{.}}</td></tr>{{end}}
+<section class="card hero warn" id="top">
+  <p class="host">gantry</p>
+  <div class="verdict"><span class="dot warn"></span>No status yet</div>
+  <p class="facts">Couldn't read the status file ({{.Err}}). launch-sync writes it within a minute or so of boot.</p>
+</section>
+{{else}}{{$now := .Now}}{{$s := .S}}
+<section class="card hero {{.Level}}" id="top" aria-live="polite">
+  <p class="host">{{$s.Hostname}}</p>
+  <div class="verdict"><span class="dot {{.Level}}"></span>{{.Verdict}}</div>
+  <p class="facts num">
+    <span>up {{ago $now $s.Booted}}</span> ·
+    <span>synced {{ago $now $s.Sync.Finished}} ago</span> ·
+    <span>updated {{ago $now $s.Refreshed}} ago</span>
+  </p>
+  {{with .Problems}}
+  <ul class="problems">
+    {{range .}}<li><a class="{{.Level}}" href="#{{.Anchor}}"><span class="dot {{.Level}}"></span><span>{{.Text}}</span></a></li>{{end}}
+  </ul>
   {{end}}
-</table>
-{{else}}
-<p>No experiments in host.toml.</p>
+</section>
+
+<section class="card" id="host">
+  <h2>Host</h2>
+  <div class="meters">
+    {{range .Meters}}
+    <div>
+      <div class="meter-head num"><b>{{.Label}}</b><span><span class="pct {{.Level}}">{{.Pct}}%</span> · {{.Value}}</span></div>
+      <div class="bar {{.Level}}" role="meter" aria-label="{{.Label}}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{.Pct}}"><i style="--w: {{.Pct}}%"></i></div>
+      {{with .Detail}}<div class="meter-detail num">{{.}}</div>{{end}}
+    </div>
+    {{else}}<p class="muted">No host figures yet.</p>{{end}}
+  </div>
+  <dl class="kv num">
+    <div><dt>Image</dt><dd class="mono">{{$s.Image}}</dd></div>
+    <div><dt>Image age</dt><dd{{if eq .ImageLevel "bad"}} class="bad"{{end}}>{{with .ImageAge}}{{.}}{{else}}unknown{{end}}{{if $s.Host.ImageMaxAgeDays}} <span class="muted">/ {{$s.Host.ImageMaxAgeDays}}d max</span>{{end}}</dd></div>
+    <div><dt>Next boot</dt>{{with $s.Host.Staged}}<dd class="info mono">{{.}}</dd>{{else}}<dd>no update staged</dd>{{end}}</div>
+    <div><dt>Rollback</dt><dd class="mono">{{with $s.Host.Rollback}}{{.}}{{else}}none{{end}}</dd></div>
+    <div><dt>Fedora</dt><dd>{{with $s.Host.Fedora}}{{.}}{{else}}?{{end}}</dd></div>
+    <div><dt>Kernel</dt><dd class="mono"{{with $s.Host.Kernel}} title="{{.}}"{{end}}>{{with $s.Host.Kernel}}{{kernel .}}{{else}}?{{end}}</dd></div>
+  </dl>
+</section>
+
+<section class="card" id="alerts">
+  <h2>Alerts</h2>
+  {{with .Alerts}}
+  <ul class="list">
+    {{range .}}<li><span class="dot bad"></span><span class="grow">{{if .URL}}<a href="{{.URL}}">#{{.Issue}}</a> {{end}}<span class="mono">{{.Key}}</span></span><span class="when">open {{ago $now .Since}}</span></li>{{end}}
+  </ul>
+  {{else}}
+  <div class="empty"><span class="dot ok"></span>No open alerts</div>
+  {{end}}
+</section>
+
+<section class="card" id="experiments">
+  <h2>Experiments</h2>
+  {{with .Experiments}}
+  <div class="exps">
+    {{range .}}
+    <article class="exp {{.Level}}" id="exp-{{.Name}}">
+      <div class="exp-head">
+        <span class="dot {{.Level}}"></span>
+        <span class="exp-name">{{if .URL}}<a href="{{.URL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</span>
+        <span class="state {{.Level}}">{{.Status}}</span>
+        <span class="badge">{{if .Public}}public{{else}}private{{end}}</span>
+      </div>
+      <div class="exp-meta num">
+        {{if .Commit}}<span>{{if .CommitURL}}<a class="mono" href="{{.CommitURL}}">{{short .Commit}}</a>{{else}}<span class="mono">{{short .Commit}}</span>{{end}}{{if .Pinned}} (pinned){{end}}</span>{{else if .Release}}<span class="mono">{{short .Release}}</span>{{end}}
+        {{if not .Deployed.IsZero}}<span>deployed {{ago $now .Deployed}} ago</span>{{end}}
+        {{if not .Static}}{{if ne .Status "not deployed"}}<span{{if .Restarts}} class="warn"{{end}}>{{.Restarts}} restart{{if ne .Restarts 1}}s{{end}}</span>{{end}}{{end}}
+      </div>
+      {{with .Mem}}
+      <div class="meter-head num"><span>Memory</span><span><span class="pct {{.Level}}">{{.Pct}}%</span> · {{.Value}}</span></div>
+      <div class="bar small {{.Level}}" role="meter" aria-label="memory" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{.Pct}}"><i style="--w: {{.Pct}}%"></i></div>
+      {{end}}
+      {{if .Problem}}<div class="callout {{if eq .Level "bad"}}bad{{else}}warn{{end}}">{{.Problem}}{{with .Alert}}{{if .URL}} · <a href="{{.URL}}">#{{.Issue}}</a>{{end}}{{end}}</div>
+      {{else}}{{with .Alert}}<div class="callout warn">open alert{{if .URL}} <a href="{{.URL}}">#{{.Issue}}</a>{{end}}</div>{{end}}{{end}}
+    </article>
+    {{end}}
+  </div>
+  {{else}}
+  <p class="muted">No experiments in host.toml.</p>
+  {{end}}
+</section>
+
+<section class="card" id="activity">
+  <h2>Activity</h2>
+  {{with .Activity}}
+  <ul class="list feed">
+    {{range .}}<li><span class="dot {{.Level}}"></span><span class="grow">{{with .Name}}<b>{{.}}</b> {{end}}{{.Text}}</span><time class="when" datetime="{{.Time.Format "2006-01-02T15:04:05Z07:00"}}">{{ago $now .Time}} ago</time></li>{{end}}
+  </ul>
+  {{else}}
+  <p class="muted">Nothing yet.</p>
+  {{end}}
+</section>
+
+<footer>Refreshes every minute · <a href="status.json">status.json</a></footer>
 {{end}}
-{{end}}{{end}}
+</main>
 </body>
 </html>
