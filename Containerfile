@@ -70,18 +70,22 @@ RUN test ! -L /usr/local && test -d /usr/local
 # image was last rebuilt. libatomic is needed by upstream Node binaries;
 # jq handles JSON for verify-host and the GitHub API (D23); which, tmux and
 # htop are for the admin at the shell (D30).
-# Removing dnf's /var and /run leftovers keeps them empty, as
-# the image checks require: /var is created on the host by tmpfiles.d.
-# A kernel update also leaves files in /boot and /var/lib/rpm-state that
-# bootc ignores (the kernel boots from /usr/lib/modules) and its lint
-# rejects, so those go too (D56). Package scriptlets that create /run
-# directories leave them in the image, which lint also rejects; each one
-# removed here is recreated at boot by its package's tmpfiles.d entry
-# (/run/samba: samba-common since 4.25.2, /usr/lib/tmpfiles.d/samba.conf).
-RUN dnf -y install caddy age git-core firewalld jq libatomic which tmux htop \
+# /run and /tmp are throwaway tmpfs mounts for this step: on the host
+# both are empty tmpfs at every boot, so whatever package scriptlets write
+# there (/run/dnf, /run/samba from samba-common 4.25.2, ...) could never be
+# seen at runtime, and lint rejects it in the image. The mounts keep it out
+# with no list to maintain (D64).
+# /var is different: content there ships once at first install and never
+# updates, so dnf's leftovers are removed explicitly, and the image checks
+# require it empty (it's created on the host by tmpfiles.d). A kernel
+# update also leaves files in /boot and /var/lib/rpm-state that bootc
+# ignores (the kernel boots from /usr/lib/modules) and its lint rejects, so
+# those go too (D56).
+RUN --mount=type=tmpfs,target=/run --mount=type=tmpfs,target=/tmp \
+    dnf -y install caddy age git-core firewalld jq libatomic which tmux htop \
  && dnf -y upgrade \
  && dnf clean all \
- && rm -rf /var/lib/dnf /var/lib/rpm-state /var/cache/* /var/log/* /run/dnf /run/samba /boot/*
+ && rm -rf /var/lib/dnf /var/lib/rpm-state /var/cache/* /var/log/* /boot/*
 
 COPY --from=toolchains /toolchains/go /usr/local/go
 COPY --from=toolchains /toolchains/node /usr/local/node
