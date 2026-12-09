@@ -128,12 +128,12 @@ func TestRun(t *testing.T) {
 		"systemctl start launch@weather.service",
 		"unlock",
 		"rotate",
-		"archive gantry-logs-20261209-033005.tar.age",
+		"archive gantry-logs-20261209-033005.tar.gz.age",
 	}
 	if !reflect.DeepEqual(sys.calls, want) {
 		t.Errorf("calls:\n%s\nwant:\n%s", strings.Join(sys.calls, "\n"), strings.Join(want, "\n"))
 	}
-	if want := []string{"gantry-20261209-033005.tar.gz.age", "logs/gantry-logs-20261209-033005.tar.age"}; !reflect.DeepEqual(store.put, want) {
+	if want := []string{"gantry-20261209-033005.tar.gz.age", "logs/gantry-logs-20261209-033005.tar.gz.age"}; !reflect.DeepEqual(store.put, want) {
 		t.Errorf("uploaded %v", store.put)
 	}
 	data, logs := sys.archives[0], sys.archives[1]
@@ -143,7 +143,7 @@ func TestRun(t *testing.T) {
 		t.Errorf("data archive: %+v", data)
 	}
 	if !reflect.DeepEqual(logs.Members, []string{"system@aa-01-01.journal", "system@aa-02-02.journal", "system@bb-03-03.journal~"}) ||
-		logs.Gzip || !strings.HasSuffix(logs.Dir, "var/log/journal/abc123") {
+		!logs.Gzip || logs.Dereference || !strings.HasSuffix(logs.Dir, "var/log/journal/abc123") {
 		t.Errorf("logs archive: %+v", logs)
 	}
 	// Archives are removed once uploaded.

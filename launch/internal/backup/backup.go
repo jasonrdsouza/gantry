@@ -276,11 +276,13 @@ func (b *Backup) logs(ctx context.Context, stamp string) error {
 		b.logf("logs: no journal files closed since the last backup")
 		return nil
 	}
-	object := fmt.Sprintf("logs/%s-logs-%s.tar.age", Slug, stamp)
+	object := fmt.Sprintf("logs/%s-logs-%s.tar.gz.age", Slug, stamp)
 	out := filepath.Join(b.p(WorkDir), filepath.Base(object))
 	defer os.Remove(out)
 	b.logf("logs: %d journal files closed since the last backup", len(fresh))
-	if err := b.Sys.Archive(ctx, Archive{Dir: dir, Members: fresh, Recipient: b.Host.Backup.AgeRecipient, Out: out}); err != nil {
+	// gzip: journald preallocates its files, and their contents compress
+	// about 4x, so this cuts each night's archive well down (D62).
+	if err := b.Sys.Archive(ctx, Archive{Dir: dir, Members: fresh, Gzip: true, Recipient: b.Host.Backup.AgeRecipient, Out: out}); err != nil {
 		return err
 	}
 	if err := b.upload(ctx, object, out); err != nil {
