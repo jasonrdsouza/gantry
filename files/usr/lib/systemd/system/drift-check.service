@@ -14,7 +14,11 @@ OnSuccess=recover@%n.service
 Type=oneshot
 ExecStart=/usr/libexec/gantry/drift-check
 # Read-only everywhere. No PrivateTmp: check 13 looks for setuid files in
-# the real /tmp and /var/tmp.
+# the real /tmp and /var/tmp. bootc status writes a probe file in $TMPDIR
+# (testing its SELinux type), so it gets its own runtime directory, emptied
+# when the run ends.
 ProtectSystem=strict
 ProtectHome=read-only
 NoNewPrivileges=yes
+RuntimeDirectory=drift-check
+Environment=TMPDIR=/run/drift-check
