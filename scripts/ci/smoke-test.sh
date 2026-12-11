@@ -108,6 +108,13 @@ check "launch-status.timer enabled (preset)" systemctl is-enabled --quiet launch
 check "backup.timer enabled (preset)" systemctl is-enabled --quiet backup.timer
 check "backup alerts and recovers" bash -c 'systemctl cat backup.service | grep -qx "OnFailure=alert@%n.service" && systemctl cat backup.service | grep -qx "OnSuccess=recover@%n.service"'
 check "backup units pass systemd-analyze verify" systemd-analyze verify --man=no backup.service backup.timer
+check "drift-check.timer enabled (preset)" systemctl is-enabled --quiet drift-check.timer
+check "drift-check alerts and recovers" bash -c 'systemctl cat drift-check.service | grep -qx "OnFailure=alert@%n.service" && systemctl cat drift-check.service | grep -qx "OnSuccess=recover@%n.service"'
+check "drift units pass systemd-analyze verify" systemd-analyze verify --man=no drift-check.service drift-check.timer
+check "drift schedule from host.toml" grep -q '^OnCalendar=' /usr/lib/systemd/system/drift-check.timer.d/gantry-schedule.conf
+check "checks library parses and defines all 13 checks" bash -c 'bash -n /usr/libexec/gantry/checks.sh && . /usr/libexec/gantry/checks.sh && for f in check_etc check_deployment check_var check_homes check_units check_kargs check_firewall check_sshd check_accounts check_selinux check_usr check_listeners check_setuid run_checks; do declare -F $f >/dev/null || exit 1; done'
+check "drift.conf names the admin and image" bash -c 'grep -q "^admin " /usr/share/gantry/drift.conf && grep -q "^image " /usr/share/gantry/drift.conf'
+check "sshd drop-in sets no AuthorizedKeysCommand" bash -c '! grep -qi AuthorizedKeysCommand /etc/ssh/sshd_config.d/40-gantry.conf'
 check "backup tools present" bash -c 'command -v tar && command -v age && command -v journalctl' 
 check "launch units pass systemd-analyze verify" systemd-analyze verify --man=no launch-sync.service launch-sync.timer launch-status.service launch-status.timer
 check "launch sync is documented"   bash -c 'launch help | grep -q "rollback --clear"'

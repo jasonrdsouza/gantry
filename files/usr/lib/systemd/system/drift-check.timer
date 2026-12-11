@@ -1,0 +1,12 @@
+# Starts drift-check.service on [drift] schedule (default daily), from a
+# rendered drop-in (drift-check.timer.d/gantry-schedule.conf). Persistent:
+# a missed run happens at the next boot.
+[Unit]
+Description=gantry drift check
+
+[Timer]
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target

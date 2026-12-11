@@ -1258,3 +1258,58 @@ own tmpfiles.d entry (samba ships `d /run/samba`).
 `/var` keeps its explicit cleanup on purpose: content there ships at first
 install and then never updates, so a package leaving something in `/var`
 is worth a failed check, not a silent mount.
+
+### D65. How the drift checks decide what's expected
+
+D59 set out the 13 checks. Running them against the real box decided how
+each one tells "from the image" apart from "done on the box":
+
+- **One owner per area.** Check 1 (`ostree admin config-diff`) leaves
+  the account files to 9, `/etc/systemd` to 5 and `/etc/selinux` to 10,
+  so a change is reported once, by the check that explains it best.
+- **Two kinds of allowlist.** Host decisions stay in `host.toml [drift]`
+  (secrets, machine-id, SSH host keys, the admin's dotfiles), rendered at
+  build into `/usr/share/gantry/drift.conf` as plain `key value` lines so
+  the shell never parses TOML. Facts about the image itself sit in
+  `checks.sh` with their reason: the installer's `fstab`, `locale.conf`
+  and `vconsole.conf`; systemd's and rpm-ostree's stamp files; the CA
+  bundle `update-ca-trust` regenerates at boot; openssh's host-key
+  migration stamp in `/var/lib`; launch's build cache (transient units
+  declare it, not unit files); Fedora's `/root/buildinfo`.
+- **SELinux compares sources, not the compiled policy.** ostree rebuilds
+  `/etc/selinux/targeted/policy/policy.*` (and `active/policy.kern`,
+  `commit_num`) at every deploy from the merged module store and
+  booleans, so those always differ from the image's copy. The sources
+  (`active/modules/`, `booleans.local`, `config`) are what's compared:
+  `semodule -i` or `setsebool -P` changes them. `semanage` isn't in the
+  image, and a runtime-only `setsebool` (no `-P`) isn't caught: it needs
+  root, and the next reboot undoes it.
+- **Runtime units are the ones in `/run/systemd/system`.** `systemctl
+  list-unit-files` reports bootc's generator units as "enabled-runtime",
+  which is normal. A `systemctl enable --runtime` or a unit file dropped
+  in `/run/systemd/system` is what's flagged; launch's rendered drop-in
+  directories there are expected.
+- **Kernel arguments** are the installer's keys (`BOOT_IMAGE`, `root`,
+  `rootflags`, `rw`, `boot`, `ostree`, `console`) plus anything in the
+  image's `kargs.d` (none so far).
+- **Firewall runtime vs permanent** ignores what the runtime listing adds
+  that isn't a rule: status words (`active`, `disabled`) and the bound
+  interface.
+- **Users** are the base image's (`/usr/etc/passwd`, ostree's pristine
+  copy) plus every `sysusers.d` user. Dynamic users (`launch-*`) come
+  from systemd, not `/etc/passwd`, so they're never counted. Password
+  checks print account names only.
+- **setuid/setgid: every filesystem, files only.** The spec's `find /
+  -xdev` would stop at `/`, but `/etc`, `/var` and `/boot` are separate
+  mounts here, so it would have checked almost nothing. The search
+  skips `/usr` (the image), `/sysroot` (the image's ostree objects), the
+  API filesystems and container image storage, whose setuid files only
+  work inside containers. Setgid directories (the journal's) are normal
+  and not files.
+- **The drift check prints findings only.** The alert quotes the unit's
+  last 50 journal lines, and roughly 40 `ok` lines would push the
+  findings out of the issue. verify-host prints every line.
+- **`AuthorizedKeysCommand none` is gone from the sshd drop-in.** It's
+  sshd's default, and setting it logged `No user for
+  AuthorizedKeysCommand specified` on every login. Check 8 asserts the
+  effective value instead, so nothing can set one unnoticed.

@@ -1,0 +1,24 @@
+# The daily drift check: /usr/libexec/gantry/drift-check runs the 13 host
+# checks in checks.sh (spec: Drift, D59) with read-only commands. Findings
+# go to the journal and fail the unit, so one alert issue lists them all;
+# the next clean run closes it. Run it now with
+# `sudo systemctl start drift-check` (or verify-host, which runs the same
+# checks plus its own).
+[Unit]
+Description=gantry drift check
+After=network-online.target firewalld.service
+OnFailure=alert@%n.service
+OnSuccess=recover@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/gantry/drift-check
+# Read-only everywhere. No PrivateTmp: check 13 looks for setuid files in
+# the real /tmp and /var/tmp. bootc status writes a probe file in $TMPDIR
+# (testing its SELinux type), so it gets its own runtime directory, emptied
+# when the run ends.
+ProtectSystem=strict
+ProtectHome=read-only
+NoNewPrivileges=yes
+RuntimeDirectory=drift-check
+Environment=TMPDIR=/run/drift-check

@@ -63,7 +63,9 @@ func Image(h *hostcfg.Host) []File {
 			strings.Join(h.Admin.SSHKeys, "\n") + "\n"},
 
 		// sshd uses the first value it reads for each keyword, and Fedora's
-		// own drop-in is 50-redhat.conf, so 40- wins.
+		// own drop-in is 50-redhat.conf, so 40- wins. No AuthorizedKeysCommand
+		// line: none is the default, and setting it logged an error on every
+		// login; the drift check asserts the effective value (check 8).
 		{Path: "etc/ssh/sshd_config.d/40-gantry.conf", Mode: 0o600, Content: header +
 			"PasswordAuthentication no\n" +
 			"KbdInteractiveAuthentication no\n" +
@@ -71,8 +73,7 @@ func Image(h *hostcfg.Host) []File {
 			"PubkeyAuthentication yes\n" +
 			"AuthenticationMethods publickey\n" +
 			"AllowUsers " + u + "\n" +
-			"AuthorizedKeysFile /" + KeysDir + "/%u.keys\n" +
-			"AuthorizedKeysCommand none\n"},
+			"AuthorizedKeysFile /" + KeysDir + "/%u.keys\n"},
 
 		// Subordinate IDs so the admin can run rootless podman
 		// (gantry-sandbox). sysusers doesn't create them, and setup ships
@@ -84,7 +85,7 @@ func Image(h *hostcfg.Host) []File {
 		{Path: "etc/sudoers.d/gantry-admin", Mode: 0o440, Content: header +
 			u + " ALL=(ALL) NOPASSWD: ALL\n"},
 	}
-	files = append(files, FirewallZone(h), Caddyfile(h), Journald(h), SyncTimer(h), BackupTimer(h))
+	files = append(files, FirewallZone(h), Caddyfile(h), Journald(h), SyncTimer(h), BackupTimer(h), DriftTimer(h), DriftConf(h))
 	if f, ok := RebootWindow(h); ok {
 		files = append(files, f)
 	}
