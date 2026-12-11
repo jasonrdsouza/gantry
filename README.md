@@ -60,7 +60,7 @@ host.toml (outside [[experiment]])     and each experiment's own repo/folder
 | `scripts/verify-host.sh` | Run on the box after any change; prints `ok`/`FAIL` per check. |
 | `scripts/ci/` | What the workflows run: fingerprint, image checks, smoke test, bump scripts, cleanup. |
 | `install/secrets.example` | The list of secrets (names, paths, formats, never values). |
-| `docs/` | `spec.md`, `decisions.md`, `acceptance.md` (evidence per criterion), `restore.md`. |
+| `docs/` | `spec.md`, `decisions.md`, `acceptance.md` (evidence per criterion), `restore.md`, `home-install.md` (the move home). |
 
 ## Day to day
 
@@ -175,10 +175,14 @@ Restoring, from one experiment's data to a whole box, is in
 | Locked out of SSH | Same serial console. Keys and the SSH config are in the image, so fix them in git. |
 | `host.toml` on `main` is invalid | The sync is rejected with an alert, and the last good config stays live. Fix it on `main`. |
 | A secret is lost | Re-place it (above). Its value is also in the latest backup. |
+| The box is stolen | Assume its secrets are exposed (with TPM unlock, a skilled thief can read the disk; `docs/home-install.md`). Revoke `alert-token` and `launch-repo-token` on GitHub, change the Caddy password, then rebuild from scratch with new ones. Backups are separately encrypted and safe. |
 | The box is gone | Rebuild from scratch (below), then `docs/restore.md` step 3b. |
 | Testing an image on the box | Build there and `bootc switch --transport containers-storage localhost/gantry:dev`; afterwards `bootc switch --enforce-container-sigpolicy ghcr.io/jasonrdsouza/gantry:stable`, reboot, and clean up (`podman image rm`, `podman system prune -af`, `rm -rf /var/tmp/gantry-src`). `verify-host` warns until you do. |
 
 ## Rebuild from scratch
+
+Moving to the home mini PC (disk encryption with the TPM, BIOS settings,
+the cutover) has its own runbook: [`docs/home-install.md`](docs/home-install.md).
 
 1. **Cloud side, GCP:** `docs/spec.md` → Appendix: GCP setup with gcloud. That covers
    the VM, the firewall rules (SSH from `ssh_from` only; 80/443 open), the

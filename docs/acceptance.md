@@ -4,7 +4,7 @@ The spec's acceptance criteria (docs/spec.md), each with its status and
 the evidence that shows it working, not just configured. Updated as
 milestones land. Milestone 8 filled in the rest and re-checked everything (2026-12-11).
 
-**Final pass, 2026-12-11** on `20261211.5e36fc0`: `verify-host` (81 checks, including the 13 drift checks) passes; the scheduled drift check passed both runs so far; three nightly backups finished; no alert issues open. Three criteria need the move home and are marked so: 1 (ISO install), 17 (fresh-host restore) and 19 (27-hour power-off).
+**Final pass, 2026-12-11** on `20261211.5e36fc0`: `verify-host` (81 checks, including the 13 drift checks) passes; the scheduled drift check passed both runs so far; three nightly backups finished; no alert issues open. Three criteria need the move home and are marked so: 1 (ISO install), 17 (fresh-host restore) and 19 (27-hour power-off); `docs/home-install.md` says where in the move each one is shown.
 
 Status: ✅ demonstrated · 🟡 partly demonstrated · ⏳ not yet (milestone shown)
 
