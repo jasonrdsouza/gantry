@@ -1313,3 +1313,42 @@ each one tells "from the image" apart from "done on the box":
   sshd's default, and setting it logged `No user for
   AuthorizedKeysCommand specified` on every login. Check 8 asserts the
   effective value instead, so nothing can set one unnoticed.
+
+## Milestone 7
+
+### D66. How toolchain-bump.yml behaves
+
+The spec sets the job: daily, newest Go 1.x and newest Node in the pinned
+line, a PR with auto-merge opened with BOT_TOKEN, a reminder issue 90
+days before the Node line's end of life. Details settled while building
+it:
+
+- **Logic in a script, the workflow thin.** `scripts/ci/toolchain-bump.sh`
+  does the work and runs anywhere (report-only without `--apply`), so it
+  was dry-run on the laptop before the workflow ever ran. It edits only
+  the `ARG` lines of the Containerfile's version block.
+- **Checksums from the publishers.** Go's from go.dev's release JSON,
+  Node's from the release's `SHASUMS256.txt`; the build checks each
+  tarball against them. (Cross-checked by hand for the first bump against
+  `dl.google.com`'s `.sha256` file.)
+- **One PR for both toolchains**, named after the target versions
+  (`bot/toolchains-go1.27.5-node26.15.0`): one build, one reboot, one
+  rebuild of the experiments. A newer release closes the superseded PR.
+- **Keeping a PR moving.** `main` requires branches to be up to date
+  before merging, so a bump PR overtaken by another merge would never
+  auto-merge; each daily run brings its open PR up to date.
+- **A failed build alerts.** build.yml reports failures only on `main`.
+  For the spec's "a failed build leaves the PR open and raises an
+  alert", the next daily run fails when its open PR has a failing check,
+  so the usual issue opens; it closes when the PR is fixed or closed.
+- **A PR closed by hand stays closed.** The run doesn't reopen versions
+  whose PR was closed unmerged; the next newer release opens a new one.
+- **Least privilege.** The bot token (Contents and Pull requests write)
+  only pushes the branch, opens the PR, enables auto-merge and updates the
+  branch. Reading, labelling and issues use the workflow's own token.
+- **Failures of scheduled workflows** go through `scripts/ci/report-run.sh`:
+  one issue per workflow, labelled `workflow-failed`, closed by the next
+  good run. fedora-version-check and cleanup use it too.
+- **The Node reminder** names the next LTS line from Node's own schedule.
+  From Node 27, every major line gets an LTS date, so the next line after
+  26 is 27.

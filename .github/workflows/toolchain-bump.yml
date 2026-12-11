@@ -1,0 +1,114 @@
+# Keeps Go and Node current (spec: CI workflows > toolchain-bump.yml, D66).
+# Daily: if go.dev or nodejs.org (within the pinned NODE_MAJOR) has a newer
+# release, open a PR that moves the Containerfile's version block, with
+# auto-merge on. The PR is opened with BOT_TOKEN so the build check runs on
+# it (PRs made with GITHUB_TOKEN don't trigger workflows); it merges itself
+# once the build passes, and the box follows on its normal update path.
+# Also opens one reminder issue when the Node line is within 90 days of end
+# of life. A failed run opens an issue; the next good run closes it.
+name: toolchain-bump
+
+on:
+  schedule:
+    - cron: "47 10 * * *" # daily, ~05:47 America/New_York, after the daily build
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: toolchain-bump
+
+jobs:
+  bump:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write # the Node end-of-life reminder, the PR label
+      pull-requests: write # labelling the bump PR
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ secrets.BOT_TOKEN }} # pushes the bump branch as the bot
+
+      - name: Find newer releases and edit the version block
+        id: bump
+        run: scripts/ci/toolchain-bump.sh --apply
+
+      - name: Open the bump PR, or keep an open one moving
+        if: steps.bump.outputs.changed == 'true'
+        env:
+          BOT: ${{ secrets.BOT_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # reads, labels; the bot opens and merges
+          TITLE: ${{ steps.bump.outputs.title }}
+          BRANCH: ${{ steps.bump.outputs.branch }}
+          BODY: ${{ steps.bump.outputs.body }}
+        run: |
+          set -euo pipefail
+          open=$(gh pr list --state open --head "$BRANCH" --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            # The spec's "a failed build leaves the PR open and raises an
+            # alert": build.yml reports only main, so this run does.
+            failed=$(gh pr view "$open" --json statusCheckRollup \
+              --jq '[.statusCheckRollup[] | select(.conclusion == "FAILURE") | .name] | join(", ")')
+            if [ -n "$failed" ]; then
+              echo "::error::bump PR #$open has failing checks ($failed); it stays open until fixed or closed"
+              exit 1
+            fi
+            # main requires branches to be up to date, so a PR that fell
+            # behind would never auto-merge; bring it up to date.
+            GH_TOKEN=$BOT gh pr update-branch "$open" 2>&1 || true
+            echo "PR #$open already open for these versions"
+            exit 0
+          fi
+          if [ -n "$(gh pr list --state closed --head "$BRANCH" --json number --jq '.[0].number // empty')" ]; then
+            echo "a PR for these versions was closed without merging; not reopening it"
+            exit 0
+          fi
+          git config user.name "gantry-bot"
+          git config user.email "gantry-bot@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -qam "$TITLE"
+          git push -q origin "$BRANCH"
+          url=$(GH_TOKEN=$BOT gh pr create --base main --head "$BRANCH" --title "$TITLE" --body "$BODY")
+          GH_TOKEN=$BOT gh pr merge --auto --merge "$url"
+          gh label create toolchain-bump --color 0E8A16 --description "opened by toolchain-bump.yml" --force >/dev/null
+          gh pr edit "$url" --add-label toolchain-bump
+          # Older bump PRs (for versions now superseded) would only conflict.
+          for n in $(gh pr list --state open --label toolchain-bump --json number,headRefName \
+                       --jq ".[] | select(.headRefName != \"$BRANCH\") | .number"); do
+            GH_TOKEN=$BOT gh pr close "$n" --delete-branch --comment "Superseded by $url"
+          done
+          echo "opened $url (auto-merge on)"
+
+      - name: Node end-of-life reminder
+        if: steps.bump.outputs.node_eol != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MSG: ${{ steps.bump.outputs.node_eol }}
+        run: |
+          set -euo pipefail
+          major=$(sed -nE 's/^ARG NODE_MAJOR=(.*)$/\1/p' Containerfile)
+          title="Node $major is near end of life"
+          if [ -z "$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')" ]; then
+            gh issue create --title "$title" --body "$(printf '%s\n' "$MSG" "" \
+              "Move NODE_MAJOR (and NODE_VERSION/NODE_SHA256) in the Containerfile's version block to the next LTS line, check the Node experiments build, and merge. toolchain-bump.yml only moves versions within the pinned line.")"
+          fi
+
+  report:
+    needs: bump
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RESULT: ${{ needs.bump.result }}
+      TITLE: toolchain-bump failed
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/ci/report-run.sh
