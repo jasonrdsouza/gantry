@@ -1,0 +1,116 @@
+# Watches for a new Fedora release (spec: CI workflows >
+# fedora-version-check.yml, D14, D67). Weekly: if Bodhi lists a released
+# Fedora newer than FEDORA_MAJOR and its fedora-bootc image exists, open
+# one "Fedora N available" issue with the upgrade checklist, and a PR that
+# moves FEDORA_MAJOR. The PR's build is the test; merging it is Jason's
+# call (no auto-merge), and the box follows only after that. The issue is
+# labelled urgent once the pin trails by two releases (Fedora's end of life
+# comes about four weeks after release N+2). A failed run opens an issue;
+# the next good run closes it.
+name: fedora-version-check
+
+on:
+  schedule:
+    - cron: "17 11 * * 1" # Mondays, ~06:17 America/New_York
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Branch to read the pin from and open the PR against (testing only; main otherwise)
+        default: main
+
+permissions: {}
+
+concurrency:
+  group: fedora-version-check
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write # labelling the PR
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # issues, labels; the bot opens the PR
+      BOT: ${{ secrets.BOT_TOKEN }}
+      BASE: ${{ inputs.base || 'main' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.base || 'main' }}
+          token: ${{ secrets.BOT_TOKEN }} # pushes the bump branch as the bot
+
+      - name: Compare the pin with Fedora's current releases
+        id: check
+        run: scripts/ci/fedora-version-check.sh --apply
+
+      - name: Open (or update) the issue and the bump PR
+        if: steps.check.outputs.changed == 'true'
+        env:
+          N: ${{ steps.check.outputs.newest }}
+          PINNED: ${{ steps.check.outputs.pinned }}
+          BEHIND: ${{ steps.check.outputs.behind }}
+          URGENT: ${{ steps.check.outputs.urgent }}
+        run: |
+          set -euo pipefail
+          title="Fedora $N available"
+          branch="bot/fedora-$N"
+          [ "$BASE" = main ] || branch="$branch-on-$BASE"
+          gh label create fedora-upgrade --color 1D76DB --description "opened by fedora-version-check.yml" --force >/dev/null
+          gh label create urgent --color D93F0B --description "needs attention soon" --force >/dev/null
+
+          issue=$(gh issue list --state open --label fedora-upgrade --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ -z "$issue" ]; then
+            cat > "$RUNNER_TEMP/issue.md" <<BODY
+          Fedora $N is released and \`quay.io/fedora/fedora-bootc:$N\` exists. The image is pinned to $PINNED ($BEHIND behind).
+
+          The bump PR (linked below) moves \`FEDORA_MAJOR\`; its build is the first test. Nothing reaches the box until it's merged.
+
+          - [ ] Skim the Fedora $N change set for what gantry relies on: bootc, rpm-ostree/ostree, podman, systemd, firewalld, openssh, SELinux policy, Caddy.
+          - [ ] The PR's build passes (lint, image checks, smoke test).
+          - [ ] Test on the box: build the PR branch there, \`bootc switch --transport containers-storage localhost/gantry:dev\`, reboot, run \`verify-host.sh\` (it includes the drift checks), check \`launch ls\` and the status page.
+          - [ ] Switch back to \`:stable\` and merge the PR; the box updates on its timer. Run \`verify-host.sh\` again.
+          - [ ] The previous major's tag (\`gantry:$PINNED\`) stays as the escape hatch: \`bootc switch ghcr.io/jasonrdsouza/gantry:$PINNED\`.
+          - [ ] Close this issue.
+          BODY
+            url=$(gh issue create --title "$title" --label fedora-upgrade --body-file "$RUNNER_TEMP/issue.md")
+            issue=${url##*/}
+          fi
+          # Label and explain once, not every week.
+          if [ "$URGENT" = true ] && ! gh issue view "$issue" --json labels --jq '.labels[].name' | grep -qx urgent; then
+            gh issue edit "$issue" --add-label urgent
+            gh issue comment "$issue" --body "The pin is $BEHIND releases behind Fedora $N; Fedora $PINNED reaches end of life about four weeks after Fedora $((PINNED + 2)) ships." >/dev/null
+          fi
+
+          pr=$(gh pr list --state open --head "$branch" --json number --jq '.[0].number // empty')
+          if [ -n "$pr" ]; then echo "PR #$pr already open; issue #$issue"; exit 0; fi
+          git config user.name "gantry-bot"
+          git config user.email "gantry-bot@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -qam "Fedora $N: move FEDORA_MAJOR from $PINNED"
+          git push -q origin "$branch"
+          prurl=$(GH_TOKEN=$BOT gh pr create --base "$BASE" --head "$branch" --title "Fedora $N: move FEDORA_MAJOR from $PINNED" --body "$(printf '%s\n' \
+            "Opened by fedora-version-check.yml. Tracking issue, with the upgrade checklist: #$issue" "" \
+            "Moves \`FEDORA_MAJOR\` from $PINNED to $N. This PR's build is the first test. It doesn't merge itself: merging is the decision to upgrade, and the box follows only after that.")")
+          gh pr edit "$prurl" --add-label fedora-upgrade
+          gh issue comment "$issue" --body "Bump PR: $prurl" >/dev/null
+          echo "issue #$issue, PR $prurl"
+
+  report:
+    needs: check
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RESULT: ${{ needs.check.result }}
+      TITLE: fedora-version-check failed
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/ci/report-run.sh
