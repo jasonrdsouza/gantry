@@ -1437,6 +1437,14 @@ to install day (spec: Move home). Users and SSH keys are in the image.
 After first boot the box tracks `:stable` and updates itself, so an older
 ISO still installs a current box.
 
+**Pinned by digest.** The builder is pinned to the 2026-11-24 image, not
+`:latest`: the 2026-12-07 image's rpm (4.19.1.1-30, from CentOS Stream
+10) can't read one Fedora 45 package (`adwaita-mono-fonts`), so every
+Fedora 45 ISO build fails (osbuild/image-builder#2879,
+rpm-software-management/rpm#4413). Our first run hit exactly that. Move
+the pin to a newer image once a fixed rpm ships; the PR that does it
+runs the workflow, so the new pin is proven first.
+
 If bootc-image-builder disappears before the move, the fallback is a stock
 Fedora network-install ISO with a kickstart using Anaconda's `bootc`
 command against `ghcr.io/jasonrdsouza/gantry:stable`: no ISO to build,

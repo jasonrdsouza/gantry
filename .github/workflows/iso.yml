@@ -22,8 +22,13 @@ permissions: {}
 env:
   IMAGE: ghcr.io/jasonrdsouza/gantry:stable
   # Deprecated upstream in favour of image-builder, whose replacement
-  # (generic-iso) needs a hand-built installer image (D69).
-  BIB: quay.io/centos-bootc/bootc-image-builder:latest
+  # (generic-iso) needs a hand-built installer image (D69). Pinned by
+  # digest, so a new upstream image can't break this overnight: the
+  # 2026-12-07 image's rpm can't read a Fedora 45 package
+  # (osbuild/image-builder#2879, rpm-software-management/rpm#4413); this is
+  # the 2026-11-24 image. Move the pin once a fixed image is out (this
+  # workflow runs on PRs that change it, so the new pin is proven first).
+  BIB: quay.io/centos-bootc/bootc-image-builder@sha256:a829b782ecee4764edcac472d5672a76f20002143618fcfbd17dc1cc7319e642 # 2026-11-24
 
 jobs:
   iso:
@@ -59,7 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p output
-          sudo podman run --rm --privileged --pull=newer \
+          sudo podman run --rm --privileged \
             --security-opt label=type:unconfined_t \
             -v ./output:/output \
             -v /var/lib/containers/storage:/var/lib/containers/storage \
