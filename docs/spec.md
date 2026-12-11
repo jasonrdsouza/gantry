@@ -194,6 +194,8 @@ Jason has already settled most of the design. Confirm the decided items in one p
     ├── fedora-version-check.yml
     ├── cleanup.yml
     ├── heartbeat-check.yml
+    ├── iso.yml
+    ├── pins-check.yml
     └── toolchain-bump.yml
 ```
 
@@ -437,6 +439,10 @@ Five workflows, plus the manual `signature-test.yml` (D41). Scheduled runs fail 
 ### Dependabot
 
 - Weekly PRs for the GitHub Actions the workflows pin by SHA and for the Go modules in this repo, reviewed and merged by hand (D68).
+
+### pins-check.yml
+
+- Weekly reminders for what ages without anything failing (D70): one issue 30 days before `BOT_TOKEN` expires, and one when cosign or bootc-image-builder, the two pins no bot moves, has a newer upstream release. Each closes itself once it's dealt with.
 
 ### heartbeat-check.yml
 

@@ -1,0 +1,52 @@
+# Reminders for what ages without anything failing (D70): BOT_TOKEN's
+# expiry, and the two pins no bot moves (cosign, bootc-image-builder).
+# Weekly: opens one `reminder` issue per thing needing a person, closes it
+# once that's done. Everything else pinned already moves on its own: action
+# SHAs and Go modules (Dependabot), Go and Node (toolchain-bump.yml), Fedora
+# (fedora-version-check.yml). A failed run opens an issue; the next good run
+# closes it. On a PR that changes it, it runs as a dry run.
+name: pins-check
+
+on:
+  schedule:
+    - cron: "41 11 * * 1" # Mondays, ~06:41 America/New_York
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/pins-check.yml, scripts/ci/pins-check.sh]
+
+permissions: {}
+
+concurrency:
+  group: pins-check
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      BOT: ${{ secrets.BOT_TOKEN }} # only read, for its expiry header
+      DRY_RUN: ${{ github.event_name == 'pull_request' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/ci/pins-check.sh
+
+  report:
+    needs: check
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RESULT: ${{ needs.check.result }}
+      TITLE: pins-check failed
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/ci/report-run.sh
