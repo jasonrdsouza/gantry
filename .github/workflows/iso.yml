@@ -4,18 +4,20 @@
 # write it to a USB stick. Nothing is published; the artifact expires.
 #
 # The ISO is bootc-image-builder's anaconda-iso: an Anaconda installer with
-# the signed :stable image inside, so the install needs no network. Disk
-# layout (and "Encrypt my data") is chosen in the installer; users and SSH
-# keys are already in the image. After its first boot the box tracks
+# the signed :stable image inside, so the install needs no network.
+# install/iso-config.toml replaces the builder's default kickstart, which
+# wipes every disk unasked: the disk and "Encrypt my data" are chosen in
+# Anaconda, and the box enforces signatures from its first update. Users and
+# SSH keys are already in the image. After its first boot the box tracks
 # :stable and updates itself like any other, so an ISO built today stays
 # usable.
 name: iso
 
 on:
   workflow_dispatch:
-  # Also on PRs that change this file, so an edit is proven before merge.
+  # Also on PRs that change it or its config, so an edit is proven before merge.
   pull_request:
-    paths: [.github/workflows/iso.yml]
+    paths: [.github/workflows/iso.yml, install/iso-config.toml]
 
 permissions: {}
 
@@ -67,6 +69,7 @@ jobs:
           sudo podman run --rm --privileged \
             --security-opt label=type:unconfined_t \
             -v ./output:/output \
+            -v ./install/iso-config.toml:/config.toml:ro \
             -v /var/lib/containers/storage:/var/lib/containers/storage \
             "$BIB" --type anaconda-iso --rootfs btrfs "$IMAGE"
           iso=$(sudo find output -name '*.iso' | head -1)
@@ -97,9 +100,16 @@ jobs:
             -extract /osbuild-base.ks "$d/osbuild-base.ks" >/dev/null 2>&1
           echo "== /container/index.json"; jq -c '.manifests[] | {digest, annotations}' "$d/index.json"
           for ks in osbuild.ks osbuild-base.ks; do echo "== /$ks"; grep -v '^[[:space:]]*$' "$d/$ks"; done
-          grep -qE '^(ostreecontainer|bootc) .*container' "$d"/osbuild*.ks \
-            || { echo "the kickstart doesn't install from the embedded container" >&2; exit 1; }
-          echo "ok: payload in /container, kickstart installs from it"
+          ks=$(cat "$d"/osbuild*.ks)
+          grep -qE '^(ostreecontainer|bootc) .*container' <<< "$ks" \
+            || { echo "FAIL: the kickstart doesn't install from the embedded container" >&2; exit 1; }
+          # Never wipe disks unasked: the disk and encryption are chosen in
+          # Anaconda's storage screen (install/iso-config.toml).
+          if grep -qE '^(clearpart|autopart|zerombr|part|reqpart)( |$)' <<< "$ks"; then
+            echo "FAIL: the kickstart partitions on its own" >&2; exit 1; fi
+          grep -q -- '--enforce-container-sigpolicy' <<< "$ks" \
+            || { echo "FAIL: the installed box wouldn't enforce signatures" >&2; exit 1; }
+          echo "ok: payload in /container; no automatic partitioning; signatures enforced from the first update"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
