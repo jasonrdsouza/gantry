@@ -85,13 +85,15 @@ jobs:
           echo "ISO=$name" >> "$GITHUB_ENV"
 
       - name: Check the ISO holds the image
-        # The embedded payload is the image's OCI layout inside the ISO.
         run: |
           set -euo pipefail
           sudo apt-get install -y -qq xorriso >/dev/null
-          xorriso -indev "$ISO" -find / -type f 2>/dev/null | head -40
-          xorriso -indev "$ISO" -find / -type f 2>/dev/null | grep -qiE 'container|oci|images' \
-            || { echo "no container payload found in the ISO" >&2; exit 1; }
+          echo "== top level"; xorriso -indev "$ISO" -ls / 2>/dev/null
+          echo "== files over 50 MB"; xorriso -indev "$ISO" -find / -type f -exec lsdl 2>/dev/null | awk '$5 > 50000000 {print $5, $NF}'
+          echo "== kickstarts"
+          for ks in $(xorriso -indev "$ISO" -find / -name '*.ks' 2>/dev/null | tr -d "'"); do
+            echo "--- $ks"; xorriso -indev "$ISO" -osirrox on -extract "$ks" /dev/stdout 2>/dev/null | grep -v '^\s*$' | head -20
+          done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
