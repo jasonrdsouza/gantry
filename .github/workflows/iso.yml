@@ -1,0 +1,98 @@
+# Builds the installer ISO for a new box (spec: Install and bring-up, D69).
+# Run by hand shortly before an install, download the ISO from the
+# run's artifacts (`gh run download <run-id> -n gantry-installer-iso`), and
+# write it to a USB stick. Nothing is published; the artifact expires.
+#
+# The ISO is bootc-image-builder's anaconda-iso: an Anaconda installer with
+# the signed :stable image inside, so the install needs no network. Disk
+# layout (and "Encrypt my data") is chosen in the installer; users and SSH
+# keys are already in the image. After its first boot the box tracks
+# :stable and updates itself like any other, so an ISO built today stays
+# usable.
+name: iso
+
+on:
+  workflow_dispatch:
+  # Also on PRs that change this file, so an edit is proven before merge.
+  pull_request:
+    paths: [.github/workflows/iso.yml]
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/jasonrdsouza/gantry:stable
+  # Deprecated upstream in favour of image-builder, whose replacement
+  # (generic-iso) needs a hand-built installer image (D69).
+  BIB: quay.io/centos-bootc/bootc-image-builder:latest
+
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Make room
+        # The image, the builder and the ISO need ~10 GB; the runner's
+        # preinstalled SDKs aren't used here.
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache
+          df -h /
+
+      - name: Copy :stable into root's container storage, verifying its signature
+        # With the box's own policy.json and registries.d, so the ISO can only
+        # hold an image the box itself would accept (D40, D41).
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          jq --arg k "$PWD/files/usr/share/gantry/cosign.pub" \
+            '(.transports.docker["ghcr.io/jasonrdsouza/gantry"][0].keyPath) = $k' \
+            files/usr/share/containers/policy.json > "$tmp/policy.json"
+          mkdir "$tmp/registries.d"
+          cp files/usr/share/containers/registries.d/gantry.yaml "$tmp/registries.d/"
+          sudo skopeo copy --policy "$tmp/policy.json" --registries.d "$tmp/registries.d" --src-no-creds \
+            "docker://$IMAGE" "containers-storage:$IMAGE"
+          sudo podman image inspect "$IMAGE" --format '{{index .Labels "org.opencontainers.image.version"}} {{.Digest}}' | tee "$RUNNER_TEMP/image.txt"
+
+      - name: Build the installer ISO
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          sudo podman run --rm --privileged --pull=newer \
+            --security-opt label=type:unconfined_t \
+            -v ./output:/output \
+            -v /var/lib/containers/storage:/var/lib/containers/storage \
+            "$BIB" --type anaconda-iso --rootfs btrfs "$IMAGE"
+          iso=$(sudo find output -name '*.iso' | head -1)
+          [ -n "$iso" ] || { echo "no ISO produced" >&2; exit 1; }
+          read -r version digest < "$RUNNER_TEMP/image.txt"
+          name="gantry-$version-installer.iso"
+          sudo mv "$iso" "$name" && sudo chown "$(id -u)" "$name"
+          sha256sum "$name" | tee "$name.sha256"
+          {
+            echo "### Installer ISO"
+            echo "- image: \`$IMAGE\` version \`$version\` (\`$digest\`), signature verified"
+            echo "- file: \`$name\`, $(du -h "$name" | cut -f1)"
+            echo "- sha256: \`$(cut -d' ' -f1 "$name.sha256")\`"
+            echo "- download: \`gh run download $GITHUB_RUN_ID -n gantry-installer-iso\` (kept 7 days)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "ISO=$name" >> "$GITHUB_ENV"
+
+      - name: Check the ISO holds the image
+        # The embedded payload is the image's OCI layout inside the ISO.
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq xorriso >/dev/null
+          xorriso -indev "$ISO" -find / -type f 2>/dev/null | head -40
+          xorriso -indev "$ISO" -find / -type f 2>/dev/null | grep -qiE 'container|oci|images' \
+            || { echo "no container payload found in the ISO" >&2; exit 1; }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gantry-installer-iso
+          path: |
+            ${{ env.ISO }}
+            ${{ env.ISO }}.sha256
+          retention-days: 7
+          compression-level: 0 # an ISO is already compressed
