@@ -433,7 +433,11 @@ Five workflows, plus the manual `signature-test.yml` (D41). Scheduled runs fail 
 
 ### cleanup.yml
 
-- Monthly. Delete untagged image versions older than 30 days. Always keep the last 10 tagged versions so a rollback target exists.
+- Monthly. Delete untagged image versions older than 30 days, and tagged ones older than 30 days except the last 10 tagged and anything tagged `stable` or a Fedora major, so a rollback target exists. Delete the throwaway `:sigtest`, and each signature along with its image (D68).
+
+### Dependabot
+
+- Weekly PRs for the GitHub Actions the workflows pin by SHA and for the Go modules in this repo, reviewed and merged by hand (D68).
 
 ### heartbeat-check.yml
 

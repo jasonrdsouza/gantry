@@ -1352,3 +1352,33 @@ it:
 - **The Node reminder** names the next LTS line from Node's own schedule.
   From Node 27, every major line gets an LTS date, so the next line after
   26 is 27.
+
+### D68. What cleanup.yml deletes, and Dependabot for this repo
+
+**Cleanup.** The spec says to delete untagged versions older than 30 days
+and always keep the last 10 tagged. Every published build adds a
+`sha-<commit>` tag, so read literally, tagged versions would pile up
+forever. The rules (`scripts/ci/cleanup.sh`, dry run unless `--delete`):
+
+- untagged versions over 30 days old go (the spec's rule);
+- tagged images over 30 days old go too, except the newest 10 tagged and
+  anything tagged `stable` or with a bare Fedora major (`45`, the escape
+  hatch after a major bump), so a rollback target always exists;
+- the throwaway `:sigtest` image (D41) goes on every run;
+- a signature (`sha256-<digest>.sig`, cosign's legacy tag format, D15)
+  goes exactly when the image it signs goes, so no kept image loses its
+  signature and no signature outlives its image.
+
+The scheduled run deletes; a manual run prints the plan unless asked to
+delete. The box never needs a registry copy of an old image to roll back
+(`bootc rollback` uses the previous deployment on disk); the kept tags
+are for switching to a known build on purpose.
+
+**Dependabot** (`.github/dependabot.yml`), weekly and grouped into one PR
+per ecosystem: the GitHub Actions the workflows use, pinned by commit SHA
+so they'd otherwise never move, and the Go modules of `launch` and the
+status experiment. These are reviewed and merged by hand, not
+auto-merged: an action runs with the workflow's permissions, so a change
+to one is a supply-chain change. The spec only mentioned Dependabot for
+experiment repos; this covers what the OS repo itself pins. Go, Node and
+Fedora are left to toolchain-bump.yml and fedora-version-check.yml.
