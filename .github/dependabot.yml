@@ -1,0 +1,23 @@
+# Weekly update PRs for what this repo pins itself (D68): the GitHub
+# Actions its workflows use (pinned by commit SHA, so they never move on
+# their own) and the Go modules of launch and the status experiment.
+# Reviewed and merged by hand: an action is code that runs with the
+# workflow's permissions, so a change to one is a supply-chain change.
+# Go and Node themselves are moved by toolchain-bump.yml, and Fedora by
+# fedora-version-check.yml.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: gomod
+    directories: [/launch, /experiments/status]
+    schedule:
+      interval: weekly
+    groups:
+      go-modules:
+        patterns: ["*"]

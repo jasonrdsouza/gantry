@@ -1,0 +1,57 @@
+# Prunes old image versions on GHCR (spec: CI workflows > cleanup.yml, D68).
+# Monthly. The rules are in scripts/ci/cleanup.sh: the throwaway :sigtest,
+# untagged versions over 30 days old, and tagged ones over 30 days old
+# except the newest 10 and anything tagged stable or a Fedora major; each
+# signature goes with its image. Run by hand it's a dry run unless asked.
+# A failed run opens an issue; the next good run closes it.
+name: cleanup
+
+on:
+  schedule:
+    - cron: "29 12 3 * *" # the 3rd of each month, ~07:29 America/New_York
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: Delete (otherwise only print the plan)
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: cleanup
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write # list and delete package versions
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prune
+        run: |
+          if [ "${{ github.event_name }}" = schedule ] || [ "${{ inputs.delete }}" = true ]; then
+            scripts/ci/cleanup.sh --delete
+          else
+            scripts/ci/cleanup.sh
+          fi
+
+  report:
+    needs: cleanup
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RESULT: ${{ needs.cleanup.result }}
+      TITLE: cleanup failed
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/ci/report-run.sh
