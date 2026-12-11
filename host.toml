@@ -16,7 +16,7 @@ ssh_keys = [                    # public keys only; sshd reads only these
 
 [updates]
 image = "ghcr.io/jasonrdsouza/gantry:stable"
-reboot_window = ""              # empty while iterating (D10); later "04:00-05:00"
+reboot_window = "05:00-07:00"   # update reboots only in this window, after the 03:30 backup and ~04:23 daily build (D10)
 max_image_age_days = 7          # alert if a newer :stable has gone unapplied this long (D35)
 
 [caddy]
