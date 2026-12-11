@@ -14,11 +14,11 @@
 # Checksums are for the linux amd64 tarballs from go.dev and nodejs.org.
 # ---------------------------------------------------------------------------
 ARG FEDORA_MAJOR=45
-ARG GO_VERSION=1.27.4
-ARG GO_SHA256=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+ARG GO_VERSION=1.27.5
+ARG GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 ARG NODE_MAJOR=26
-ARG NODE_VERSION=26.13.1
-ARG NODE_SHA256=5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864
+ARG NODE_VERSION=26.15.0
+ARG NODE_SHA256=8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6
 # Set by CI to <date>.<short sha>; never a secret (no secrets as build args).
 ARG IMAGE_VERSION=dev
 
