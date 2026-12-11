@@ -186,7 +186,6 @@ Jason has already settled most of the design. Confirm the decided items in one p
 │   ├── usr/lib/sysusers.d/<slug>.conf   # service users
 │   └── etc/                   # only drop-ins for software that reads /etc alone (sshd_config.d, sudoers.d)
 ├── install/
-│   ├── image-builder.toml     # install-time disk options only; users and keys come from host.toml
 │   └── secrets.example        # secret names, paths, owners; no values
 ├── scripts/
 │   └── verify-host.sh         # run on the box after install or upgrade; runs the image's checks.sh
@@ -496,7 +495,7 @@ GHCR needs almost no setup: the workflow's built-in token publishes, and a publi
 Bring the box up directly on a GCP VM, which doubles as the test box. The home mini PC comes later and is installed from the same image.
 
 1. **Bring-up happens on the GCP VM itself, with no local VMs.** The VM is cattle, so it doubles as the test box. Until bring-up is done, the agent iterates with bootc's documented local-build flow: on the VM, `podman build` the repo, then `bootc switch --transport containers-storage localhost/gantry:dev` and reboot. Signature enforcement stays off during this phase, because local images aren't signed. Run `scripts/verify-host.sh` after each change. When everything passes, rehearse an update and a rollback, then do the real switch to `ghcr.io/jasonrdsouza/gantry:stable` with `--enforce-container-sigpolicy`. From then on, the box only follows the normal pipeline. Lockout recovery is the serial console's boot menu (boot the previous deployment); the worst case is recreating the VM, re-placing secrets and restoring a backup.
-2. **Installer ISO.** Use image-builder (bootc-image-builder has been merged into it and archived) with `--type anaconda-iso`. The admin user and SSH keys come from `host.toml` inside the image, so the install-time config only covers disk options. Write the ISO to a USB stick.
+2. **Installer ISO.** Run the manual `iso.yml` workflow: bootc-image-builder `--type anaconda-iso` on the signed `:stable` (image-builder, its successor, has no equivalent type yet; D69). Download the ISO from the run and write it to a USB stick. The admin user and SSH keys come from `host.toml` inside the image; disk layout and encryption are chosen in the installer.
 3. **BIOS.** Secure Boot on, USB first in the boot order for the install, power-on after AC loss (so it recovers from outages), fast boot on.
 4. **Install** to the OS disk. Get Jason's explicit yes before wiping any disk.
 5. **First boot.** SSH in and check that `bootc status` shows the GHCR `stable` image. If the ISO was built from another reference, run `bootc switch ghcr.io/jasonrdsouza/<slug>:stable`.

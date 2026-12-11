@@ -1402,3 +1402,60 @@ auto-merged: an action runs with the workflow's permissions, so a change
 to one is a supply-chain change. The spec only mentioned Dependabot for
 experiment repos; this covers what the OS repo itself pins. Go, Node and
 Fedora are left to toolchain-bump.yml and fedora-version-check.yml.
+
+## Milestone 8
+
+### D69. The installer ISO: bootc-image-builder's anaconda-iso, from a manual workflow
+
+The spec said to build the ISO with image-builder `--type anaconda-iso`.
+osbuild's docs (read 2026-12-11) say otherwise:
+
+- `anaconda-iso` is a bootc-image-builder type. bootc-image-builder is
+  deprecated in favour of image-builder, but its ISOs are "still used and
+  maintained"; image-builder itself doesn't offer the type.
+- image-builder's replacement, `generic-iso`, takes an *installer* image
+  that you build: a Containerfile with Anaconda and its dependencies, a
+  boot menu (`iso.yaml`), a kickstart and several setup steps, with
+  examples only for rawhide.
+- image-builder can't yet create LUKS layouts for bootable containers;
+  the spec wants TPM-unlocked encryption at home.
+
+Jason chose the legacy route: `.github/workflows/iso.yml`, run by hand
+shortly before an install, runs bootc-image-builder `--type anaconda-iso`
+on the signed `:stable` and attaches the ISO to the run for 7 days.
+Nothing is published, and it never runs on a schedule. Before building,
+the image is copied into local storage by skopeo under the box's own
+signature policy, so the ISO can only contain an image the box would
+accept. The workflow also runs on PRs that change it, so an edit is
+proven before merge.
+
+The ISO is self-contained (no network needed to install). Users and SSH
+keys are in the image; the one install-time file is
+`install/iso-config.toml`, a kickstart for Anaconda. It's needed because
+bootc-image-builder's default kickstart runs `clearpart --all` and
+`autopart` (booting the stick would wipe every disk in the machine without
+asking) and points the installed box at `:stable` without signature
+enforcement. Ours has no storage commands, so Anaconda stops at its storage
+screen, where the disk and "Encrypt my data" are chosen (the encryption
+decision belongs to install day; spec: Move home), sets the time zone, and
+switches with `--enforce-container-sigpolicy`. The builder still includes
+its base kickstart, whose own `%post` switches without enforcement, but
+ours runs after it, so ours wins. The workflow fails if the kickstart ever
+partitions on its own or lacks the enforcing switch. Whether Anaconda stops
+at the storage screen as intended is shown only on install day
+(criterion 1). After first boot the box tracks `:stable` and updates
+itself, so an older ISO still installs a current box.
+
+**Pinned by digest.** The builder is pinned to the 2026-11-24 image, not
+`:latest`: the 2026-12-07 image's rpm (4.19.1.1-30, from CentOS Stream
+10) can't read one Fedora 45 package (`adwaita-mono-fonts`), so every
+Fedora 45 ISO build fails (osbuild/image-builder#2879,
+rpm-software-management/rpm#4413). Our first run hit exactly that. Move
+the pin to a newer image once a fixed rpm ships; the PR that does it
+runs the workflow, so the new pin is proven first.
+
+If bootc-image-builder disappears before the move, the fallback is a stock
+Fedora network-install ISO with a kickstart using Anaconda's `bootc`
+command against `ghcr.io/jasonrdsouza/gantry:stable`: no ISO to build,
+but unproven until install day. The boot test of whichever route is used
+is criterion 1, at the move home.

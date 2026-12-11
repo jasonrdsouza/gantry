@@ -1,0 +1,23 @@
+# Install-time config for the installer ISO (iso.yml, D69), read by
+# bootc-image-builder. Users, SSH keys and everything else come from the
+# image; this only shapes what Anaconda does.
+#
+# Without it, bootc-image-builder's default kickstart runs `clearpart --all`
+# and `autopart`: booting the USB stick would wipe every disk in the machine
+# without asking. With no storage commands here, Anaconda stops at its
+# storage screen instead, where the disk and "Encrypt my data" (LUKS) are
+# chosen (spec: Move home).
+[customizations.installer.kickstart]
+contents = """
+lang en_US.UTF-8
+keyboard us
+timezone America/New_York --utc
+network --device=link --bootproto=dhcp --onboot=on --activate
+rootpw --lock
+
+%post --erroronfail
+set -e
+# Follow the signed :stable from the first update on, verified (D40).
+bootc switch --mutate-in-place --enforce-container-sigpolicy --transport registry ghcr.io/jasonrdsouza/gantry:stable
+%end
+"""
