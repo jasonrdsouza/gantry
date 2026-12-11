@@ -1352,3 +1352,24 @@ it:
 - **The Node reminder** names the next LTS line from Node's own schedule.
   From Node 27, every major line gets an LTS date, so the next line after
   26 is 27.
+
+### D67. How fedora-version-check.yml behaves
+
+- **Released and published.** The target is the newest major in Bodhi's
+  current releases (D14) that also has a `quay.io/fedora/fedora-bootc`
+  tag (`skopeo list-tags`). A release whose bootc image isn't out yet is
+  reported and waits for a later run.
+- **An issue and a PR, no auto-merge.** "Fedora N available" carries the
+  upgrade checklist (what to skim, test on the box with a local build,
+  merge, the old major's tag as the escape hatch). The PR, opened with
+  BOT_TOKEN so its build runs, only moves `FEDORA_MAJOR`; its build is the
+  first test, and merging it is the decision to upgrade. Neither uses a
+  closing keyword: the issue closes when the checklist is done.
+- **Urgent once.** At two majors behind, the issue gets the `urgent` label
+  and one comment saying why; later weekly runs don't repeat it.
+- **Idempotent.** A later run finds the open issue and PR (by title and
+  branch) and leaves them alone.
+- **A `base` input for testing.** Run by hand, it can read the pin from
+  another branch and open its PR against that branch, so the issue, PR
+  and urgent paths can be shown while `main` is current, without touching
+  `main`. Scheduled runs always use `main`.
