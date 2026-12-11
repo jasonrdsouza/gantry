@@ -190,8 +190,10 @@ Restoring, from one experiment's data to a whole box, is in
      D24/D25 cover the btrfs and cleanup details).
    - **On hardware:** run the `iso` workflow (Actions → iso → Run
      workflow), `gh run download <run> -n gantry-installer-iso`, and write
-     the ISO to a USB stick. The installer holds the signed image; pick the
-     disk, and encryption, in its storage screen.
+     the ISO to a USB stick. The installer holds the signed image and
+     installs without a network. It stops at its storage screen to ask for
+     the disk, and whether to encrypt it (`install/iso-config.toml`); nothing
+     is wiped without that choice.
 3. **First boot:** SSH in as the admin. If `bootc status` doesn't show
    `ghcr.io/jasonrdsouza/gantry:stable` with signature `containerPolicy`, run
    `sudo bootc switch --enforce-container-sigpolicy ghcr.io/jasonrdsouza/gantry:stable`

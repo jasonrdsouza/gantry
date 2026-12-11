@@ -1429,13 +1429,22 @@ signature policy, so the ISO can only contain an image the box would
 accept. The workflow also runs on PRs that change it, so an edit is
 proven before merge.
 
-The ISO is self-contained (no network needed to install). Disk layout,
-including "Encrypt my data", is chosen in Anaconda's storage screen, so
-there's no `image-builder.toml` after all: the only install-time options
-the spec put there were disk options, and the encryption decision belongs
-to install day (spec: Move home). Users and SSH keys are in the image.
-After first boot the box tracks `:stable` and updates itself, so an older
-ISO still installs a current box.
+The ISO is self-contained (no network needed to install). Users and SSH
+keys are in the image; the one install-time file is
+`install/iso-config.toml`, a kickstart for Anaconda. It's needed because
+bootc-image-builder's default kickstart runs `clearpart --all` and
+`autopart` (booting the stick would wipe every disk in the machine without
+asking) and points the installed box at `:stable` without signature
+enforcement. Ours has no storage commands, so Anaconda stops at its storage
+screen, where the disk and "Encrypt my data" are chosen (the encryption
+decision belongs to install day; spec: Move home), sets the time zone, and
+switches with `--enforce-container-sigpolicy`. The builder still includes
+its base kickstart, whose own `%post` switches without enforcement, but
+ours runs after it, so ours wins. The workflow fails if the kickstart ever
+partitions on its own or lacks the enforcing switch. Whether Anaconda stops
+at the storage screen as intended is shown only on install day
+(criterion 1). After first boot the box tracks `:stable` and updates
+itself, so an older ISO still installs a current box.
 
 **Pinned by digest.** The builder is pinned to the 2026-11-24 image, not
 `:latest`: the 2026-12-07 image's rpm (4.19.1.1-30, from CentOS Stream
