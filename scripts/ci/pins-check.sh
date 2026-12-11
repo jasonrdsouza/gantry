@@ -97,7 +97,7 @@ read -r ref pin_date < <(sed -nE 's/^ *BIB: *([^ ]+@sha256:[0-9a-f]{64}) *# *([0
 [ -n "${ref:-}" ] && [ -n "${pin_date:-}" ] \
   || { echo "::error::no 'BIB: <image>@sha256:<digest> # <YYYY-MM-DD>' line in iso.yml" >&2; exit 1; }
 read -r latest_digest latest_created < <(skopeo inspect --no-tags --format '{{.Digest}} {{.Created}}' "docker://${ref%@*}:latest")
-latest_date=${latest_created%%T*}
+latest_date=${latest_created:0:10} # "2026-12-07 13:01:19 +0000 UTC"
 echo "  pinned $pin_date, latest $latest_date ($latest_digest)"
 if [[ "$latest_date" > "$pin_date" ]]; then
   raise "bootc-image-builder " "bootc-image-builder $latest_date is out (pinned $pin_date)" "$(printf '%s\n' \
