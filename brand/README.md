@@ -15,6 +15,7 @@ The mark is a G whose crossbar is a gantry service arm, holding one experiment (
 | `favicon.ico` | 16/32/48 fallback |
 | `png/` | Pre-rendered favicons, touch/PWA icons, lockup, README headers |
 | `readme-header.svg` / `readme-header-dark.svg` | 1280×320 repo banners |
+| `png/social-preview.png` | 1280×640 GitHub social preview (Settings → General → Social preview): the light README header on a taller Paper background |
 
 ## Colours
 
