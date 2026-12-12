@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/png/readme-header-dark.png">
+  <img alt="gantry: an immutable, config-driven homelab OS" src="brand/png/readme-header.png">
+</picture>
+
 # gantry
 
 Jason's image-based server OS, and the tooling that runs experiments on it.
@@ -61,6 +66,7 @@ host.toml (outside [[experiment]])     and each experiment's own repo/folder
 | `scripts/ci/` | What the workflows run: fingerprint, image checks, smoke test, bump scripts, cleanup. |
 | `install/secrets.example` | The list of secrets (names, paths, formats, never values). |
 | `docs/` | `spec.md`, `decisions.md`, `acceptance.md` (evidence per criterion), `restore.md`, `home-install.md` (the move home). |
+| `brand/` | The logo, favicons, app icons and these README banners; `brand/README.md` has the colours and usage. Not part of the image. |
 
 ## Day to day
 
