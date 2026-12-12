@@ -12,6 +12,7 @@ package status
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -301,17 +302,92 @@ func Read(path string) (*Status, error) {
 	return &s, nil
 }
 
-// Write replaces the status file atomically, world-readable.
+// MotdFile is written beside the status file; the image links
+// /usr/lib/motd.d/gantry to it, so SSH logins show it (D72).
+const MotdFile = "motd"
+
+// ANSI 256-colour codes: the brand's orange for the mark's dot, and the
+// status page's state colours.
+const (
+	ansiBrand = "\x1b[38;5;166m"
+	ansiOK    = "\x1b[38;5;35m"
+	ansiBad   = "\x1b[38;5;161m"
+	ansiDim   = "\x1b[2m"
+	ansiReset = "\x1b[0m"
+)
+
+// Motd is the login message: the image and host, then plain facts (open
+// alerts, healthy experiments, the last sync) with the status page's link.
+// The status page has the full verdict; this is what you'd check first.
+func Motd(s *Status) string {
+	paint := func(code, text string) string { return code + text + ansiReset }
+	var facts []string
+	switch n := len(s.Alerts); n {
+	case 0:
+		facts = append(facts, paint(ansiOK, "no open alerts"))
+	case 1:
+		facts = append(facts, paint(ansiBad, "1 open alert"))
+	default:
+		facts = append(facts, paint(ansiBad, fmt.Sprintf("%d open alerts", n)))
+	}
+	deployed, healthy := 0, 0
+	var sick []string
+	statusURL := ""
+	for _, e := range s.Experiments {
+		if e.Name == "status" {
+			statusURL = e.URL
+		}
+		if e.State == NotDeployed {
+			continue
+		}
+		deployed++
+		if e.Healthy {
+			healthy++
+		} else {
+			sick = append(sick, e.Name)
+		}
+	}
+	if deployed > 0 {
+		text := fmt.Sprintf("%d of %d experiments healthy", healthy, deployed)
+		if len(sick) > 0 {
+			facts = append(facts, paint(ansiBad, text+" ("+strings.Join(sick, ", ")+" not)"))
+		} else {
+			facts = append(facts, paint(ansiOK, text))
+		}
+	}
+	if !s.Sync.Finished.IsZero() && !s.Sync.OK {
+		facts = append(facts, paint(ansiBad, "last sync failed"))
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n  %s gantry %s %s %s\n", paint(ansiBrand, "●"), s.Image, paint(ansiDim, "·"), s.Hostname)
+	fmt.Fprintf(&b, "    %s\n", strings.Join(facts, paint(ansiDim, " · ")))
+	if statusURL != "" {
+		fmt.Fprintf(&b, "    %s\n", paint(ansiDim, statusURL))
+	}
+	b.WriteString("\n")
+	return b.String()
+}
+
+// Write replaces the status file atomically, world-readable, and the login
+// message beside it.
 func Write(path string, s *Status) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := writeFile(filepath.Join(filepath.Dir(path), MotdFile), []byte(Motd(s))); err != nil {
 		return err
 	}
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
+	return writeFile(path, append(b, '\n'))
+}
+
+// writeFile replaces path atomically, world-readable.
+func writeFile(path string, b []byte) error {
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
 		return err
 	}
 	if err := os.Chmod(tmp, 0o644); err != nil { // umask-proof
