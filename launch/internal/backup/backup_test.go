@@ -194,11 +194,3 @@ func TestTarFailureStillRestarts(t *testing.T) {
 		t.Error("sent list written though the logs archive failed")
 	}
 }
-
-func TestCredentialsFileUnsupported(t *testing.T) {
-	b, _, _ := box(t)
-	b.Host.Backup.CredentialsFile = "/etc/gantry/secrets/gcs.json"
-	if err := b.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "credentials_file") {
-		t.Errorf("err = %v", err)
-	}
-}

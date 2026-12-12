@@ -149,6 +149,7 @@ ssh -t dsouza-lab 'sudo sh -c "umask 077; cat > /etc/gantry/secrets/<file>"'
 | --- | --- | --- |
 | `caddy.env` | `PRIVATE_AUTH_HASH='<bcrypt>'` from `caddy hash-password`: the private experiments' basic-auth password | Caddy |
 | `alert-token` | Fine-grained GitHub token, this repo only: Issues, Variables, Actions read/write. Expires 2027-03-03; the heartbeat opens an issue 30 days before. | alert@, recover@, heartbeat, alert-flush |
+| `gcs-backup.json` | Key for the `gantry-backup` service account: create objects in the backup bucket, nothing else. No expiry; to rotate or revoke, see `install/secrets.example` | backup.service |
 | `launch-repo-token` | Fine-grained token, Contents read-only on private experiment repos | launch-sync's git |
 | `<experiment>/<secret>` | Whatever an experiment's `secrets` lists | that experiment |
 
@@ -162,8 +163,9 @@ offline copy. Formats and details: `install/secrets.example`.
 ## Backups
 
 Nightly at 03:30, `backup.service` uploads two age-encrypted archives to
-`gs://dsouza-lab-backups` as the VM's service account. That account can
-create objects but never read or delete them:
+`gs://dsouza-lab-backups` as the `gantry-backup` service account, with its
+key `gcs-backup.json` (D71). That account can create objects but never read
+or delete them:
 
 - `gantry-<time>.tar.gz.age`: the secrets plus `/var/lib/launch`, every
   experiment's data. Running experiments are stopped for the second the tar
@@ -184,7 +186,7 @@ Restoring, from one experiment's data to a whole box, is in
 | Locked out of SSH | Same serial console. Keys and the SSH config are in the image, so fix them in git. |
 | `host.toml` on `main` is invalid | The sync is rejected with an alert, and the last good config stays live. Fix it on `main`. |
 | A secret is lost | Re-place it (above). Its value is also in the latest backup. |
-| The box is stolen | Assume its secrets are exposed (with TPM unlock, a skilled thief can read the disk; `docs/home-install.md`). Revoke `alert-token` and `launch-repo-token` on GitHub, change the Caddy password, then rebuild from scratch with new ones. Backups are separately encrypted and safe. |
+| The box is stolen | Assume its secrets are exposed (with TPM unlock, a skilled thief can read the disk; `docs/home-install.md`). Revoke `alert-token` and `launch-repo-token` on GitHub, delete the `gcs-backup.json` key in GCP, change the Caddy password, then rebuild from scratch with new ones. Backups are separately encrypted and safe. |
 | The box is gone | Rebuild from scratch (below), then `docs/restore.md` step 3b. |
 | Testing an image on the box | Build there and `bootc switch --transport containers-storage localhost/gantry:dev`; afterwards `bootc switch --enforce-container-sigpolicy ghcr.io/jasonrdsouza/gantry:stable`, reboot, and clean up (`podman image rm`, `podman system prune -af`, `rm -rf /var/tmp/gantry-src`). `verify-host` warns until you do. |
 

@@ -93,11 +93,6 @@ func (b *Backup) logf(format string, a ...any) { fmt.Fprintf(b.Out, format+"\n",
 // archive. A failure in one doesn't skip the other; any failure fails the
 // run, so backup.service fails and alerts.
 func (b *Backup) Run(ctx context.Context) error {
-	if b.Host.Backup.CredentialsFile != "" {
-		// Only the GCP metadata server is wired up; a key file is for the
-		// home box (spec: Backups > Retention).
-		return fmt.Errorf("[backup] credentials_file is set, but only the VM's attached service account is supported so far")
-	}
 	stamp := b.Now().UTC().Format("20060102-150405")
 	var errs []error
 	if err := b.data(ctx, stamp); err != nil {

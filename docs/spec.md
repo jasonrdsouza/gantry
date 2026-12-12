@@ -114,7 +114,7 @@ These steps create accounts, cost money or hold keys, so only Jason can do them.
 - [ ] A project with billing and a budget alert.
 - [ ] A reserved static external IP.
 - [ ] A Cloud Storage bucket in a different region from the VM, with lifecycle rules: delete data archives after 30 days and `logs/` after 365.
-- [ ] A service account with Storage Object Creator on that bucket only, attached to the VM. The box writes backups through it with no key file; it can't read or delete archives, so a compromised box can't destroy them. Restores run from Jason's own credentials.
+- [ ] A service account with Storage Object Creator on that bucket only. The box writes backups with a key for it (a host secret, the same on GCP and at home, D71); it can't read or delete archives, so a compromised box can't destroy them. Restores run from Jason's own credentials.
 - [ ] The VM, from a stock Fedora image, with cloud firewall rules (80 and 443 from anywhere, 22 from the home IP) and the serial console enabled.
 
 ### DNS
@@ -128,7 +128,7 @@ Once SSH works, Jason places these in `/etc/<slug>/secrets/` (root-owned, mode 0
 - [ ] `caddy.env` with `PRIVATE_AUTH_HASH`.
 - [ ] The alert token.
 - [ ] The experiment repo read token, if any repos are private.
-- [ ] No bucket credentials on GCP: the attached service account covers backups. At home later, a key for the same service account becomes a host secret.
+- [ ] `gcs-backup.json`: a key for the backup service account (D71). Created straight onto the box, never saved elsewhere (`install/secrets.example`).
 
 ### What the agent gets
 
@@ -258,7 +258,7 @@ schedule = "03:30"
 age_recipient = "age1..."    # public key, safe to commit
 paths = ["/var/lib/launch"]
 logs = true                  # also archive journald logs, incrementally
-credentials_file = ""        # empty on GCP (attached service account); a key file's path at home
+credentials_file = "/etc/gantry/secrets/gcs-backup.json"   # the backup service account's key (D71)
 
 [drift]
 schedule = "daily"
@@ -406,8 +406,8 @@ Each night the box writes one age-encrypted tar.gz of its state and uploads it t
 - **What:** only what can't be rebuilt: each experiment's data (`/var/lib/launch`, archived with `tar --dereference` because `DynamicUser` makes those entries symlinks) and the host secrets (`/etc/<slug>/secrets`, including `caddy.env`), plus any other paths listed under `[backup]` in `host.toml`. Not backed up because they're rebuilt from git or regenerated: the OS, `host.toml` and experiment code, `/var/cache/launch` (clones and builds), and Caddy's certificates (reissued automatically).
 - **Logs, on by default (`[backup] logs = true`):** logs are kept for later analysis, in a separate, incremental archive. Each night `journalctl --rotate` closes the active journal files, so every archived file is complete and never changes again. Only journal files closed since the last backup go into `logs/<slug>-logs-<time>.tar.gz.age` (gzipped: journald preallocates its files, D62), encrypted to the same age key. Each night's log archive is small, and history outlives the 30-day local journal. To analyse logs, download, decrypt and untar, then run `journalctl --directory=<dir>` with the usual filters.
 - **Consistency:** every running experiment is stopped for the few seconds the tar takes, then started again. No per-experiment snapshot commands (D63).
-- **Pipeline:** `launch backup` (D62) runs `tar -cz … | age -r <public key> > <slug>-<time>.tar.gz.age`, then uploads it over plain HTTP to the Cloud Storage JSON API (a single-request upload, which needs only `storage.objects.create`) in a bucket in a different region from the VM. On GCP the bearer token comes from the VM metadata server for the attached service account; no Google CLI is installed. Run from `backup.timer` nightly, staggered away from update reboots.
-- **Retention:** bucket lifecycle rules delete data archives after 30 days and log archives (the logs/ prefix) after 365 days. On GCP the box uses the VM's attached service account, which can only create objects in that bucket: no key file, and it can't read or delete archives.
+- **Pipeline:** `launch backup` (D62) runs `tar -cz … | age -r <public key> > <slug>-<time>.tar.gz.age`, then uploads it over plain HTTP to the Cloud Storage JSON API (a single-request upload, which needs only `storage.objects.create`) in a bucket in a different region from the VM. The bearer token comes from the service-account key in `credentials_file`: `launch backup` signs a short-lived JWT with it and trades it at Google's token endpoint, so backups work the same on any host (D71); no Google CLI is installed. Run from `backup.timer` nightly, staggered away from update reboots.
+- **Retention:** bucket lifecycle rules delete data archives after 30 days and log archives (the logs/ prefix) after 365 days. The box's service account can only create objects in that bucket: it can't read or delete archives.
 - **Keys:** the age private key never touches the box. Jason keeps it in his password manager, plus one offline copy.
 - **Size:** every archive is a full copy, which is fine while the data is small. Revisit if an experiment starts storing media.
 - **Proof:** a documented restore drill ([docs/restore.md](restore.md): download, `age -d`, untar into a VM or scratch directory, start an experiment from it) is part of acceptance.
@@ -606,7 +606,7 @@ gcloud compute instances create dsouza-lab --zone=$ZONE \
   --machine-type=e2-medium --boot-disk-size=50GB \
   --image-family=fedora-cloud-45-x86-64 --image-project=fedora-cloud \
   --address=dsouza-lab-ip --tags=gantry \
-  --service-account=$SA --scopes=cloud-platform \
+  --no-service-account --no-scopes \
   --metadata=serial-port-enable=TRUE,ssh-keys="jason:$(cat ~/.ssh/id_ed25519.pub)"
 ```
 
@@ -617,5 +617,5 @@ gcloud compute instances create dsouza-lab --zone=$ZONE \
 - **First login:** before the install, the stock image accepts SSH keys from GCP metadata. The `ssh-keys` entry above lets the agent in as `jason` from the Mac mini. After the install, only the keys in `host.toml` work.
 - **Grow the root first:** Fedora Cloud on GCE does not grow its root partition to the disk size (it stays ~10 GB). Before installing, grow it online: `sudo growpart /dev/sda 3 && sudo btrfs filesystem resize max /`.
 - **Backup names must match the lifecycle prefixes:** data archives start with `gantry-` at the bucket root, and log archives live under `logs/`.
-- **Scopes vs. permissions:** `--scopes=cloud-platform` looks broad, but the service account's IAM role is the real limit: it can only create objects in this one bucket.
+- **No VM service account:** backups use a key for `$SA` (D71), so the VM itself gets no identity: nothing on the box depends on the metadata server, and it runs the same as the home box.
 - **Machine type:** `e2-medium` (2 shared vCPUs, 4 GB), chosen in the interview for cost. If on-box builds get slow or hit memory limits, stop the VM, `gcloud compute instances set-machine-type dsouza-lab --machine-type=e2-standard-2`, and start it again; nothing on the box changes.

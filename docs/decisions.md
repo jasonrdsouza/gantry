@@ -1500,3 +1500,40 @@ person, labelled `reminder`, and closes it once that's done: the same
   releases don't need faster notice.
 - **On a PR that changes it** the workflow runs as a dry run, printing
   what it would open or close, so a change is proven before merge.
+
+### D71. Backups authenticate with a service-account key, on GCP too
+
+The spec had two ways for backups to authenticate. On GCP, the VM's
+attached service account, with tokens from the metadata server. At home, a
+key file for the same account (`credentials_file`), not yet built
+(D62). Now there's one: the key, everywhere. The metadata-server code is
+gone, and the GCP VM gets no service account (spec appendix:
+`--no-service-account --no-scopes`).
+
+- **Why move the GCP box too.** The key path is then proven by weeks of
+  nightly backups before the move, instead of first running during a
+  restore on install day. The move home becomes copying files: the key
+  is a host secret, so it's in the backup archive and is restored with
+  the others. And there's one code path to keep working, not one per
+  platform (tenets 3 and 8).
+- **How.** `launch backup` reads the key, signs a JWT (RS256: issuer the
+  account's email, audience the key's `token_uri`, scope
+  `devstorage.read_write`, one hour) and trades it at Google's token
+  endpoint for an access token (RFC 7523). Go's standard library only:
+  no SDK, no CLI (D5). There's no narrower OAuth scope for "create
+  objects"; the account's IAM role (Storage Object Creator on one bucket)
+  is the real limit.
+- **What it costs.** The key is a long-lived secret, where metadata tokens
+  lasted an hour and were never stored. It's acceptable because the
+  account can only add objects: a leaked key can't read or delete backups.
+  It's root:root 0600 like the other secrets, it's in the age-encrypted
+  archive, and it can be deleted in GCP at any time. Keys don't expire, so
+  rotation is by hand (`install/secrets.example`); no reminder, as there's
+  no date to warn about.
+- **Errors.** A bad or missing key file, or a key Google refuses
+  (`invalid_grant`: deleted, disabled, or the clock is off), fails at once
+  without retries; a token-endpoint outage (429, 5xx) is retried like an
+  upload. `credentials_file` is now required by `launch validate`, and
+  verify-host checks the file is a service-account key (type and account
+  only, never the private part). `gantry-secrets-check` already checks its
+  owner and mode, as for every `*_file` in host.toml.
