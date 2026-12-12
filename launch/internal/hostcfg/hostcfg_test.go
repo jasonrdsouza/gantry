@@ -59,6 +59,7 @@ func TestInvalid(t *testing.T) {
 		{"gs prefix", `bucket = "example-backups"`, `bucket = "gs://example-backups"`, "without gs://"},
 		{"unknown key (typo)", `max_use = "2G"`, "max_use = \"2G\"\nmax_usage = \"3G\"", "logs.max_usage: unknown key"},
 		{"missing required", `reboot_window = ""`, `# reboot_window removed`, "updates.reboot_window: required"},
+		{"backup key required", `credentials_file = "/etc/gantry/secrets/gcs-backup.json"`, `credentials_file = ""`, "backup.credentials_file: required"},
 		{"keep one release", `keep_releases = 3`, `keep_releases = 1`, "launch.keep_releases"},
 		{"bad cpu override", `public = false`, "public = false\ncpu_quota = \"lots\"", "experiment[0].cpu_quota"},
 		{"exp path escape", `path = "hello"`, `path = "../hello"`, "experiment[0].path"},

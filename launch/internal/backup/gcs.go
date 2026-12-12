@@ -2,7 +2,15 @@ package backup
 
 import (
 	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,53 +21,158 @@ import (
 )
 
 // GCS uploads to a Cloud Storage bucket with two plain HTTP calls (D5, no
-// Google SDK or CLI): a token for the VM's attached service account from
-// the metadata server, then a single-request upload, which needs only
-// storage.objects.create.
+// Google SDK or CLI): an access token for the service account whose key is
+// [backup] credentials_file, then a single-request upload, which needs only
+// storage.objects.create. The token comes from signing a short-lived JWT
+// with the key and trading it at Google's token endpoint (RFC 7523), so it
+// works the same on any host: no metadata server, nothing GCP-specific but
+// the bucket (D71).
 type GCS struct {
 	Bucket string
-	// Metadata and API are the endpoints; tests point them at a fake.
-	Metadata string
+	// KeyFile is the service-account key JSON, read on each upload.
+	KeyFile string
+	// API is the storage endpoint and TokenURL, when set, overrides the
+	// key's token_uri; tests point them at a fake.
 	API      string
+	TokenURL string
 	Client   *http.Client
 	// Wait is the pause before each retry.
 	Wait []time.Duration
+	Now  func() time.Time
 }
 
-func NewGCS(bucket string) *GCS {
+func NewGCS(bucket, keyFile string) *GCS {
 	return &GCS{
-		Bucket:   bucket,
-		Metadata: "http://metadata.google.internal",
-		API:      "https://storage.googleapis.com",
-		Client:   &http.Client{Timeout: 30 * time.Minute},
-		Wait:     []time.Duration{5 * time.Second, 30 * time.Second},
+		Bucket:  bucket,
+		KeyFile: keyFile,
+		API:     "https://storage.googleapis.com",
+		Client:  &http.Client{Timeout: 30 * time.Minute},
+		Wait:    []time.Duration{5 * time.Second, 30 * time.Second},
+		Now:     time.Now,
 	}
 }
 
 func (g *GCS) Where(object string) string { return "gs://" + g.Bucket + "/" + object }
 
-func (g *GCS) token(ctx context.Context) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET",
-		g.Metadata+"/computeMetadata/v1/instance/service-accounts/default/token", nil)
+// serviceAccountKey is the part of a key file (from `gcloud iam
+// service-accounts keys create`) the token exchange needs.
+type serviceAccountKey struct {
+	Type         string `json:"type"`
+	ClientEmail  string `json:"client_email"`
+	PrivateKeyID string `json:"private_key_id"`
+	PrivateKey   string `json:"private_key"`
+	TokenURI     string `json:"token_uri"`
+}
+
+// The scope the token asks for. There's no create-only scope; what the
+// account may actually do is set by its IAM role (objectCreator: create,
+// not read or delete).
+const storageScope = "https://www.googleapis.com/auth/devstorage.read_write"
+
+func (g *GCS) readKey() (*serviceAccountKey, *rsa.PrivateKey, error) {
+	b, err := os.ReadFile(g.KeyFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	var k serviceAccountKey
+	if err := json.Unmarshal(b, &k); err != nil || k.Type != "service_account" || k.ClientEmail == "" || k.PrivateKey == "" {
+		return nil, nil, fmt.Errorf("%s isn't a service-account key file (type service_account, with client_email and private_key)", g.KeyFile)
+	}
+	block, _ := pem.Decode([]byte(k.PrivateKey))
+	if block == nil {
+		return nil, nil, fmt.Errorf("%s: private_key isn't PEM", g.KeyFile)
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: private_key: %w", g.KeyFile, err)
+	}
+	rk, ok := parsed.(*rsa.PrivateKey)
+	if !ok {
+		return nil, nil, fmt.Errorf("%s: private_key isn't an RSA key", g.KeyFile)
+	}
+	if k.TokenURI == "" {
+		k.TokenURI = "https://oauth2.googleapis.com/token"
+	}
+	return &k, rk, nil
+}
+
+func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
+
+// assertion is the signed JWT: "this key's account wants a storage token
+// for the next hour", RS256 as Google requires.
+func assertion(k *serviceAccountKey, rk *rsa.PrivateKey, aud string, now time.Time) (string, error) {
+	header, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": k.PrivateKeyID})
+	claims, _ := json.Marshal(map[string]any{
+		"iss": k.ClientEmail, "scope": storageScope, "aud": aud,
+		"iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
+	})
+	signing := b64(header) + "." + b64(claims)
+	sum := sha256.Sum256([]byte(signing))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, rk, crypto.SHA256, sum[:])
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Metadata-Flavor", "Google")
+	return signing + "." + b64(sig), nil
+}
+
+func (g *GCS) token(ctx context.Context) (string, error) {
+	k, rk, err := g.readKey()
+	if err != nil {
+		return "", permanent{err}
+	}
+	aud := k.TokenURI
+	endpoint := aud
+	if g.TokenURL != "" {
+		endpoint = g.TokenURL
+	}
+	jwt, err := assertion(k, rk, aud, g.Now())
+	if err != nil {
+		return "", permanent{err}
+	}
+	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"}, "assertion": {jwt}}
+	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	res, err := g.Client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("metadata server: %w", err)
+		return "", fmt.Errorf("token endpoint: %w", err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return "", fmt.Errorf("metadata server: %s: %s (is a service account attached to the VM?)", res.Status, excerpt(res.Body))
+		err := fmt.Errorf("token endpoint: %s: %s (key deleted or disabled? clock wrong?)", res.Status, oauthExcerpt(res.Body))
+		if res.StatusCode == 429 || res.StatusCode >= 500 {
+			return "", err
+		}
+		return "", permanent{err}
 	}
 	var t struct {
 		AccessToken string `json:"access_token"`
 	}
 	if err := json.NewDecoder(res.Body).Decode(&t); err != nil || t.AccessToken == "" {
-		return "", fmt.Errorf("metadata server: no access token in the reply")
+		return "", fmt.Errorf("token endpoint: no access token in the reply")
 	}
 	return t.AccessToken, nil
+}
+
+// permanent marks an error a retry can't fix: a bad key file, or a key
+// Google refused.
+type permanent struct{ error }
+
+func (p permanent) Unwrap() error { return p.error }
+
+// oauthExcerpt is a token error: {"error":"invalid_grant","error_description":"..."}.
+func oauthExcerpt(r io.Reader) string {
+	b, _ := io.ReadAll(io.LimitReader(r, 4096))
+	var e struct {
+		Error       string `json:"error"`
+		Description string `json:"error_description"`
+	}
+	if json.Unmarshal(b, &e) == nil && e.Error != "" {
+		return strings.TrimSuffix(e.Error+": "+e.Description, ": ")
+	}
+	return excerpt(strings.NewReader(string(b)))
 }
 
 // Put uploads file as object, retrying on network errors, 429 and 5xx.
@@ -91,7 +204,8 @@ func (g *GCS) Put(ctx context.Context, object, file string) error {
 func (g *GCS) put(ctx context.Context, object, file string) (retry bool, err error) {
 	tok, err := g.token(ctx)
 	if err != nil {
-		return true, err
+		var p permanent
+		return !errors.As(err, &p), err
 	}
 	f, err := os.Open(file)
 	if err != nil {

@@ -229,7 +229,7 @@ func runBackup() error {
 	b := &backup.Backup{
 		Root: "/", Host: h,
 		Sys:   backup.Host{Out: os.Stdout},
-		Store: backup.NewGCS(h.Backup.Bucket),
+		Store: backup.NewGCS(h.Backup.Bucket, h.Backup.CredentialsFile),
 		Lock:  func() (func(), error) { return syncer.Lock(render.CacheDir + "/state") },
 		Now:   time.Now,
 		Out:   os.Stdout,

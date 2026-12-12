@@ -38,7 +38,7 @@ schedule = "03:30"
 age_recipient = "age19a28wr3d7j4pj4lv2g7285rkwua58pe4x0dfmn0e48l7fc8589gs83c23m"  # public key
 paths = ["/var/lib/launch"]
 logs = true                     # also archive journald logs, incrementally
-credentials_file = ""           # empty on GCP: the attached service account
+credentials_file = "/etc/gantry/secrets/gcs-backup.json"  # the backup service account's key, on GCP too (D71)
 
 [drift]
 schedule = "daily"

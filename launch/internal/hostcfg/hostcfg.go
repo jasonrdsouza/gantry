@@ -334,7 +334,7 @@ func (h *Host) validate() []string {
 			add(fmt.Sprintf("backup.paths[%d]", i), "%q must be a clean absolute path", p)
 		}
 	}
-	errs = append(errs, secretPath("backup.credentials_file", h.Backup.CredentialsFile, true)...)
+	errs = append(errs, secretPath("backup.credentials_file", h.Backup.CredentialsFile, false)...)
 
 	// [drift]
 	if h.Drift.Schedule == "" || !reCalendarOK.MatchString(h.Drift.Schedule) {
