@@ -175,6 +175,7 @@ Jason has already settled most of the design. Confirm the decided items in one p
 ├── host.toml                  # desired state of the box (see Configuration)
 ├── Containerfile
 ├── .dockerignore              # default-deny; allowlist files/ only
+├── brand/                     # logo, icons, colours (brand/README.md); the image takes the mark (D72)
 ├── README.md                  # build, install, recover, list of secrets
 ├── docs/decisions.md          # interview answers and why
 ├── files/                     # copied into the image root
@@ -199,7 +200,7 @@ Jason has already settled most of the design. Confirm the decided items in one p
     └── toolchain-bump.yml
 ```
 
-The `launch` tool lives in this repo too, as `files/usr/bin/launch` plus its systemd units (`launch@.service`, `launch-sync.timer`) and `backup.timer`, so it ships and is versioned with the OS. Experiments about the box itself live here too, in `experiments/<name>/` (D54). The first, `status`, is the box's status page and serves as the working example and the end-to-end test. It answers "is everything OK?" at a glance on a phone: a verdict, the problems behind it, host meters (disk, memory, load), open alerts, each experiment's health and resources, and recent activity, all from `/run/gantry/status.json` (D53, D61).
+The `launch` tool lives in this repo too, as `files/usr/bin/launch` plus its systemd units (`launch@.service`, `launch-sync.timer`) and `backup.timer`, so it ships and is versioned with the OS. Experiments about the box itself live here too, in `experiments/<name>/` (D54). The first, `status`, is the box's status page and serves as the working example and the end-to-end test. It answers "is everything OK?" at a glance on a phone: a verdict, the problems behind it, host meters (disk, memory, load), open alerts, each experiment's health and resources, and recent activity, all from `/run/gantry/status.json` (D53, D61). It wears the gantry brand (`brand/`, D72): Paper and Ink, the mark in its header, Space Grotesk for display text (bundled, no font service), favicons and a home-screen icon. SSH logins show a short summary from the same file (`/run/gantry/motd`).
 
 ## Image requirements
 
@@ -376,6 +377,7 @@ The box serves the internet on 80 and 443 from day one, and nothing else. SSH st
 - **DNS:** a wildcard record (`*.<domain>`) pointing at the host's public address, so new experiments need no DNS changes. Use a dedicated subdomain (e.g. lab.dsouza.io) so the wildcard never catches names meant for other hosts. Names with no experiment get no site block and no certificate, so the wildcard adds no attack surface (on-demand TLS stays off). The one exception is `ping.<domain>`, which Caddy serves itself and answers `pong` (D52). On GCP that's a reserved static external IP. At home it's the home IP, with 80 and 443 forwarded on the router.
 - **Experiment ports** (10000–10999, D45) are bound to `127.0.0.1`, so only Caddy can reach them; `SocketBindAllow=` limits each experiment to listening on its own port. Caddy's config lives in the OS repo and imports the per-experiment routes `launch` renders.
 - **Host check:** verify-host.sh fails if anything other than 22, 80 and 443 listens on a non-loopback address.
+- **Error pages:** errors Caddy raises itself (an experiment down: 502, 503 or 504; a cancelled private sign-in: 401) get one gantry-branded page, `/usr/share/<slug>/www/error.html`, rendered with Caddy's built-in templates. A down experiment's page retries every 15 seconds. Errors an experiment returns itself pass through untouched (D72).
 
 ## State and secrets
 

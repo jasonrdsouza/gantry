@@ -66,7 +66,7 @@ host.toml (outside [[experiment]])     and each experiment's own repo/folder
 | `scripts/ci/` | What the workflows run: fingerprint, image checks, smoke test, bump scripts, cleanup. |
 | `install/secrets.example` | The list of secrets (names, paths, formats, never values). |
 | `docs/` | `spec.md`, `decisions.md`, `acceptance.md` (evidence per criterion), `restore.md`, `home-install.md` (the move home). |
-| `brand/` | The logo, favicons, app icons and these README banners; `brand/README.md` has the colours and usage. Not part of the image. |
+| `brand/` | The logo, favicons, app icons and these README banners; `brand/README.md` has the colours and usage. The image takes the mark (the system icon); the status page embeds copies of the icons (D72). |
 
 ## Day to day
 

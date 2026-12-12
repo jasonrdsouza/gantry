@@ -1537,3 +1537,53 @@ gone, and the GCP VM gets no service account (spec appendix:
   verify-host checks the file is a service-account key (type and account
   only, never the private part). `gantry-secrets-check` already checks its
   owner and mode, as for every `*_file` in host.toml.
+
+### D72. The brand: on the status page, Caddy's error page, os-release and the SSH login
+
+The brand kit (`brand/`, merged in #67) is applied where gantry shows itself:
+
+- **Status page.** Paper and Ink replace the blue-grey palette, and the
+  header shows the mark, the wordmark and the hostname. Space Grotesk sets
+  the verdict, headings, experiment names and percentages; running text
+  stays in system fonts, which read better at small sizes. The font is
+  bundled (`experiments/status/static/fonts/`, OFL, pinned to upstream
+  commit 03507d0): no request to a font service, and it works offline.
+  The status card takes a soft wash of the state colour instead of a
+  coloured left edge (option A of four, chosen by Jason).
+- **Orange means the brand, never a state.** The mark's orange sat too
+  close to the old warn (orange-brown) and bad (red-orange) colours, so
+  states moved: warn is amber, bad is crimson, ok stays green. Orange marks
+  only the logo, link underlines and hover, and keyboard focus.
+- **Icons.** The status app serves the favicon (SVG that follows light and
+  dark, plus .ico), an apple-touch-icon and a web manifest with 192 and
+  512 px icons, so "Add to Home Screen" gets the gantry icon. They're copies
+  of `brand/` files, because `go:embed` can't reach outside the
+  experiment's module and the box builds the experiment from a sparse clone
+  of its own folder. `TestBrandCopies` fails CI when the copies drift.
+- **Caddy's error page.** One static template,
+  `/usr/share/gantry/www/error.html`, through `handle_errors` in
+  `gantry_common`, so every experiment's site has it. It covers errors
+  Caddy raises itself: 502, 503 and 504 (the experiment is down or
+  restarting; the page retries every 15 seconds), 401 (shown when a private
+  sign-in is cancelled) and anything else. Errors an experiment returns
+  itself pass through as they are. It uses Caddy's built-in `templates`
+  handler for the experiment name and status code: no new module, no
+  scripts, no outside requests. The lockup is inlined with `currentColor`,
+  so no font is needed.
+- **The OS.** os-release gets `ANSI_COLOR="0;38;2;217;72;15"` (systemd
+  prints "Welcome to Gantry" in orange at boot) and `LOGO=gantry`, with the
+  mark installed as `/usr/share/icons/hicolor/scalable/apps/gantry.svg`.
+  That's the one `brand/` file the image takes: `.dockerignore` allows
+  exactly it, and it joins the fingerprint's inputs.
+- **The SSH login line.** Whenever launch writes `/run/gantry/status.json`,
+  it also writes `/run/gantry/motd`: the image and host, then open alerts,
+  healthy experiments and a failed sync if any, coloured, with the status
+  page's link. `/usr/lib/motd.d/gantry` links to it, so pam_motd (already in
+  Fedora's sshd PAM stack) prints it; no new unit, no shell profile. It
+  states facts and leaves the verdict to the status page, so the two can't
+  disagree.
+- **Skipped (tenet 8):** boot splash and GRUB themes (a headless box
+  rarely shows them), Anaconda branding (a custom product image for a
+  screen seen once), coloured `launch` output (plain text pipes and greps
+  better), and a shared stylesheet for experiments (they stay
+  independent; the status page is the example to copy).
