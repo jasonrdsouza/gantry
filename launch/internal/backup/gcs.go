@@ -39,6 +39,8 @@ type GCS struct {
 	// Wait is the pause before each retry.
 	Wait []time.Duration
 	Now  func() time.Time
+	// Out gets a line per retry, so a slow upload says why; nil discards.
+	Out io.Writer
 }
 
 func NewGCS(bucket, keyFile string) *GCS {
@@ -192,6 +194,9 @@ func (g *GCS) Put(ctx context.Context, object, file string) error {
 		last = err
 		if !retry || attempt >= len(g.Wait) {
 			return last
+		}
+		if g.Out != nil {
+			fmt.Fprintf(g.Out, "upload %s: attempt %d failed (%v); retrying in %s\n", object, attempt+1, err, g.Wait[attempt])
 		}
 		select {
 		case <-ctx.Done():

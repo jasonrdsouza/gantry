@@ -122,11 +122,16 @@ func TestPut(t *testing.T) {
 
 func TestPutRetriesThenGivesUp(t *testing.T) {
 	g, log := fakeGCS(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) })
+	var out strings.Builder
+	g.Out = &out
 	if err := g.Put(context.Background(), "o", archiveFile(t)); err == nil || !strings.HasPrefix(err.Error(), "503") {
 		t.Errorf("err = %v", err)
 	}
 	if len(*log) != 3 {
 		t.Errorf("%d attempts, want 3", len(*log))
+	}
+	if want := "upload o: attempt 1 failed (503 Service Unavailable: ); retrying in 0s\nupload o: attempt 2 failed (503 Service Unavailable: ); retrying in 0s\n"; out.String() != want {
+		t.Errorf("retry lines %q", out.String())
 	}
 }
 

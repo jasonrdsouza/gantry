@@ -105,7 +105,7 @@ r=$(systemctl show -p Result --value backup.service)
 last=$(systemctl show -p ExecMainExitTimestamp --value backup.service)
 if [ -z "$last" ]; then ok "backup: not run yet this boot"; elif [ "$r" = success ]; then ok "backup: last run succeeded"; else bad "backup: last run $r"; fi
 # The key's type and account only, never its private part (D71).
-check "backup key is a service-account key" bash -c 'jq -e ".type == \"service_account\" and (.client_email | endswith(\".iam.gserviceaccount.com\"))" "$(sed -n "s/^credentials_file = \"\([^\"]*\)\".*/\1/p" /usr/share/gantry/host.toml)" >/dev/null'
+check "backup key is a service-account key" bash -c 'jq -e ".type == \"service_account\" and (.client_email | endswith(\".iam.gserviceaccount.com\"))" "$(sed -n "s/^[[:space:]]*credentials_file = \"\([^\"]*\)\".*/\1/p" /usr/share/gantry/host.toml)" >/dev/null'
 
 echo "== launch"
 check "launch-sync.timer active" systemctl is-active --quiet launch-sync.timer
