@@ -226,10 +226,12 @@ func runBackup() error {
 	h := mustLoad([]string{imageHostConfig})
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
+	store := backup.NewGCS(h.Backup.Bucket, h.Backup.CredentialsFile)
+	store.Out = os.Stdout
 	b := &backup.Backup{
 		Root: "/", Host: h,
 		Sys:   backup.Host{Out: os.Stdout},
-		Store: backup.NewGCS(h.Backup.Bucket),
+		Store: store,
 		Lock:  func() (func(), error) { return syncer.Lock(render.CacheDir + "/state") },
 		Now:   time.Now,
 		Out:   os.Stdout,

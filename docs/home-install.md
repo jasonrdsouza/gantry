@@ -14,18 +14,13 @@ and 19 (the heartbeat alert after a long outage). Record the evidence in
 
 These are PRs, done and merged before install day:
 
-- [ ] **Backups without GCP.** At home there's no metadata server, so the
-      box needs a service-account key: `[backup] credentials_file`, with
-      `launch backup` minting its access token from the key (a signed JWT
-      exchanged at Google's token endpoint, D5). This isn't built yet; until
-      it is, `launch backup` refuses to run with `credentials_file` set
-      (D62). The key is a new host secret: a key for the existing write-only
-      `gantry-backup` service account, placed at
-      `/etc/gantry/secrets/gcs-backup.json`, root:root 0600. Add it to
-      `install/secrets.example`.
+- [x] **Backups without GCP.** Done ahead of the move (D71): the GCP box
+      already backs up with a service-account key,
+      `/etc/gantry/secrets/gcs-backup.json`, not the metadata server. The
+      key travels home inside the last backup archive, with the other
+      secrets, so backups need nothing new at home.
 - [ ] **`host.toml` for home:**
   - `ssh_from`: the home LAN (e.g. `192.168.1.0/24`), not the home IP.
-  - `[backup] credentials_file = "/etc/gantry/secrets/gcs-backup.json"`.
   - Keep `hostname = "dsouza-lab"` unless there's a reason to change it.
     The alert issue titles and the heartbeat use it, so keeping it means
     open alerts carry over cleanly.
@@ -119,14 +114,15 @@ Things that may need a fix here, as PRs:
 
 1. On the GCP box, take a last backup: `sudo launch backup`.
 2. Place the secrets on the home box: every file under
-   `etc/gantry/secrets` in that archive, plus the new `gcs-backup.json`
-   (step 1), with `install/secrets.example`'s one-liner.
+   `etc/gantry/secrets` in that archive (`gcs-backup.json` included), with
+   `install/secrets.example`'s one-liner.
    `gantry-secrets-check` and `verify-host` confirm them.
 3. Restore each experiment's data: `docs/restore.md` step 3a, per
    directory under `var/lib/launch`. launch-sync has already cloned and
    built every experiment from `host.toml`.
-4. Run `sudo launch backup` on the home box once, to prove its credentials
-   work, then `verify-host` (all checks, drift included).
+4. Run `sudo launch backup` on the home box once, to prove the key works
+   off GCP, then `verify-host` (all checks, drift included). Optionally
+   rotate the key now that the GCP box is going away (`install/secrets.example`).
 
 ## 6. Cut over
 
