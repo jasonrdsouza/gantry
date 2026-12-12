@@ -126,6 +126,8 @@ run `ssh dsouza-lab sudo bash -s < scripts/verify-host.sh`.
 | `<workflow> failed` (`workflow-failed`) | A scheduled workflow failed (bumps, Fedora check, cleanup) | Read the run; the next good run closes it |
 | `Fedora N available` (`fedora-upgrade`) | A new Fedora is out; a bump PR is open | Work through the issue's checklist, then merge |
 | `Node N is near end of life` | The pinned Node line ends within 90 days | Move `NODE_MAJOR` in the Containerfile |
+| `BOT_TOKEN expires <date>` (`reminder`) | The bump workflows' token expires within 30 days | Regenerate it and update the Actions secret (steps in the issue) |
+| `cosign … is out`, `bootc-image-builder … is out` (`reminder`) | A pin kept on purpose has a newer upstream version | Check the issue's caveat, then move the pin in a PR, or close the issue to skip that version |
 
 ## Secrets
 
@@ -145,7 +147,8 @@ ssh -t dsouza-lab 'sudo sh -c "umask 077; cat > /etc/gantry/secrets/<file>"'
 | `<experiment>/<secret>` | Whatever an experiment's `secrets` lists | that experiment |
 
 Outside the box: `BOT_TOKEN` (an Actions secret: Contents and Pull
-requests write, used by the bump workflows) and `COSIGN_PRIVATE_KEY` /
+requests write, used by the bump workflows; pins-check opens an issue
+30 days before it expires) and `COSIGN_PRIVATE_KEY` /
 `COSIGN_PASSWORD` (Actions secrets that sign the image). The **age private
 key**, which decrypts backups, lives only in the password manager and one
 offline copy. Formats and details: `install/secrets.example`.

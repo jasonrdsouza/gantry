@@ -1459,3 +1459,44 @@ Fedora network-install ISO with a kickstart using Anaconda's `bootc`
 command against `ghcr.io/jasonrdsouza/gantry:stable`: no ISO to build,
 but unproven until install day. The boot test of whichever route is used
 is criterion 1, at the move home.
+
+### D70. pins-check.yml: reminders for BOT_TOKEN's expiry and the pins no bot moves
+
+The spec covers the alert token's expiry (the heartbeat, D37) but not
+`BOT_TOKEN`'s, and two pins had nothing watching them. An inventory of
+what this repo pins, and what moves each:
+
+| Pin | Moved by |
+| --- | --- |
+| Action SHAs, Go modules | Dependabot, weekly PRs (D68) |
+| Go, Node within `NODE_MAJOR` | toolchain-bump.yml, daily, auto-merged (D66) |
+| `NODE_MAJOR` | toolchain-bump.yml's end-of-life issue |
+| `FEDORA_MAJOR` | fedora-version-check.yml, weekly (D67) |
+| cosign `cosign-release` (build.yml, signature-test.yml) | **pins-check.yml** |
+| bootc-image-builder `BIB` digest (iso.yml) | **pins-check.yml** |
+| `BOT_TOKEN` expiry | **pins-check.yml** |
+
+pins-check.yml runs weekly and opens one issue per thing needing a
+person, labelled `reminder`, and closes it once that's done: the same
+"fail loudly, recover quietly" shape as the alerts.
+
+- **`BOT_TOKEN`.** The heartbeat can't check it: it's an Actions secret
+  and never reaches the box. The workflow makes one read call with it and
+  reads GitHub's `github-authentication-token-expiration` header, as the
+  heartbeat does for the alert token. 30 days ahead it opens
+  `BOT_TOKEN expires <date>`; a renewed token (a later date) closes it. A
+  refused token fails the run, so the run's `workflow-failed` issue says
+  so the same week rather than when a bump next needs it.
+- **cosign and bootc-image-builder** are both pinned on purpose (D15's
+  deprecated signing flags; D69's rpm regression), so no bot should move
+  them. The workflow compares each with upstream (cosign's latest GitHub
+  release; the builder's `:latest` image date) and opens
+  `cosign vX is out (pinned vY)` or
+  `bootc-image-builder <date> is out (pinned <date>)`, with what to check
+  before moving it. The title names the newest version, so closing the
+  issue without moving the pin means "not this one": it doesn't reopen
+  until something newer ships.
+- **Weekly, not daily.** Thirty days' warning gives four runs; upstream
+  releases don't need faster notice.
+- **On a PR that changes it** the workflow runs as a dry run, printing
+  what it would open or close, so a change is proven before merge.
