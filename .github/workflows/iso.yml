@@ -1,0 +1,121 @@
+# Builds the installer ISO for a new box (spec: Install and bring-up, D69).
+# Run by hand shortly before an install, download the ISO from the
+# run's artifacts (`gh run download <run-id> -n gantry-installer-iso`), and
+# write it to a USB stick. Nothing is published; the artifact expires.
+#
+# The ISO is bootc-image-builder's anaconda-iso: an Anaconda installer with
+# the signed :stable image inside, so the install needs no network.
+# install/iso-config.toml replaces the builder's default kickstart, which
+# wipes every disk unasked: the disk and "Encrypt my data" are chosen in
+# Anaconda, and the box enforces signatures from its first update. Users and
+# SSH keys are already in the image. After its first boot the box tracks
+# :stable and updates itself like any other, so an ISO built today stays
+# usable.
+name: iso
+
+on:
+  workflow_dispatch:
+  # Also on PRs that change it or its config, so an edit is proven before merge.
+  pull_request:
+    paths: [.github/workflows/iso.yml, install/iso-config.toml]
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/jasonrdsouza/gantry:stable
+  # Deprecated upstream in favour of image-builder, whose replacement
+  # (generic-iso) needs a hand-built installer image (D69). Pinned by
+  # digest, so a new upstream image can't break this overnight: the
+  # 2026-12-07 image's rpm can't read a Fedora 45 package
+  # (osbuild/image-builder#2879, rpm-software-management/rpm#4413); this is
+  # the 2026-11-24 image. Move the pin once a fixed image is out (this
+  # workflow runs on PRs that change it, so the new pin is proven first).
+  BIB: quay.io/centos-bootc/bootc-image-builder@sha256:a829b782ecee4764edcac472d5672a76f20002143618fcfbd17dc1cc7319e642 # 2026-11-24
+
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Make room
+        # The image, the builder and the ISO need ~10 GB; the runner's
+        # preinstalled SDKs aren't used here.
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache
+          df -h /
+
+      - name: Copy :stable into root's container storage, verifying its signature
+        # With the box's own policy.json and registries.d, so the ISO can only
+        # hold an image the box itself would accept (D40, D41).
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          jq --arg k "$PWD/files/usr/share/gantry/cosign.pub" \
+            '(.transports.docker["ghcr.io/jasonrdsouza/gantry"][0].keyPath) = $k' \
+            files/usr/share/containers/policy.json > "$tmp/policy.json"
+          mkdir "$tmp/registries.d"
+          cp files/usr/share/containers/registries.d/gantry.yaml "$tmp/registries.d/"
+          sudo skopeo copy --policy "$tmp/policy.json" --registries.d "$tmp/registries.d" --src-no-creds \
+            "docker://$IMAGE" "containers-storage:$IMAGE"
+          sudo podman image inspect "$IMAGE" --format '{{index .Labels "org.opencontainers.image.version"}} {{.Digest}}' | tee "$RUNNER_TEMP/image.txt"
+
+      - name: Build the installer ISO
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          sudo podman run --rm --privileged \
+            --security-opt label=type:unconfined_t \
+            -v ./output:/output \
+            -v ./install/iso-config.toml:/config.toml:ro \
+            -v /var/lib/containers/storage:/var/lib/containers/storage \
+            "$BIB" --type anaconda-iso --rootfs btrfs "$IMAGE"
+          iso=$(sudo find output -name '*.iso' | head -1)
+          [ -n "$iso" ] || { echo "no ISO produced" >&2; exit 1; }
+          read -r version digest < "$RUNNER_TEMP/image.txt"
+          name="gantry-$version-installer.iso"
+          sudo mv "$iso" "$name" && sudo chown "$(id -u)" "$name"
+          sha256sum "$name" | tee "$name.sha256"
+          {
+            echo "### Installer ISO"
+            echo "- image: \`$IMAGE\` version \`$version\` (\`$digest\`), signature verified"
+            echo "- file: \`$name\`, $(du -h "$name" | cut -f1)"
+            echo "- sha256: \`$(cut -d' ' -f1 "$name.sha256")\`"
+            echo "- download: \`gh run download $GITHUB_RUN_ID -n gantry-installer-iso\` (kept 7 days)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "ISO=$name" >> "$GITHUB_ENV"
+
+      - name: Check the ISO holds the image and installs it
+        # The payload is the image as an OCI layout in /container; the
+        # kickstart tells Anaconda to install from it (no network needed).
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq xorriso >/dev/null
+          d=$RUNNER_TEMP/isocheck; mkdir -p "$d"
+          xorriso -osirrox on -indev "$ISO" \
+            -extract /container/index.json "$d/index.json" \
+            -extract /osbuild.ks "$d/osbuild.ks" \
+            -extract /osbuild-base.ks "$d/osbuild-base.ks" >/dev/null 2>&1
+          echo "== /container/index.json"; jq -c '.manifests[] | {digest, annotations}' "$d/index.json"
+          for ks in osbuild.ks osbuild-base.ks; do echo "== /$ks"; grep -v '^[[:space:]]*$' "$d/$ks"; done
+          ks=$(cat "$d"/osbuild*.ks)
+          grep -qE '^(ostreecontainer|bootc) .*container' <<< "$ks" \
+            || { echo "FAIL: the kickstart doesn't install from the embedded container" >&2; exit 1; }
+          # Never wipe disks unasked: the disk and encryption are chosen in
+          # Anaconda's storage screen (install/iso-config.toml).
+          if grep -qE '^(clearpart|autopart|zerombr|part|reqpart)( |$)' <<< "$ks"; then
+            echo "FAIL: the kickstart partitions on its own" >&2; exit 1; fi
+          grep -q -- '--enforce-container-sigpolicy' <<< "$ks" \
+            || { echo "FAIL: the installed box wouldn't enforce signatures" >&2; exit 1; }
+          echo "ok: payload in /container; no automatic partitioning; signatures enforced from the first update"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gantry-installer-iso
+          path: |
+            ${{ env.ISO }}
+            ${{ env.ISO }}.sha256
+          retention-days: 7
+          compression-level: 0 # an ISO is already compressed
