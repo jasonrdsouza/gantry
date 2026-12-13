@@ -123,9 +123,6 @@ Things that may need a fix here, as PRs:
 4. Run `sudo launch backup` on the home box once, to prove the key works
    off GCP, then `verify-host` (all checks, drift included). Optionally
    rotate the key now that the GCP box is going away (`install/secrets.example`).
-5. With criterion 17 shown, update the site's Backups section
-   (`experiments/site/public/built-in/index.html`, "Restores are tested"):
-   a whole box has now been restored, not only written up.
 
 ## 6. Cut over
 
