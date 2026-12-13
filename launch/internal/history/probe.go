@@ -83,23 +83,45 @@ func defaultIface(path string) (string, error) {
 
 // IPChecker asks Cloudflare for the box's public IP and DNS for the ping
 // name, hourly (D73). Cloudflare's trace page answers with the address the
-// request came from (ip=...); the resolver is the box's own.
+// request came from (ip=...). The name is resolved through a public
+// resolver, not the box's own: a home router often answers the lab's names
+// with the box's LAN address, which would make the check warn every hour
+// while the public record is fine. The question is what the internet sees.
 type IPChecker struct {
 	TraceURL string
 	Client   *http.Client
-	Lookup   func(ctx context.Context, host string) ([]string, error)
+	// DNSServer is the public resolver (host:port) the name is looked up
+	// through; Lookup, when set, replaces it (tests).
+	DNSServer string
+	Lookup    func(ctx context.Context, host string) ([]string, error)
 	// Every is how often to check; a failed check is retried after Retry.
 	Every, Retry time.Duration
 }
 
 func NewIPChecker() *IPChecker {
 	return &IPChecker{
-		TraceURL: "https://1.1.1.1/cdn-cgi/trace",
-		Client:   &http.Client{Timeout: 5 * time.Second},
-		Lookup:   net.DefaultResolver.LookupHost,
-		Every:    time.Hour,
-		Retry:    10 * time.Minute,
+		TraceURL:  "https://1.1.1.1/cdn-cgi/trace",
+		Client:    &http.Client{Timeout: 5 * time.Second},
+		DNSServer: "1.1.1.1:53",
+		Every:     time.Hour,
+		Retry:     10 * time.Minute,
 	}
+}
+
+// lookup resolves host through DNSServer, Go's own resolver dialling it
+// directly instead of the system's.
+func (c *IPChecker) lookup(ctx context.Context, host string) ([]string, error) {
+	if c.Lookup != nil {
+		return c.Lookup(ctx, host)
+	}
+	r := &net.Resolver{
+		PreferGo: true,
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, network, c.DNSServer)
+		},
+	}
+	return r.LookupHost(ctx, host)
 }
 
 // Due says whether the last check is old enough to check again.
@@ -124,7 +146,7 @@ func (c *IPChecker) Check(ctx context.Context, dnsName string, now time.Time) IP
 	if dnsName != "" {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		addrs, err := c.Lookup(ctx, dnsName)
+		addrs, err := c.lookup(ctx, dnsName)
 		if err != nil {
 			errs = append(errs, "DNS: "+err.Error())
 		}

@@ -3,6 +3,7 @@ package history
 import (
 	"context"
 	"errors"
+	stdnet "net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -226,4 +227,40 @@ func TestFileSize(t *testing.T) {
 		t.Errorf("%d minutes, %d days, %d bytes; want 1440, 31, at most 110 KB", len(f.Minutes), len(f.Days), st.Size())
 	}
 	t.Logf("full history file: %d bytes", st.Size())
+}
+
+// TestLookupUsesPublicResolver: the name is asked of DNSServer, not the
+// box's resolver. A UDP listener stands in for 1.1.1.1 and records the
+// query (it never answers, so the lookup itself times out).
+func TestLookupUsesPublicResolver(t *testing.T) {
+	pc, err := stdnet.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	got := make(chan string, 4)
+	go func() {
+		buf := make([]byte, 512)
+		for {
+			n, _, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			got <- string(buf[:n])
+		}
+	}()
+	c := NewIPChecker()
+	c.DNSServer = pc.LocalAddr().String()
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	c.lookup(ctx, "ping.lab.dsouza.io")
+	select {
+	case q := <-got:
+		// The query carries the name as length-prefixed labels.
+		if !strings.Contains(q, "\x04ping\x03lab\x06dsouza\x02io") {
+			t.Errorf("query for the wrong name: %q", q)
+		}
+	case <-time.After(time.Second):
+		t.Error("no query reached the configured resolver")
+	}
 }
