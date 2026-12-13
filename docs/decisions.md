@@ -1654,3 +1654,72 @@ too, chosen with Jason against a mockup:
   paragraphs, so the brand font throughout reads fine; identifiers (unit
   names, versions, commits) stay monospaced (D72 had used system fonts for
   running text).
+
+### D74. Authenticated time (NTS): considered, not done
+
+chrony takes time over plain NTP, which isn't authenticated, from servers
+it finds through DNS or DHCP. Everything else the box fetches is covered
+by TLS or signatures, so time is the one input someone on the path could
+quietly change. NTS (NTP with TLS-authenticated servers, in chrony 4.9)
+closes that, and was built and tested: four NTS servers from four
+operators, authenticated sources only, and a drift check that the
+selected source is NTS. Jason decided against merging it (Tenet 8):
+
+- **The exposure is small.** On GCP chrony's main source is the metadata
+  server, which is link-local and not reachable from the internet. At
+  home an attacker has to be on the path: the ISP, or someone on the LAN
+  spoofing ARP. chrony only steps the clock in its first three updates;
+  after that it slews slowly.
+- **The payoff is mostly an outage, not a compromise.** A clock pushed far
+  off makes TLS certificates and the backup token look invalid, so
+  things fail loudly. It can't get a forged image, backup or alert
+  accepted: TLS, cosign signatures and age still have to verify, and
+  image signature checks don't depend on the time.
+- **The cost is real.** Fedora's `/etc/chrony.conf` has no include
+  directory, so NTS meant a whole forked config in `/usr`, a chronyd
+  drop-in, a new drift check and a sandbox exception for it. And a new
+  failure mode: with fallback off (which is the point), a network that
+  blocks NTS (TCP 4460) leaves the box with no time source at all.
+
+Considered alongside, and also not done:
+
+- **DNSSEC validation.** Little to add when TLS and signatures already
+  authenticate everything fetched, and systemd-resolved's DNSSEC mode
+  breaks on some networks.
+- **DNS-over-TLS for the whole box.** A privacy gain (the ISP can't see
+  the names looked up), not a security one, and a box that can't resolve
+  anything if port 853 is blocked. Worth revisiting at home only if ISP
+  privacy matters. The status page's public-IP check already uses
+  DNS-over-HTTPS for the one answer it has to trust (D73).
+
+The NTS work stays on the `nts` branch, ready to revive if the box moves
+to a network it trusts less.
+
+### D75. History every minute, including during a sync
+
+D73 meant a sample a minute; the box recorded about 55 an hour, for two
+reasons found on the first morning of data:
+
+- **The timer slipped.** `OnUnitActiveSec=1min` counts from the previous
+  run, and systemd may fire up to `AccuracySec` (5 s) late, so each run
+  came 65 s after the last. launch-status.timer now uses
+  `OnCalendar=minutely` with `AccuracySec=1s`: on the minute, every
+  minute.
+- **A sync skipped the minute.** The refresh skips while a sync holds
+  launch's lock, because the sync will write the whole status file when
+  it finishes and an older refresh mustn't overwrite it. But the skip
+  took the history sample with it, losing about one minute in ten, and
+  during a long build several in a row, just when load and memory are
+  most worth seeing. Only the refresh writes the history (a sync only
+  reads it, to carry the summary forward), so the lock was never needed
+  for it. The refresh now records the minute first, whether or not a
+  sync is running or has run since boot, and writes the status file only
+  when the lock is free.
+
+The history keeps its own guarantee of one writer: a lock file beside it
+(`history.json.lock`), held from reading the file to replacing it.
+systemd never runs launch-status twice at once, so in practice only a
+hand-run `launch status-refresh` could race it. Readers need no lock,
+since the file is replaced in one step. Network totals were never wrong:
+each sample measures from the last counter reading, however long ago.
+verify-host now checks that no minute has been missed since boot.

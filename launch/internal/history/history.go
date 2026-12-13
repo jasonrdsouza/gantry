@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"syscall"
 	"time"
 )
 
@@ -99,6 +100,26 @@ func Load(path string) (*File, error) {
 		return nil, err
 	}
 	return &f, nil
+}
+
+// Lock takes the history's own lock (path + ".lock"), held from Load to
+// Save so two writers can't lose each other's minute. launch-status is
+// the only writer, and systemd never runs it twice at once; the lock
+// covers a hand-run "launch status-refresh" too. Readers (a sync carrying
+// the summary forward) don't need it: Save replaces the file in one step.
+func Lock(path string) (unlock func(), err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }, nil
 }
 
 // Save replaces the history file atomically.

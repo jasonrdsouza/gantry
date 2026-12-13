@@ -1,11 +1,13 @@
-# Every minute, refresh /run/gantry/status.json (D53).
+# Every minute, on the minute, refresh /run/gantry/status.json and record
+# a minute of history (D53, D73, D75). OnCalendar rather than
+# OnUnitActiveSec: counting from the last run let each run slip by the
+# accuracy window, 65 s apart, about 55 samples an hour.
 [Unit]
 Description=launch: refresh the status file every minute
 
 [Timer]
-OnActiveSec=1min
-OnUnitActiveSec=1min
-AccuracySec=5s
+OnCalendar=minutely
+AccuracySec=1s
 
 [Install]
 WantedBy=timers.target
