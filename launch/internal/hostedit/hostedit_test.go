@@ -78,10 +78,15 @@ repo = "github.com/jasonrdsouza/zz-c"
 		t.Fatal(err)
 	}
 	s := string(out)
-	for _, gone := range []string{`path = "zz-b"`, "the weather one", "public = true"} {
+	for _, gone := range []string{`path = "zz-b"`, "the weather one"} {
 		if strings.Contains(s, gone) {
 			t.Errorf("%q still there:\n%s", gone, s)
 		}
+	}
+	// zz-b's "public = true" went with it; the real host.toml's own public
+	// entries (the base) stay.
+	if n, want := strings.Count(s, "public = true"), strings.Count(string(base(t)), "public = true"); n != want {
+		t.Errorf(`"public = true" appears %d times, want %d (the base's):\n%s`, n, want, s)
 	}
 	for _, kept := range []string{`path = "zz-a"`, "a trailing note about c", `repo = "github.com/jasonrdsouza/zz-c"`, "[launch]"} {
 		if !strings.Contains(s, kept) {
