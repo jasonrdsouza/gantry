@@ -20,3 +20,29 @@ as files.
 
 To preview locally: `cd experiments/site/public && python3 -m http.server`,
 then open http://localhost:8000/.
+
+## Keeping it current
+
+The site states facts about gantry that live elsewhere in the repo. A PR
+that changes one of these updates the page in the same PR (CLAUDE.md,
+"Keep the site current"):
+
+| The site says | Page | Source |
+| --- | --- | --- |
+| The tenets (seven of the spec's eight; the eighth is about building gantry) | Overview | `docs/spec.md` → Tenets |
+| The two update tracks: daily image build, signing, the nightly update window, Fedora majors wait for a merge | Overview | `.github/workflows/build.yml`, `fedora-version-check.yml`, `host.toml` `[updates]` |
+| Experiments are checked every 10 minutes | Overview, launch | `host.toml` `[launch] sync_interval` |
+| The eight building blocks (bootc, the repo, Actions, Issues, launch, Caddy, rollbacks, backups) | Overview | the README's "How it works" |
+| The `launch.toml` fields and what's rejected | launch | `launch/internal/manifest/manifest.go`, D44, D60 |
+| The lifecycle: build to the side, swap, health check (30 s), roll back | launch | `launch/internal/syncer/`, D50 |
+| The sandbox: own user, read-only releases, one writable directory, limits, loopback only | launch | `files/usr/lib/systemd/system/launch@.service`, D50 |
+| Where state lives, what's backed up, logs kept a year | launch, Built in | spec → Experiments, D62, D63, D71 |
+| What the status page shows | Built in | `experiments/status/README.md`, D61, D73; the screenshot from `screenshot.sh` |
+| Alerts: one issue per failure, a comment at most hourly, the offline queue, self-closing | Built in | `launch/internal/alert/`, D43, D51 |
+| Backups: age, write-only credentials, 30 days and a year, restores tested, GCS today | Built in | D62, D63, D71, `docs/acceptance.md` criteria 14 and 17 |
+| The checks and their cadence: updates nightly (alert after 7 days), heartbeat daily, drift nightly, bots daily and weekly, cleanup monthly | Built in | the timers in `files/`, `.github/workflows/`, `host.toml`, D35, D68 |
+| Caddy's error page | Built in | `files/usr/share/gantry/www/error.html`, D72 |
+
+Claims to keep honest: the whole fresh-box restore is described as
+written up, not as done, until criterion 17 is shown at the move home.
+
