@@ -20,6 +20,10 @@ check "IMAGE_ID=gantry"            test "$IMAGE_ID" = gantry
 check "ID stays fedora"            test "$ID" = fedora
 check "VERSION_ID kept"            test -n "${VERSION_ID:-}"
 check "IMAGE_VERSION set"          test -n "${IMAGE_VERSION:-}"
+check "os-release in brand orange" test "${ANSI_COLOR:-}" = "0;38;2;217;72;15"
+check "LOGO=gantry, icon installed" bash -c '[ "$0" = gantry ] && test -s /usr/share/icons/hicolor/scalable/apps/gantry.svg' "${LOGO:-}"
+check "launch may write the login message" bash -c 'systemctl cat launch-status.service launch-sync.service | grep -c "^ReadWritePaths=.* -/run/motd.d" | grep -qx 2'
+check "error page shipped"         test -s /usr/share/gantry/www/error.html
 check "packages"                   rpm -q caddy age git-core firewalld jq which tmux htop bootc
 check "/usr/local is in the image" test ! -L /usr/local
 check "go $(want go)"              test "$(go version 2>&1 | awk '{print $3}')" = "go$(want go)"
@@ -128,6 +132,7 @@ check "launch@ passes systemd-analyze verify" systemd-analyze verify --man=no la
 printf 'smoke.example.test {\n\timport gantry_common\n\timport gantry_private\n\treverse_proxy 127.0.0.1:10000\n}\n' > /var/cache/launch/caddy/smoke.caddy
 domain=$(sed -n 's/^[[:space:]]*domain = "\([^"]*\)".*/\1/p' /usr/share/gantry/host.toml)
 check "Caddy serves ping.$domain (D52)" bash -c 'env PRIVATE_AUTH_HASH="$0" caddy adapt --config /usr/share/gantry/Caddyfile | jq -e --arg h "ping.$1" "[.. | .host? // empty | .[]] | index(\$h)"' "$hash" "$domain"
+check "experiment sites get the error page (D72)" bash -c 'env PRIVATE_AUTH_HASH="$0" caddy adapt --config /usr/share/gantry/Caddyfile | jq -e "[.. | .errors? // empty | .. | .root? // empty] | index(\"/usr/share/gantry/www\")"' "$hash"
 check "Caddyfile imports experiment routes" bash -c 'env PRIVATE_AUTH_HASH="$0" caddy adapt --config /usr/share/gantry/Caddyfile | jq -e "[.. | .host? // empty | .[]] | index(\"smoke.example.test\")"' "$hash"
 printf 'build = "go build -o bin/smoke ."\nrun = "./bin/smoke"\n' > /tmp/exp/launch.toml
 check "launch validate-manifest"    launch validate-manifest /tmp/exp

@@ -64,6 +64,19 @@ func Caddyfile(h *hostcfg.Host) File {
 		-Server
 	}
 	log
+
+	# Errors Caddy itself raises (an experiment down: 502/503/504; a
+	# cancelled private sign-in: 401) get the gantry error page (D72).
+	# Errors an experiment returns itself pass through untouched.
+	handle_errors {
+		header Cache-Control "no-store"
+		root * /usr/share/gantry/www
+		rewrite * /error.html
+		templates
+		file_server {
+			status {err.status_code}
+		}
+	}
 }
 
 # Private sites: one shared credential. The bcrypt hash comes from

@@ -18,5 +18,5 @@ img=${1:?usage: fingerprint.sh <image>}
   echo "## host config"
   $PODMAN run --rm --network=none --entrypoint /bin/cat "$img" /usr/share/gantry/host.toml
   echo "## inputs"
-  git ls-files -z -- Containerfile .dockerignore files launch | sort -z | xargs -0 sha256sum
+  git ls-files -z -- Containerfile .dockerignore files launch brand/gantry-mark.svg | sort -z | xargs -0 sha256sum
 } | sha256sum | cut -d' ' -f1

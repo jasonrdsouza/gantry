@@ -14,6 +14,14 @@ import (
 // StatusPath is the status file under Root.
 func (s *Syncer) StatusPath() string { return s.p(status.Path) }
 
+// saveStatus writes the status file, then the login message from it.
+func (s *Syncer) saveStatus(st *status.Status) error {
+	if err := status.Write(s.StatusPath(), st); err != nil {
+		return err
+	}
+	return status.WriteMotd(s.p(status.MotdPath), st)
+}
+
 func (s *Syncer) probe() status.Probe {
 	return status.Probe{
 		Unit: s.Sys.Unit,
@@ -94,7 +102,7 @@ func (s *Syncer) writeStatus(run []*running, exps []*exp, ports map[string]int, 
 	}
 	sort.Slice(st.Experiments, func(i, j int) bool { return st.Experiments[i].Name < st.Experiments[j].Name })
 	st.Fill(s.Root, s.probe(), time.Now())
-	return status.Write(s.StatusPath(), st)
+	return s.saveStatus(st)
 }
 
 // RefreshStatus updates the status file's live fields (launch-status.timer,
@@ -118,5 +126,5 @@ func (s *Syncer) RefreshStatus() error {
 		return err
 	}
 	st.Fill(s.Root, s.probe(), time.Now())
-	return status.Write(s.StatusPath(), st)
+	return s.saveStatus(st)
 }

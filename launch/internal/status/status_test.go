@@ -3,6 +3,8 @@ package status
 import (
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 )
@@ -97,5 +99,40 @@ func TestFillMissingSources(t *testing.T) {
 	}, time.Now())
 	if s.Host.CPUs != 0 || s.Host.MemTotal != 0 || s.Alerts != nil || s.Refreshed.IsZero() {
 		t.Errorf("%+v", s)
+	}
+}
+
+func TestMotd(t *testing.T) {
+	strip := regexp.MustCompile("\x1b\\[[0-9;]*m")
+	s := &Status{Hostname: "dsouza-lab", Image: "20261212.4bf53e2",
+		Sync: Sync{Finished: time.Unix(1, 0), OK: true},
+		Experiments: []Experiment{
+			{Name: "status", URL: "https://status.lab.dsouza.io", State: "active", Healthy: true},
+			{Name: "notes", State: NotDeployed},
+		}}
+	want := "\n  ● gantry 20261212.4bf53e2 · dsouza-lab\n    no open alerts · 1 of 1 experiments healthy\n    https://status.lab.dsouza.io\n\n"
+	if got := strip.ReplaceAllString(Motd(s), ""); got != want {
+		t.Errorf("healthy:\n%q\nwant\n%q", got, want)
+	}
+	s.Alerts = []Alert{{Key: "a"}, {Key: "b"}}
+	s.Experiments[1] = Experiment{Name: "notes", State: "failed"}
+	s.Sync.OK = false
+	want = "\n  ● gantry 20261212.4bf53e2 · dsouza-lab\n    2 open alerts · 1 of 2 experiments healthy (notes not) · last sync failed\n    https://status.lab.dsouza.io\n\n"
+	if got := strip.ReplaceAllString(Motd(s), ""); got != want {
+		t.Errorf("problems:\n%q\nwant\n%q", got, want)
+	}
+}
+
+func TestWriteMotd(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "motd.d", "gantry")
+	if err := WriteMotd(path, &Status{Hostname: "h", Image: "i"}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(b), "gantry i") {
+		t.Errorf("motd %q %v", b, err)
+	}
+	if st, _ := os.Stat(path); st.Mode().Perm() != 0o644 {
+		t.Errorf("mode %v", st.Mode())
 	}
 }

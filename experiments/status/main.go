@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -24,6 +25,12 @@ import (
 
 //go:embed page.html
 var files embed.FS
+
+// static is the brand kit's icons (copies of brand/, checked by
+// TestBrandCopies), the web manifest and the Space Grotesk font (OFL).
+//
+//go:embed static
+var staticFiles embed.FS
 
 var page = template.Must(template.New("page.html").Funcs(template.FuncMap{
 	"ago":    ago,
@@ -379,6 +386,20 @@ func handler(file string, now func() time.Time) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		http.ServeFile(w, r, file)
 	})
+	// Icons, manifest and font: fixed for a release, so browsers may keep
+	// them for a day.
+	assets, _ := fs.Sub(staticFiles, "static")
+	assetServer := http.FileServerFS(assets)
+	for _, p := range []string{"/favicon.svg", "/favicon.ico", "/apple-touch-icon.png",
+		"/icon-192.png", "/icon-512.png", "/manifest.webmanifest", "/fonts/"} {
+		mux.HandleFunc("GET "+p, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "public, max-age=86400")
+			if strings.HasSuffix(r.URL.Path, ".webmanifest") {
+				w.Header().Set("Content-Type", "application/manifest+json")
+			}
+			assetServer.ServeHTTP(w, r)
+		})
+	}
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		var st Status
 		b, err := os.ReadFile(file)

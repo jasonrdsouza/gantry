@@ -23,6 +23,6 @@ LoadCredential=alert-token:/etc/gantry/secrets/alert-token
 TimeoutStartSec=1h
 ProtectSystem=strict
 # /run/gantry: the status file it writes at the end of each run (D53).
-ReadWritePaths=/var/cache /var/lib/gantry/alerts /run/systemd/system /run/gantry
+ReadWritePaths=/var/cache /var/lib/gantry/alerts /run/systemd/system /run/gantry -/run/motd.d
 ProtectHome=yes
 PrivateTmp=yes

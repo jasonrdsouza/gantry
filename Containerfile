@@ -120,16 +120,22 @@ RUN semodule -n -i /usr/share/selinux/packages/gantry/gantry.cil \
 # and it's mirrored in an image label for a quick look at exposure.
 RUN printf 'go %s\nnode %s\n' "${GO_VERSION}" "${NODE_VERSION}" > /usr/share/gantry/toolchains.txt
 
-# Name the distro. Keep ID=fedora and VERSION_ID: dnf and image-builder key
-# on them. /etc/os-release is a symlink to this file.
-RUN sed -i -E '/^(NAME|PRETTY_NAME|VARIANT|VARIANT_ID|IMAGE_ID|IMAGE_VERSION)=/d' /usr/lib/os-release \
+# The brand mark as the system icon named by os-release's LOGO (D72).
+COPY brand/gantry-mark.svg /usr/share/icons/hicolor/scalable/apps/gantry.svg
+
+# Name the distro, in the brand's orange: systemd prints "Welcome to
+# Gantry" at boot in ANSI_COLOR. Keep ID=fedora and VERSION_ID: dnf and
+# image-builder key on them. /etc/os-release is a symlink to this file.
+RUN sed -i -E '/^(NAME|PRETTY_NAME|VARIANT|VARIANT_ID|IMAGE_ID|IMAGE_VERSION|ANSI_COLOR|LOGO)=/d' /usr/lib/os-release \
  && printf '%s\n' \
       'NAME="Gantry"' \
       "PRETTY_NAME=\"Gantry ${IMAGE_VERSION} (Fedora ${FEDORA_MAJOR})\"" \
       'VARIANT="Gantry"' \
       'VARIANT_ID=gantry' \
       'IMAGE_ID=gantry' \
-      "IMAGE_VERSION=${IMAGE_VERSION}" >> /usr/lib/os-release
+      "IMAGE_VERSION=${IMAGE_VERSION}" \
+      'ANSI_COLOR="0;38;2;217;72;15"' \
+      'LOGO=gantry' >> /usr/lib/os-release
 
 LABEL org.opencontainers.image.source="https://github.com/jasonrdsouza/gantry" \
       org.opencontainers.image.title="gantry" \
