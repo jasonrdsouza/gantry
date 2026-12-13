@@ -61,6 +61,13 @@ signs and publishes `ghcr.io/jasonrdsouza/gantry`.
 - **Demonstrate, don't just configure.** An acceptance criterion counts
   when it has been shown working on the box or in CI, with the evidence
   in the PR.
+- **Keep the site current.** `experiments/site/` (gantry.lab.dsouza.io)
+  explains gantry to newcomers. When a PR changes something it describes
+  (a feature, a schedule, a default, the manifest, the sandbox, what's
+  backed up, a tenet), update the site in the same PR. Its README maps
+  each claim to its source. Say which in the PR description: "Site:
+  updated" or "Site: nothing it describes changed". The site describes
+  gantry, not this box, and names no language as part of gantry.
 
 ## Layout and commands
 
