@@ -5,11 +5,16 @@
 
 # gantry
 
-Jason's image-based server OS, and the tooling that runs experiments on it.
-The box is a Fedora bootc system built entirely from this repo. Everything
+An immutable, config-driven, self-updating server OS, and the tooling that
+runs experiments on it. The box is a Fedora bootc system built entirely
+from this repo. Everything
 it runs is declared here in git, and the box reconciles itself to what's on
 `main`. Nothing is configured by hand, so the box can be rebuilt from this
 repo plus the latest backup.
+
+For an introduction to what gantry is and why it's built this way, see
+its site, [gantry.lab.dsouza.io](https://gantry.lab.dsouza.io) (the source is
+`experiments/site/`).
 
 `docs/spec.md` is the source of truth, and `docs/decisions.md` records every
 decision and deviation from it. This README is the operator's guide: how it
@@ -62,11 +67,12 @@ host.toml (outside [[experiment]])     and each experiment's own repo/folder
 | `files/` | Copied into the image root: systemd units, gantry's scripts (`/usr/libexec/gantry`), configs, the signing public key. |
 | `launch/` | Go source of the `launch` tool: validate, render, sync, backup, the CLI. `go test ./...` runs on the Mac. |
 | `experiments/status/` | The status page (`status.lab.dsouza.io`), also gantry's test experiment. |
+| `experiments/site/` | The gantry site (`gantry.lab.dsouza.io`, public): static pages explaining gantry (D76). |
 | `scripts/verify-host.sh` | Run on the box after any change; prints `ok`/`FAIL` per check. |
 | `scripts/ci/` | What the workflows run: fingerprint, image checks, smoke test, bump scripts, cleanup. |
 | `install/secrets.example` | The list of secrets (names, paths, formats, never values). |
-| `docs/` | `spec.md`, `decisions.md`, `acceptance.md` (evidence per criterion), `restore.md`, `home-install.md` (the move home). |
-| `brand/` | The logo, favicons, app icons and these README banners; `brand/README.md` has the colours and usage. The image takes the mark (the system icon); the status page embeds copies of the icons (D72). |
+| `docs/` | `spec.md`, `decisions.md`, `acceptance.md` (evidence per criterion, and the reboot-to-ready measurements), `restore.md`, `home-install.md` (the move home). |
+| `brand/` | The logo, favicons, app icons and these README banners; `brand/README.md` has the colours and usage. The image takes the mark (the system icon); the status page and the site carry copies of the icons (D72, D76). |
 
 ## Day to day
 
@@ -222,21 +228,3 @@ the cutover) has its own runbook: [`docs/home-install.md`](docs/home-install.md)
    launch-sync has already cloned and built every experiment from
    `host.toml`.
 6. **Check:** `sudo bash -s < scripts/verify-host.sh` passes.
-
-## Measurements
-
-Reboot to ready, measured on the GCP VM (e2-medium) on 2026-12-11, from
-kernel start:
-
-| Milestone | Time |
-| --- | --- |
-| `systemd-analyze` (kernel 1.9 s + initrd 5.4 s + userspace 19.5 s) | 26.8 s |
-| SSH listening | 21.3 s |
-| Caddy serving | 23.3 s |
-| Experiments healthy (from their cached releases) | 36.7 s |
-| `systemctl reboot` to SSH answering, wall clock | 55 s |
-
-For the home box, measure again and record its BIOS settings at the move.
-Things to check there: fast boot, the boot disk first in the boot order,
-unused controllers off, and "power on after AC loss" so the box boots by
-itself after a power cut.

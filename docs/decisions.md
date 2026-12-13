@@ -1723,3 +1723,46 @@ hand-run `launch status-refresh` could race it. Readers need no lock,
 since the file is replaced in one step. Network totals were never wrong:
 each sample measures from the last counter reading, however long ago.
 verify-host now checks that no minute has been missed since boot.
+
+### D76. The gantry site: a built-in static experiment at `gantry.<domain>`
+
+gantry needed a front door for someone new to it: what it is, why it's
+built the way it is, the launch tool, and what's built in. The README is
+the operator's guide, and the spec and this file are the detailed record;
+none of them is a good first read. Shaped with Jason against three
+mockups:
+
+- **Where it lives.** `experiments/site/`, run like `status` (D54), as
+  `[[experiment]] name = "gantry"`, so it's at `gantry.lab.dsouza.io`. It
+  is public: a landing page behind a password defeats the point, and the
+  repo it describes is public already.
+- **Static, hand-written, no build.** `launch.toml` is `static = "public"`,
+  so nothing runs and Caddy serves the files. Three pages (overview,
+  launch, built in) share one stylesheet. A site generator would be a new
+  tool to earn its place (Tenet 3) for three pages. The one script on
+  each page sets the footer's year.
+- **Why not Caddy templates for the year.** The error page uses Caddy's
+  `templates` (D72), but that's gantry's own file. Turning templates on
+  for static experiments would let any experiment's files run template
+  functions inside Caddy, including reading Caddy's environment, which
+  holds the private sites' password hash. One line of JavaScript is
+  safer.
+- **Written for a newcomer.** It describes gantry rather than this box
+  (no "Jason's"), names no language as part of gantry (toolchains are
+  whatever the image ships), and states only what's been shown: a whole
+  fresh-box restore is described as written up, not as done, until the
+  move home (criterion 17).
+- **Brand (D72).** Colours, mark and Space Grotesk as on the status page.
+  The favicons and the font are copies, because a launch build sees only
+  the experiment's folder. `scripts/ci/site-check.sh`, run by build.yml,
+  fails when a copy drifts from its original or a page links to a local
+  file that doesn't exist.
+- **The status page screenshot** is rendered from the status experiment's
+  sample data, never the live box, by `experiments/site/screenshot.sh`
+  (headless Chrome at phone width, light and dark). The sample data's
+  public IP is now a documentation address (203.0.113.10) instead of the
+  box's real one.
+- **The README** now describes gantry rather than "Jason's" OS and points
+  to the site. Its Measurements section moved to the end of
+  `docs/acceptance.md`, beside criterion 9's evidence, and the spec's
+  criterion 9 now says the measurements are recorded there.

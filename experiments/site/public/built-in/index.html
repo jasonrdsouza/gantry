@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Built in · gantry</title>
+<meta name="description" content="What ships in the gantry image: the status page, alerts as GitHub issues, encrypted backups and automatic checks.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/SpaceGrotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="/">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M46.14 17.86A20 20 0 1 0 52 32H40" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="29" cy="32" r="5" fill="var(--orange)"/></svg>
+      gantry
+    </a>
+    <nav aria-label="Site">
+      <a href="/">Overview</a>
+      <a href="/launch/">launch</a>
+      <a href="/built-in/" aria-current="page">Built in</a>
+      <a href="https://github.com/jasonrdsouza/gantry">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero short">
+  <div class="wrap">
+    <div>
+      <div class="eyebrow">Built in</div>
+      <h1>The upkeep comes with the OS.</h1>
+      <p class="lede">A server needs more than an operating system: backups, a way to see how it's doing, and someone to tell you when it breaks. gantry ships all of that in the image, configured from the same <code>host.toml</code>, with nothing extra to sign up for or run.</p>
+    </div>
+  </div>
+</div>
+
+<main>
+<section>
+  <div class="wrap feature">
+    <div class="text">
+      <div class="eyebrow">Status page</div>
+      <h2>The whole box on one page</h2>
+      <p>Every gantry box serves a status page at <code>status.yourdomain</code>, behind its password. It answers the first question, "is everything all right?", at the top, and the details follow below.</p>
+      <p>It's an ordinary experiment, run by launch like any other, and it doesn't query anything itself. The box writes one small status file every minute, and the page draws it on the server, with no JavaScript.</p>
+      <ul class="facts">
+        <li><b>Host:</b> load, memory and disk, with the last 24 hours of load and memory and 30 days of disk, plus the running image, its age, and any update waiting for the next boot.</li>
+        <li><b>Network:</b> traffic in and out over the last day and month, and the box's public IP checked against what DNS says.</li>
+        <li><b>Alerts and experiments:</b> open issues, and each experiment's health, deployed commit, restarts and memory.</li>
+        <li><b>Activity:</b> deploys, rollbacks, failed builds and updates, newest first.</li>
+      </ul>
+    </div>
+    <div>
+      <div class="phone"><div class="screen">
+        <picture>
+          <source srcset="/img/status-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="/img/status-light.png" width="780" height="4180" alt="The gantry status page on a phone, showing All good, host graphs, network traffic, experiments and recent activity">
+        </picture>
+      </div></div>
+      <p class="caption">Rendered from sample data. Scroll to see the rest.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap feature">
+    <div class="text">
+      <div class="eyebrow">Alerts</div>
+      <h2>Failures become GitHub issues</h2>
+      <p>When something on the box fails, it opens an issue in the gantry repo. GitHub is the control plane, so how you hear about it is up to you: GitHub's own email or mobile notifications, or anything else that can watch a repo's issues. When the thing recovers, the box closes the issue itself, so the list of open issues is always the list of real problems.</p>
+      <ul class="facts">
+        <li><b>Each failure, once.</b> A failing service opens one issue with its last 50 log lines. If it fails again, the box adds a comment, at most once an hour, rather than opening another.</li>
+        <li><b>Offline-safe.</b> If GitHub can't be reached, alerts wait in a queue on the box and are sent when it's back.</li>
+        <li><b>Covers the whole box:</b> services, builds, syncs, backups, updates, the drift check, and GitHub's own scheduled workflows.</li>
+      </ul>
+    </div>
+    <div>
+      <div class="issue">
+        <div class="t"><span class="open">Open</span> [dsouza-lab] backup.service failed</div>
+        <pre>backup: upload: 503 Service Unavailable (attempt 3 of 3)
+backup.service: Main process exited, status=1/FAILURE</pre>
+      </div>
+      <div class="issue">
+        <div class="t"><span class="closed">Closed</span> [dsouza-lab] launch: weather can't deploy</div>
+        <pre>Recovered: weather is healthy again on 9f8e7d6.
+Closed automatically by the box.</pre>
+      </div>
+      <p class="caption">Examples of the issues the box opens and closes.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Backups</div>
+    <h2>Encrypted, off the box, every night</h2>
+    <p class="intro">The OS and the experiments' code can always be rebuilt from git, so a backup only needs what can't: each experiment's data, the box's secrets, and its logs.</p>
+    <div class="cols">
+      <div><h3>Encrypted before it leaves</h3><p>Each archive is encrypted with <a href="https://age-encryption.org/">age</a> on the box. The decryption key never touches the box, so a stolen bucket or a stolen box can't read the backups.</p></div>
+      <div><h3>Write-only credentials</h3><p>The box's cloud credentials can add new archives but never read or delete them. Even someone in control of the box can't destroy the history.</p></div>
+      <div><h3>Kept on a schedule</h3><p>Data archives are kept for 30 days and log archives for a year. The bucket's own lifecycle rules delete older ones.</p></div>
+      <div><h3>Restores are tested</h3><p>Restoring one experiment's data, or a whole box, is written up step by step, and an experiment's data has been restored from a real archive. Backups go to Google Cloud Storage today, with other providers to come.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Keeping watch</div>
+    <h2>Checks that run without being asked</h2>
+    <p class="intro">Each of these runs on a timer, and each one opens an issue when it finds something wrong.</p>
+    <div class="grid3">
+      <div class="box"><h3>Automatic updates</h3><p class="when">Nightly</p><p>The box installs new signed images in its maintenance window. If an update is available but hasn't been applied within a week, that's an alert too.</p></div>
+      <div class="box"><h3>Heartbeat</h3><p class="when">Daily</p><p>The box checks in with GitHub every day. A box that's down can't report itself, so GitHub watches for the missing heartbeat and opens the issue instead.</p></div>
+      <div class="box"><h3>Drift check</h3><p class="when">Nightly</p><p>Compares the box against its image: changed config files, services, users, the firewall, SSH, SELinux, open ports and more. Anything changed by hand shows up, so it can be undone or put into git.</p></div>
+      <div class="box"><h3>Dependency bots</h3><p class="when">Daily and weekly</p><p>Bots open pull requests for new toolchain versions, new Fedora releases and pinned dependencies, and remind you before tokens expire.</p></div>
+      <div class="box"><h3>Registry cleanup</h3><p class="when">Monthly</p><p>Old image versions are deleted from the registry. The last 10 releases are always kept, so there's always something to roll back to.</p></div>
+      <div class="box"><h3>Caddy error pages</h3><p class="when">Always</p><p>When an experiment is down, visitors get a branded error page instead of a bare connection error.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">More</div>
+    <h2>Look closer</h2>
+    <div class="more">
+      <a href="/"><b>Overview</b><span>What gantry is, why it exists, and the tenets behind it.</span></a>
+      <a href="/launch/"><b>launch</b><span>The experiment tool: the manifest, the sandbox, builds on the box, rollbacks.</span></a>
+      <a href="https://github.com/jasonrdsouza/gantry"><b>The repo</b><span>The runbooks for alerts, backups and restores.</span></a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>gantry · <span id="year">2026</span></span>
+    <script>document.getElementById("year").textContent = new Date().getFullYear();</script>
+    <a href="https://github.com/jasonrdsouza/gantry">github.com/jasonrdsouza/gantry</a>
+  </div>
+</footer>
+</body>
+</html>

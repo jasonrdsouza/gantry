@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>launch · gantry</title>
+<meta name="description" content="launch is gantry's experiment tool: push to a repo, and the box builds, checks and serves it.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/SpaceGrotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="/">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M46.14 17.86A20 20 0 1 0 52 32H40" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="29" cy="32" r="5" fill="var(--orange)"/></svg>
+      gantry
+    </a>
+    <nav aria-label="Site">
+      <a href="/">Overview</a>
+      <a href="/launch/" aria-current="page">launch</a>
+      <a href="/built-in/">Built in</a>
+      <a href="https://github.com/jasonrdsouza/gantry">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="wrap">
+    <div>
+      <div class="eyebrow">launch</div>
+      <h1>Push to your repo. The box does the rest.</h1>
+      <p class="lede">launch is the tool gantry uses to run experiments. An experiment is any folder in a git repo with a small <code>launch.toml</code> in it. Add it to the box once, and from then on every push is picked up, built, health-checked and served over HTTPS, with no deploy step and no pipeline of your own.</p>
+      <p class="lede">It's a thin layer over git, <a href="https://systemd.io/">systemd</a> and <a href="https://caddyserver.com/">Caddy</a>. launch writes their native config rather than replacing them, so everything it does can be inspected with <code>systemctl</code>, <code>journalctl</code> and <code>git</code>.</p>
+    </div>
+    <div class="toml" role="figure" aria-label="An example launch.toml">
+      <div class="bar"><span>launch.toml</span><span>example</span></div>
+<pre><span class="c"># In the experiment's own folder.</span>
+build   = "make"            <span class="c"># optional; runs in a sandbox</span>
+run     = "./bin/app"       <span class="c"># must listen on $PORT</span>
+health  = "/healthz"        <span class="c"># must answer within 30 s</span>
+env     = { GREETING = "hi" }
+secrets = ["api-key"]</pre>
+      <div class="foot">Or <code>static = "dist"</code> in place of <code>run</code>, and Caddy serves the folder as files.</div>
+    </div>
+  </div>
+</div>
+
+<main>
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Lifecycle</div>
+    <h2>From one command to always up to date</h2>
+    <p class="intro">Adding an experiment is the only manual step. Everything after it happens on the box, every 10 minutes.</p>
+    <ol class="steps">
+      <li><b>Add it once</b><span><code>launch add</code> puts an entry in the box's <code>host.toml</code> naming the repo, the folder and the branch, and opens a pull request that merges itself once CI passes.</span></li>
+      <li><b>The box notices changes</b><span>Each sync fetches the repo and compares the folder's git tree with what's deployed. Commits elsewhere in the repo don't trigger anything.</span></li>
+      <li><b>It builds to the side</b><span>The new version is built in its own directory, in a sandbox, while the current version keeps serving.</span></li>
+      <li><b>It swaps and checks</b><span>Only after a good build does the new release start. If it doesn't pass its health check, the previous release goes back.</span></li>
+      <li><b>It serves it</b><span>Caddy routes <code>name.yourdomain</code> to it over HTTPS, behind a password unless the box's config makes it public.</span></li>
+    </ol>
+    <p class="note"><b>When something goes wrong,</b> whatever was running keeps running, and launch opens a GitHub issue that names the experiment and the problem. The issue closes itself once a later sync succeeds.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">The manifest</div>
+    <h2>A few lines describe an experiment</h2>
+    <p class="intro">An experiment's <code>launch.toml</code> says how to build and run it. Where it runs, what it's called and who can reach it are decided by the box, not by the experiment.</p>
+    <div class="table-wrap">
+      <table class="fields">
+        <tr><th><code>build</code></th><td>The command that produces something runnable. Optional: a static site may not need one.</td></tr>
+        <tr><th><code>run</code></th><td>The command that starts it. It must listen on the port launch gives it in <code>$PORT</code>.</td></tr>
+        <tr><th><code>static</code></th><td>Instead of <code>run</code>: a folder Caddy serves as files. Nothing runs at all.</td></tr>
+        <tr><th><code>health</code></th><td>A path that must answer with success within 30 seconds of starting. It defaults to <code>/healthz</code>.</td></tr>
+        <tr><th><code>env</code></th><td>Environment variables that aren't secret. Names that look like secrets are rejected.</td></tr>
+        <tr><th><code>secrets</code></th><td>Names of secret files placed on the box. Each is passed to the experiment as a file, never as an environment variable.</td></tr>
+        <tr><th><code>name</code>, <code>public</code></th><td>Not set here. These live in the box's <code>host.toml</code>, so a commit to an experiment can't rename itself or make itself public.</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Building on the box</div>
+    <h2>No registry, no per-app CI</h2>
+    <p class="intro">launch builds every experiment on the box itself, with the toolchains that ship in the gantry image. That one choice does a lot of work.</p>
+    <div class="cols">
+      <div><h3>Toolchain updates reach every app</h3><p>Each release records the toolchain versions it was built with. When an OS update brings a new toolchain, every experiment that uses it rebuilds within one sync, so a security fix in a compiler or runtime reaches the running apps too.</p></div>
+      <div><h3>The supply chain is known</h3><p>What's running is the image's package list plus each experiment's lockfile at the commit it was built from. If a package turns out to be insecure or compromised, you can tell exactly what on the box used it.</p></div>
+      <div><h3>Nothing extra to maintain</h3><p>There's no container registry to run, no image per experiment, and no build pipeline to set up in each repo. A repo with a <code>launch.toml</code> is enough.</p></div>
+      <div><h3>Dependencies stay with the experiment</h3><p>Each experiment's own libraries are pinned in its lockfile and kept current in its own repo, for example with Dependabot. Their updates reach the box like any other push.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Isolation</div>
+    <h2>Every experiment runs in its own sandbox</h2>
+    <p class="intro">Experiments are often written quickly, sometimes by a coding agent. The box assumes they might misbehave and limits what each one can touch.</p>
+    <div class="cols">
+      <div><h3>Its own user, never root</h3><p>Each experiment runs as a systemd service with a user created just for it. Builds run as that user too.</p></div>
+      <div><h3>Read-only code</h3><p>A built release belongs to root and can't be written to, so a running experiment can't change its own code.</p></div>
+      <div><h3>One place to write</h3><p>The only writable path is the experiment's own data directory. The rest of the system is read-only to it, and home directories are hidden.</p></div>
+      <div><h3>Limits and loopback</h3><p>Memory and CPU are capped per experiment. It listens only on the box's loopback interface, and Caddy is the only way in from outside.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">State</div>
+    <h2>What's kept, and what can be rebuilt</h2>
+    <p class="intro">launch follows systemd's split between data and cache. Only data is backed up: everything else can be rebuilt from git.</p>
+    <div class="paths">
+      <div><code>/var/lib/launch/&lt;name&gt;</code><p>The experiment's own data, the one directory it can write to.</p><em class="kept">Backed up</em></div>
+      <div><code>/var/cache/launch/src</code><p>One partial clone per source repo, shared by every experiment from it.</p><em class="derived">Rebuildable</em></div>
+      <div><code>/var/cache/launch/releases</code><p>The last few built releases of each experiment, for rollback.</p><em class="derived">Rebuildable</em></div>
+      <div><code>/etc/gantry/secrets/&lt;name&gt;</code><p>The experiment's secret files, placed by hand.</p><em class="kept">Backed up</em></div>
+      <div><code>/var/log/journal</code><p>Everything an experiment prints, and its builds' output, goes to the system journal. Read it with <code>launch logs</code> or <code>journalctl</code>. Each night's closed journal files are archived separately and kept for a year.</p><em class="kept">Backed up</em></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Commands</div>
+    <h2>Change things in git, look at things on the box</h2>
+    <p class="intro">Commands that change what runs edit <code>host.toml</code> and open a pull request. Commands on the box report and operate, but never change what's supposed to be running.</p>
+    <div class="cols">
+      <div class="term"><div class="bar">on your laptop, in the gantry repo</div>
+<pre><span class="c"># add a folder from any repo</span>
+launch add github.com/you/experiments \
+  --path weather --public
+
+<span class="c"># stop it (its data stays on the box)</span>
+launch rm weather</pre></div>
+      <div class="term"><div class="bar">on the box</div>
+<pre>launch ls                  <span class="c"># what runs, health, URLs</span>
+launch logs weather -f     <span class="c"># its journal</span>
+sudo launch shell weather  <span class="c"># a shell in its sandbox</span>
+sudo launch sync           <span class="c"># sync now</span>
+sudo launch rollback weather</pre></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">More</div>
+    <h2>Look closer</h2>
+    <div class="more">
+      <a href="/"><b>Overview</b><span>What gantry is, why it exists, and the tenets behind it.</span></a>
+      <a href="/built-in/"><b>Built in</b><span>Backups, the status page, alerts, the heartbeat and the drift check.</span></a>
+      <a href="https://github.com/jasonrdsouza/gantry/tree/main/launch"><b>The source</b><span>launch is a small Go program in the gantry repo.</span></a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>gantry · <span id="year">2026</span></span>
+    <script>document.getElementById("year").textContent = new Date().getFullYear();</script>
+    <a href="https://github.com/jasonrdsouza/gantry">github.com/jasonrdsouza/gantry</a>
+  </div>
+</footer>
+</body>
+</html>
