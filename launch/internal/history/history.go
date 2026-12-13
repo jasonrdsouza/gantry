@@ -12,6 +12,7 @@ package history
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -136,7 +137,11 @@ func (f *File) Record(now time.Time, r Reading) {
 		f.Last = &Counters{T: now.Unix(), Boot: r.Net.Boot, Iface: r.Net.Iface, Rx: r.Net.Rx, Tx: r.Net.Tx}
 	}
 
-	f.Minutes = append(f.Minutes, Sample{T: now.Unix(), Load: r.Load, Mem: r.MemUsed, Rx: rx, Tx: tx})
+	// Rounded: whole bytes a second and load to two decimals are all the
+	// page shows, and full float precision would double the file, which is
+	// rewritten every minute.
+	f.Minutes = append(f.Minutes, Sample{T: now.Unix(), Load: math.Round(r.Load*100) / 100, Mem: r.MemUsed,
+		Rx: math.Round(rx), Tx: math.Round(tx)})
 	cut := now.Add(-keepMinutes).Unix()
 	i := sort.Search(len(f.Minutes), func(i int) bool { return f.Minutes[i].T > cut })
 	f.Minutes = f.Minutes[i:]

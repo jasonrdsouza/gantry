@@ -12,7 +12,9 @@ import (
 	"time"
 )
 
-func mkNet(boot, iface string, rx, tx uint64) Net { return Net{Iface: iface, Boot: boot, Rx: rx, Tx: tx} }
+func mkNet(boot, iface string, rx, tx uint64) Net {
+	return Net{Iface: iface, Boot: boot, Rx: rx, Tx: tx}
+}
 
 func TestRecordRatesAndTotals(t *testing.T) {
 	time.Local = time.UTC
@@ -186,4 +188,42 @@ func TestIPChecker(t *testing.T) {
 	if c.Due(ip, "ping.lab.dsouza.io", now.Add(9*time.Minute)) || !c.Due(ip, "ping.lab.dsouza.io", now.Add(10*time.Minute)) {
 		t.Error("a failed check retries after 10 minutes")
 	}
+}
+
+func TestSamplesAreRounded(t *testing.T) {
+	f := &File{}
+	now := time.Unix(1_800_000_000, 0)
+	f.Record(now, Reading{Net: mkNet("b", "ens4", 0, 0)})
+	f.Record(now.Add(time.Minute), Reading{Load: 0.4166666, Net: mkNet("b", "ens4", 61_421, 100)})
+	if s := f.Minutes[1]; s.Load != 0.42 || s.Rx != 1024 || s.Tx != 2 {
+		t.Errorf("rounded sample: %+v", s)
+	}
+}
+
+// TestFileSize keeps the full file small (about 103 KB; 154 KB unrounded):
+// 1440 minutes and 31 days at
+// realistic values, rewritten every minute.
+func TestFileSize(t *testing.T) {
+	f := &File{}
+	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	var rx, tx uint64
+	for m := 0; m < 31*24*60; m += 60 { // a sample an hour fills the 31 days
+		f.Record(start.Add(time.Duration(m)*time.Minute), Reading{DiskUsed: 44_454_166_528})
+	}
+	end := start.Add(31 * 24 * time.Hour)
+	for m := 0; m < 24*60; m++ {
+		rx += 1_234_567 + uint64(m*7919)
+		tx += 345_678 + uint64(m*104729)
+		f.Record(end.Add(time.Duration(m)*time.Minute), Reading{Load: 0.4166666 + float64(m%7)/3, MemUsed: 2_867_123_456,
+			DiskUsed: 44_454_166_528, Net: mkNet("b", "ens4", rx, tx)})
+	}
+	path := filepath.Join(t.TempDir(), "h.json")
+	if err := Save(path, f); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := os.Stat(path)
+	if len(f.Minutes) != 1440 || len(f.Days) != 31 || st.Size() > 110_000 {
+		t.Errorf("%d minutes, %d days, %d bytes; want 1440, 31, at most 110 KB", len(f.Minutes), len(f.Days), st.Size())
+	}
+	t.Logf("full history file: %d bytes", st.Size())
 }
