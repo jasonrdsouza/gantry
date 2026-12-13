@@ -540,7 +540,7 @@ The work is done when every item below has been demonstrated, not just configure
 - [ ] `bootc rollback` returns to the previous image, and all services come back.
 - [ ] The image checks find no secrets and no `/var` content beyond empty directories.
 - [ ] An anonymous pull works, and the host refuses an unsigned image.
-- [ ] Reboot-to-ready time is measured and recorded in the README.
+- [ ] Reboot-to-ready time is measured and recorded in `docs/acceptance.md` (D76; originally the README).
 - [ ] The README covers rebuild-from-scratch, recovery and the secrets list.
 - [ ] The `status` experiment ships end to end: `launch add` (a commit to host.toml) starts it, a commit touching its folder rebuilds it within one sync cycle, a commit elsewhere in the repo does nothing, and `launch rm` stops it, all without a reboot.
 - [ ] An experiment can't read another experiment's data, write outside its state directory, or reach home directories. A deliberately broken build leaves the previous version running.

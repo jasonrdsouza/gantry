@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gantry</title>
+<meta name="description" content="gantry is an immutable, config-driven, self-updating server OS built on Fedora bootc.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/SpaceGrotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="/">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M46.14 17.86A20 20 0 1 0 52 32H40" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="29" cy="32" r="5" fill="var(--orange)"/></svg>
+      gantry
+    </a>
+    <nav aria-label="Site">
+      <a href="/" aria-current="page">Overview</a>
+      <a href="/launch/">launch</a>
+      <a href="/built-in/">Built in</a>
+      <a href="https://github.com/jasonrdsouza/gantry">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="wrap">
+    <div>
+      <div class="eyebrow">A homelab server OS</div>
+      <h1>A declarative server that manages itself.</h1>
+      <p class="lede">gantry is an <strong>immutable</strong>, <strong>config-driven</strong>, <strong>self-updating</strong> server OS built on <a href="https://docs.fedoraproject.org/en-US/bootc/">Fedora bootc</a>. One repo defines the whole machine. The box installs its own updates, runs the experiments listed in its config, backs up what can't be rebuilt, and opens a GitHub issue when something needs a person.</p>
+      <div class="tags">
+        <a href="https://docs.fedoraproject.org/en-US/bootc/">Fedora bootc</a>
+        <a href="https://systemd.io/">systemd</a>
+        <a href="https://docs.github.com/en/actions">GitHub Actions</a>
+        <a href="https://caddyserver.com/">Caddy</a>
+        <a href="https://docs.sigstore.dev/cosign/">cosign</a>
+        <a href="https://age-encryption.org/">age</a>
+      </div>
+    </div>
+    <div class="toml" role="figure" aria-label="An excerpt of host.toml">
+      <div class="bar"><span>host.toml</span><span>main</span></div>
+<pre><span class="c"># The box's desired state. It reconciles to this.</span>
+<span class="k">[caddy]</span>
+domain = "lab.dsouza.io"
+
+<span class="k">[backup]</span>
+bucket = "dsouza-lab-backups"
+paths  = ["/var/lib/launch"]
+
+<span class="k">[[experiment]]</span>
+name   = "status"
+repo   = "github.com/jasonrdsouza/gantry"
+path   = "experiments/status"
+public = false</pre>
+      <div class="foot">Merge a change to <code>main</code> and the box picks it up: an experiment within 10 minutes, the OS at its next update window.</div>
+    </div>
+  </div>
+</div>
+
+<main>
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Why</div>
+    <h2>Run real things at home without babysitting a server</h2>
+    <p class="intro">A homelab box tends to become a pet: tweaked by hand over SSH, unpatched for months, and impossible to rebuild after a disk dies. gantry is built so that never happens.</p>
+    <div class="goals">
+      <div class="goal"><h3>Updated and secure, without thinking about it</h3><p>Security updates install themselves and the box reboots into them. A missed update opens an issue.</p></div>
+      <div class="goal"><h3>Know what's running</h3><p>Everything on the box is listed in one file in git. If something fails, you hear about it.</p></div>
+      <div class="goal"><h3>Learning compounds</h3><p>Every fix goes back into the repo as config, so it's never lost or forgotten on one machine.</p></div>
+      <div class="goal"><h3>Backups are automatic</h3><p>Nightly, encrypted, off the box, and tested by restoring them.</p></div>
+      <div class="goal"><h3>Cattle, not pets</h3><p>Rebuild from git plus the last backup. Reinstalling is routine, documented and tested.</p></div>
+      <div class="goal"><h3>A home for agent-built experiments</h3><p>A self-owned place to run what coding agents write: one command to add an app, one to remove it.</p></div>
+      <div class="goal"><h3>Your hardware or the cloud</h3><p>The same image runs on a mini PC at home or a cloud VM.</p></div>
+      <div class="goal"><h3>Unix first, no SaaS</h3><p>systemd, journald, git, ssh and tar do the work. Nothing to subscribe to.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">How</div>
+    <h2>Two tracks that keep themselves current</h2>
+    <p class="intro">Changes reach the box along one of two paths. The OS updates itself from upstream, so security fixes arrive without anyone lifting a finger. Experiments update whenever you push, so the box works like a hosting platform you deploy to with <code>git push</code>, except that it's yours.</p>
+    <div class="tracks">
+      <div class="track">
+        <h3>The OS</h3>
+        <p class="when">Automatic · applied in a nightly maintenance window</p>
+        <ol class="rail">
+          <li><b>Every day, CI rebuilds the image.</b> <span>It pulls the latest Fedora base image and package updates, builds a new image from them, and tests it.</span></li>
+          <li><b>It signs and publishes the image.</b> <span>Only when something actually changed. The signature is how the box knows the update came from you.</span></li>
+          <li><b>The box checks for updates.</b> <span>In its maintenance window it fetches the new image, verifies the signature, and stages it beside the running one.</span></li>
+          <li><b>It reboots into the new image.</b> <span>The whole system is replaced at once. Nothing on the box is patched in place.</span></li>
+        </ol>
+      </div>
+      <div class="track">
+        <h3>Experiments</h3>
+        <p class="when">You add it once · checked every 10 minutes after that</p>
+        <ol class="rail">
+          <li><b>Add it once.</b> <span><code>launch add</code> puts an entry in <code>host.toml</code> naming the experiment's repo and folder. This is the only manual step.</span></li>
+          <li><b>Keep iterating.</b> <span>Push to the experiment's repo as usual. There's no deploy step and no pipeline to set up.</span></li>
+          <li><b>The box notices.</b> <span>Within 10 minutes it sees the change and builds the new version in a sandbox, while the old one keeps serving.</span></li>
+          <li><b>It goes live.</b> <span>Once its health check passes, the new version is serving at <code>name.yourdomain</code> over HTTPS.</span></li>
+        </ol>
+      </div>
+    </div>
+    <p class="note"><b>One step waits for you:</b> a new Fedora major version (45 to 46, say). gantry opens an issue and a pull request for it, and the box upgrades once you merge.</p>
+    <dl class="stack">
+      <div><dt>Fedora bootc</dt><dd>The operating system is built as a container image. The system files are read-only, and each update replaces them all at once.</dd></div>
+      <div><dt>A GitHub repository</dt><dd>One repo describes the whole server: the image recipe, the host's settings, and which experiments it runs.</dd></div>
+      <div><dt>GitHub Actions</dt><dd>Actions builds, tests and signs the image every day. Bots open pull requests when packages have new versions.</dd></div>
+      <div><dt>GitHub Issues</dt><dd>When something breaks, the box opens an issue, and GitHub emails you. When it recovers, it closes the issue itself.</dd></div>
+      <div><dt>launch</dt><dd>A small tool that runs each experiment as its own sandboxed systemd service, with logs in the system journal.</dd></div>
+      <div><dt>Caddy</dt><dd>A web server that gives every experiment its own HTTPS address. Experiments are private behind a password unless you make them public.</dd></div>
+      <div><dt>Rollbacks</dt><dd>A bad experiment release is replaced by the previous one automatically. A bad OS update is undone with one command and a reboot.</dd></div>
+      <div><dt>Backups</dt><dd>Each night, experiment data and secrets are encrypted and uploaded to cloud storage. The OS and the apps can be rebuilt from git, so they don't need backing up.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Tenets</div>
+    <h2>The gantry tenets</h2>
+    <p class="intro">The principles that decide what goes into gantry, and what stays out.</p>
+    <ol class="tenets">
+      <li><div><b>Use what the OS already has</b><span>systemd, journald, git, ssh and tar already solve most problems, so gantry builds on them rather than adding new services.</span></div></li>
+      <li><div><b>GitHub is the control plane</b><span>Code, configuration, builds, the image registry and alerts all live in GitHub, so there's no extra dashboard or service to run.</span></div></li>
+      <li><div><b>Build new tools only when they earn it</b><span>When gantry does need its own tool, it stays small, and what it produces can be inspected with standard commands.</span></div></li>
+      <li><div><b>Cattle, not pets</b><span>The box can always be rebuilt from git plus a backup. A fix made by hand on the box goes back into git, or it doesn't count.</span></div></li>
+      <li><div><b>Declare the state; the box reconciles</b><span>What should be running is written down in git, and the box converges on it. Commands report and operate, but never hold state of their own.</span></div></li>
+      <li><div><b>Keep state small and backed up</b><span>Only what can't be rebuilt is backed up: experiment data and secrets.</span></div></li>
+      <li><div><b>Fail loudly, recover quietly</b><span>Every failure opens an issue, and recovery closes it. Rolling back beats repairing in place.</span></div></li>
+    </ol>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Decisions</div>
+    <h2>Why it's built this way</h2>
+    <p class="intro">A few of the big choices, and the reasons behind them.</p>
+    <div class="whys">
+      <div class="why"><h3>An immutable OS</h3><div><p>A server you can patch by hand is a server that drifts. With the OS as a signed image, every box running a version is the same box, an update is one atomic switch, and a bad one is a reboot away from undone. A nightly drift check catches anything changed outside the image.</p></div></div>
+      <div class="why"><h3>Config, not commands</h3><div><p>The box's desired state is <code>host.toml</code> on <code>main</code>. The box converges on it, so the repo is always the true description of what's running, and a review of a PR is a review of the server.</p></div></div>
+      <div class="why"><h3>Back up only what can't be rebuilt</h3><div><p>The OS comes from the image, and experiments rebuild from their repos, so the nightly archive is just experiment data and secrets, encrypted with age. Small archives are cheap to keep and quick to restore.</p></div></div>
+      <div class="why"><h3>Hands-off maintenance</h3><div><p>Bots bump dependencies, and a heartbeat proves the box is alive. Routine work needs no person; anything that does arrives as an issue.</p></div></div>
+      <div class="why"><h3>Build experiments on the box</h3><div><p>No per-app CI, no registry: the box builds each experiment with the toolchains in its own image. When an OS update brings a new toolchain, every experiment rebuilds with it within one sync, so security fixes reach the apps too. It also means the whole software supply chain is known: the image's package list, plus each experiment's lockfile at the commit it was built from. If a package turns out to be insecure or compromised, you can tell exactly what on the box used it.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">More</div>
+    <h2>Look closer</h2>
+    <div class="more">
+      <a href="/launch/"><b>launch</b><span>The experiment tool: the manifest, the sandbox, builds on the box, rollbacks.</span></a>
+      <a href="/built-in/"><b>Built in</b><span>Backups, the status page, alerts, the heartbeat and the drift check.</span></a>
+      <a href="https://github.com/jasonrdsouza/gantry"><b>The repo</b><span>The spec, every decision, and the runbooks for install and restore.</span></a>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Who</div>
+    <h2>Made by Jason Dsouza</h2>
+    <p class="intro who">Designed by <a href="https://jasondsouza.org/">Jason Dsouza</a>, and built by <a href="https://claude.com/">Claude</a>.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>gantry · <span id="year">2026</span></span>
+    <script>document.getElementById("year").textContent = new Date().getFullYear();</script>
+    <a href="https://github.com/jasonrdsouza/gantry">github.com/jasonrdsouza/gantry</a>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,3 @@
+# The gantry site: gantry.<domain>, public (host.toml decides). Plain files,
+# no build: Caddy serves public/ as it is (D76).
+static = "public"

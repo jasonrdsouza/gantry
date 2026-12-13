@@ -34,7 +34,7 @@ These are PRs, done and merged before install day:
 ## 2. BIOS settings (once, on the mini PC)
 
 Usually Del (or F7 for the boot menu) at power-on. Record what you set in
-the README's Measurements section:
+the Measurements section of `docs/acceptance.md`:
 
 - [ ] **Intel PTT** enabled (Security or Advanced → "TPM device: PTT"). This
       is the N100's firmware TPM 2.0, needed for unattended disk unlock.
@@ -138,8 +138,8 @@ Things that may need a fix here, as PRs:
    `[dsouza-lab] heartbeat missing`, and it closes itself when the home box
    (same hostname) sends its first heartbeat. Otherwise, run the GCP box
    until the home box is up, and test 19 separately.
-4. **Measure** reboot-to-ready on the home box (the README's Measurements
-   recipe) and replace the GCP numbers.
+4. **Measure** reboot-to-ready on the home box (the Measurements recipe in
+   `docs/acceptance.md`) and replace the GCP numbers.
 5. **Retire the GCP VM:** stop it, keep its last archive (the bucket keeps
    it 30 days; download a copy to keep longer), then delete the VM, its
    disk and the firewall rules. Delete them only after the home box has
