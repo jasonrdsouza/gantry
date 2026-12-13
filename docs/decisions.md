@@ -1615,10 +1615,12 @@ too, chosen with Jason against a mockup:
   if it changes, the page shows the address as unknown and nothing else
   breaks. Cloudflare's DNS query (`whoami.cloudflare`, TXT, CHAOS class) is
   the fallback, but needs a DNS library Go's standard one lacks. In the
-  same check launch resolves `ping.<domain>` through a public resolver,
-  Cloudflare's `1.1.1.1`, not the box's own: home routers often answer the
-  lab's names with the box's LAN address, which would make the check warn
-  every hour while the public record is fine. When the public IP isn't
+  same check launch resolves `ping.<domain>` through Cloudflare's
+  DNS-over-HTTPS (`https://1.1.1.1/dns-query`, its JSON API, A records),
+  not the box's resolver: home routers often answer the lab's names with
+  the box's LAN address, which would make the check warn every hour while
+  the public record is fine, and HTTPS means the answer can't be forged on
+  the way. Again one standard-library GET. When the public IP isn't
   among the answers the page warns: at home with a changing IP, that's DNS
   no longer pointing at the box.
 - **One sample a minute, grouped for display.** launch-status already

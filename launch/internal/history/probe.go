@@ -3,10 +3,12 @@ package history
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -83,45 +85,80 @@ func defaultIface(path string) (string, error) {
 
 // IPChecker asks Cloudflare for the box's public IP and DNS for the ping
 // name, hourly (D73). Cloudflare's trace page answers with the address the
-// request came from (ip=...). The name is resolved through a public
-// resolver, not the box's own: a home router often answers the lab's names
-// with the box's LAN address, which would make the check warn every hour
-// while the public record is fine. The question is what the internet sees.
+// request came from (ip=...). The name is resolved through Cloudflare's
+// DNS-over-HTTPS, not the box's resolver: a home router often answers the
+// lab's names with the box's LAN address, which would make the check warn
+// every hour while the public record is fine, and plain DNS could be
+// forged on the way. The question is what the internet sees.
 type IPChecker struct {
 	TraceURL string
 	Client   *http.Client
-	// DNSServer is the public resolver (host:port) the name is looked up
-	// through; Lookup, when set, replaces it (tests).
-	DNSServer string
-	Lookup    func(ctx context.Context, host string) ([]string, error)
+	// DoHURL is the DNS-over-HTTPS endpoint (Cloudflare's JSON API) the
+	// name's A records are asked of; Lookup, when set, replaces it (tests).
+	DoHURL string
+	Lookup func(ctx context.Context, host string) ([]string, error)
 	// Every is how often to check; a failed check is retried after Retry.
 	Every, Retry time.Duration
 }
 
 func NewIPChecker() *IPChecker {
 	return &IPChecker{
-		TraceURL:  "https://1.1.1.1/cdn-cgi/trace",
-		Client:    &http.Client{Timeout: 5 * time.Second},
-		DNSServer: "1.1.1.1:53",
-		Every:     time.Hour,
-		Retry:     10 * time.Minute,
+		TraceURL: "https://1.1.1.1/cdn-cgi/trace",
+		Client:   &http.Client{Timeout: 5 * time.Second},
+		DoHURL:   "https://1.1.1.1/dns-query",
+		Every:    time.Hour,
+		Retry:    10 * time.Minute,
 	}
 }
 
-// lookup resolves host through DNSServer, Go's own resolver dialling it
-// directly instead of the system's.
+// lookup asks DoHURL for host's A records: one HTTPS GET, answered in
+// JSON ({"Status":0,"Answer":[{"type":1,"data":"1.2.3.4"}, ...]}). The
+// public IP from the trace is IPv4, so A records are what it's compared
+// with; a CNAME in the chain is followed by the resolver.
 func (c *IPChecker) lookup(ctx context.Context, host string) ([]string, error) {
 	if c.Lookup != nil {
 		return c.Lookup(ctx, host)
 	}
-	r := &net.Resolver{
-		PreferGo: true,
-		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(ctx, network, c.DNSServer)
-		},
+	req, err := http.NewRequestWithContext(ctx, "GET", c.DoHURL+"?"+url.Values{"name": {host}, "type": {"A"}}.Encode(), nil)
+	if err != nil {
+		return nil, err
 	}
-	return r.LookupHost(ctx, host)
+	req.Header.Set("Accept", "application/dns-json")
+	res, err := c.Client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return nil, fmt.Errorf("%s", res.Status)
+	}
+	var r struct {
+		Status int
+		Answer []struct {
+			Type int    `json:"type"`
+			Data string `json:"data"`
+		}
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&r); err != nil {
+		return nil, fmt.Errorf("reply: %w", err)
+	}
+	switch r.Status {
+	case 0:
+	case 3:
+		return nil, fmt.Errorf("no such name")
+	default:
+		return nil, fmt.Errorf("DNS status %d", r.Status)
+	}
+	var addrs []string
+	for _, a := range r.Answer {
+		if a.Type == 1 && net.ParseIP(a.Data) != nil {
+			addrs = append(addrs, a.Data)
+		}
+	}
+	if len(addrs) == 0 {
+		return nil, fmt.Errorf("no A record")
+	}
+	return addrs, nil
 }
 
 // Due says whether the last check is old enough to check again.

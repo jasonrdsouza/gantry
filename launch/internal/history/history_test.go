@@ -3,7 +3,6 @@ package history
 import (
 	"context"
 	"errors"
-	stdnet "net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -229,38 +228,32 @@ func TestFileSize(t *testing.T) {
 	t.Logf("full history file: %d bytes", st.Size())
 }
 
-// TestLookupUsesPublicResolver: the name is asked of DNSServer, not the
-// box's resolver. A UDP listener stands in for 1.1.1.1 and records the
-// query (it never answers, so the lookup itself times out).
-func TestLookupUsesPublicResolver(t *testing.T) {
-	pc, err := stdnet.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pc.Close()
-	got := make(chan string, 4)
-	go func() {
-		buf := make([]byte, 512)
-		for {
-			n, _, err := pc.ReadFrom(buf)
-			if err != nil {
-				return
-			}
-			got <- string(buf[:n])
+// TestDoHLookup: the name's A records come from the DoH endpoint's JSON,
+// CNAMEs skipped; NXDOMAIN and an empty answer are errors.
+func TestDoHLookup(t *testing.T) {
+	var asked string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.URL.Query().Get("name") + " " + r.URL.Query().Get("type") + " " + r.Header.Get("Accept")
+		switch r.URL.Query().Get("name") {
+		case "ping.lab.dsouza.io":
+			w.Write([]byte(`{"Status":0,"Answer":[{"name":"ping.lab.dsouza.io","type":5,"data":"home.ddns.example."},{"name":"home.ddns.example","type":1,"data":"73.219.40.12"}]}`))
+		case "gone.example":
+			w.Write([]byte(`{"Status":3}`))
+		default:
+			w.Write([]byte(`{"Status":0}`))
 		}
-	}()
+	}))
+	defer srv.Close()
 	c := NewIPChecker()
-	c.DNSServer = pc.LocalAddr().String()
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-	defer cancel()
-	c.lookup(ctx, "ping.lab.dsouza.io")
-	select {
-	case q := <-got:
-		// The query carries the name as length-prefixed labels.
-		if !strings.Contains(q, "\x04ping\x03lab\x06dsouza\x02io") {
-			t.Errorf("query for the wrong name: %q", q)
-		}
-	case <-time.After(time.Second):
-		t.Error("no query reached the configured resolver")
+	c.DoHURL = srv.URL
+	addrs, err := c.lookup(context.Background(), "ping.lab.dsouza.io")
+	if err != nil || len(addrs) != 1 || addrs[0] != "73.219.40.12" || asked != "ping.lab.dsouza.io A application/dns-json" {
+		t.Errorf("addrs %v err %v asked %q", addrs, err, asked)
+	}
+	if _, err := c.lookup(context.Background(), "gone.example"); err == nil || err.Error() != "no such name" {
+		t.Errorf("NXDOMAIN: %v", err)
+	}
+	if _, err := c.lookup(context.Background(), "empty.example"); err == nil || err.Error() != "no A record" {
+		t.Errorf("no answer: %v", err)
 	}
 }
