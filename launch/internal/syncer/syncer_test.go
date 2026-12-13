@@ -614,13 +614,27 @@ func (e *env) statusOf(name string) status.Experiment {
 
 func TestStatusFile(t *testing.T) {
 	e := setup(t)
-	// Before any sync there's no lock file: the refresh does nothing and,
-	// being read-only, creates nothing.
+	// Before any sync there's no lock file: the refresh records history
+	// but writes no status and, read-only towards launch's state, creates
+	// no lock file.
 	if err := e.s.RefreshStatus(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(e.s.StateDir(), "lock")); !os.IsNotExist(err) {
 		t.Errorf("refresh created the lock file: %v", err)
+	}
+	if _, err := os.Stat(e.s.StatusPath()); !os.IsNotExist(err) {
+		t.Errorf("refresh before a sync wrote the status: %v", err)
+	}
+	minutes := func() int {
+		hf, err := history.Load(filepath.Join(e.s.Root, history.Path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(hf.Minutes)
+	}
+	if n := minutes(); n != 1 {
+		t.Errorf("a refresh before any sync recorded %d minutes, want 1", n)
 	}
 	os.MkdirAll(filepath.Join(e.s.Root, "usr/lib"), 0o755)
 	os.WriteFile(filepath.Join(e.s.Root, "usr/lib/os-release"), []byte("ID=fedora\nIMAGE_VERSION=20261206.abc1234\n"), 0o644)
@@ -668,7 +682,8 @@ path = "missing"
 		t.Errorf("after broken build: %+v", h)
 	}
 
-	// The minute refresh updates live fields only, and skips during a sync.
+	// The minute refresh updates live fields only, and leaves the status
+	// alone during a sync, but still records the minute's history (D75).
 	e.sys.healthy = func(int) bool { return false }
 	unlock, _ := Lock(e.s.StateDir())
 	if _, err := TryLock(e.s.StateDir()); !errors.Is(err, ErrBusy) {
@@ -678,7 +693,10 @@ path = "missing"
 		t.Fatal(err)
 	}
 	if !e.statusOf("hello").Healthy {
-		t.Error("refresh ran while the lock was held")
+		t.Error("refresh wrote the status while the lock was held")
+	}
+	if n := minutes(); n != 2 {
+		t.Errorf("refresh during a sync: %d minutes, want 2", n)
 	}
 	unlock()
 	if err := e.s.RefreshStatus(); err != nil {
@@ -689,7 +707,7 @@ path = "missing"
 	}
 
 	// Each refresh records a minute of history (D73), with network figures
-	// once the counters exist (the two refreshes above had none), and
+	// once the counters exist (the refreshes above had none), and
 	// summarises it into the status; a sync only carries the summary forward.
 	put := func(p, c string) {
 		os.MkdirAll(filepath.Join(e.s.Root, filepath.Dir(p)), 0o755)
@@ -701,7 +719,7 @@ path = "missing"
 		t.Fatal(err)
 	}
 	hf, err := history.Load(filepath.Join(e.s.Root, history.Path))
-	if err != nil || len(hf.Minutes) != 2 || hf.Last == nil || hf.Last.Iface != "ens4" || hf.Last.Rx != 5000 {
+	if err != nil || len(hf.Minutes) != 4 || hf.Last == nil || hf.Last.Iface != "ens4" || hf.Last.Rx != 5000 {
 		t.Fatalf("history after a refresh: %v %+v", err, hf)
 	}
 	if hs := e.status().History; hs == nil || len(hs.Buckets) != 288 || hs.Iface != "ens4" {

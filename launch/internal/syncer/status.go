@@ -114,27 +114,31 @@ func (s *Syncer) writeStatus(run []*running, exps []*exp, ports map[string]int, 
 }
 
 // RefreshStatus updates the status file's live fields (launch-status.timer,
-// every minute). A sync in progress will write the whole file when it
-// finishes, so the refresh skips rather than wait or race it.
+// every minute) and records the minute's history. A sync in progress will
+// write the whole status file when it finishes, so the refresh doesn't
+// write it then, rather than wait or race it; the history is recorded
+// regardless, since only the refresh writes it (D75).
 func (s *Syncer) RefreshStatus() error {
+	now := time.Now()
 	// launch-status.service may write only /run/gantry, /run/motd.d and
 	// the history; launch's own state stays read-only.
 	unlock, err := TryLock(s.StateDir())
-	if errors.Is(err, ErrBusy) || errors.Is(err, os.ErrNotExist) {
-		return nil // a sync is running, or none has run yet
-	}
-	if err != nil {
+	switch {
+	case errors.Is(err, ErrBusy) || errors.Is(err, os.ErrNotExist):
+		// A sync is running, or none has run yet: history only.
+		return s.historyOnly(now)
+	case err != nil:
 		return err
 	}
 	defer unlock()
 	st, err := status.Read(s.StatusPath())
 	if errors.Is(err, os.ErrNotExist) {
-		return nil // no sync since boot yet; the first one writes it
+		// No sync since boot yet; the first one writes the status file.
+		return s.historyOnly(now)
 	}
 	if err != nil {
 		return err
 	}
-	now := time.Now()
 	st.Fill(s.Root, s.probe(), now)
 	histErr := s.recordHistory(st, now)
 	if err := s.saveStatus(st); err != nil {
@@ -143,11 +147,24 @@ func (s *Syncer) RefreshStatus() error {
 	return histErr
 }
 
+// historyOnly takes the minute's reading into a status of its own, which
+// isn't written anywhere: the sync's file is left to the sync.
+func (s *Syncer) historyOnly(now time.Time) error {
+	st := &status.Status{}
+	st.Fill(s.Root, s.probe(), now)
+	return s.recordHistory(st, now)
+}
+
 // recordHistory adds this minute to the history file and puts the summary
 // in the status (D73). The status is written either way; an error here
 // fails launch-status afterwards, so it shows in the journal.
 func (s *Syncer) recordHistory(st *status.Status, now time.Time) error {
 	path := s.p(history.Path)
+	unlock, err := history.Lock(path)
+	if err != nil {
+		return fmt.Errorf("history: %w", err)
+	}
+	defer unlock()
 	f, err := history.Load(path)
 	if err != nil {
 		return fmt.Errorf("history: %w", err)

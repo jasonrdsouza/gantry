@@ -122,6 +122,9 @@ if [ -n "$last" ]; then
   check "status file fresh and world-readable" bash -c '[ "$(stat -c %a /run/gantry/status.json)" = 644 ] && [ $(( $(date +%s) - $(date -d "$(jq -r .refreshed /run/gantry/status.json)" +%s) )) -lt 180 ]'
   # D73: a sample a minute, with network counters from the default route.
   check "history recorded this minute (D73)" bash -c '[ $(( $(date +%s) - $(jq ".minutes[-1].t" /var/lib/gantry/history/history.json) )) -lt 180 ] && jq -e ".last.iface != null" /var/lib/gantry/history/history.json >/dev/null'
+  # D75: a sample every minute since boot, syncs included (a gap over 90 s
+  # is a missed minute).
+  check "history has no missed minutes since boot (D75)" bash -c 'jq -e --argjson boot $(( $(date +%s) - $(cut -d. -f1 /proc/uptime) + 120 )) "[.minutes[].t | select(. > \$boot)] | [range(1; length) as \$i | .[\$i] - .[\$i-1]] | all(. <= 90)" /var/lib/gantry/history/history.json >/dev/null'
   check "status carries the history summary" jq -e '.history.buckets | length == 288' /run/gantry/status.json
   check "launch ls works without sudo" bash -c 'launch ls >/dev/null'
 fi
