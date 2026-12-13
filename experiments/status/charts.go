@@ -260,8 +260,10 @@ func bits(bps float64) string {
 		return fmt.Sprintf("%.1f Gbit/s", b/1e9)
 	case b >= 1e6:
 		return fmt.Sprintf("%.1f Mbit/s", b/1e6)
-	default:
+	case b >= 1e3:
 		return fmt.Sprintf("%.0f kbit/s", b/1e3)
+	default:
+		return fmt.Sprintf("%.0f bit/s", b)
 	}
 }
 

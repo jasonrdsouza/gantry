@@ -55,7 +55,8 @@ type Counters struct {
 	T      int64  `json:"t"`
 	Boot   string `json:"boot"`
 	Iface  string `json:"iface"`
-	Rx, Tx uint64
+	Rx     uint64 `json:"rx"`
+	Tx     uint64 `json:"tx"`
 }
 
 // IP is the last public IP check (hourly): what the internet sees as the

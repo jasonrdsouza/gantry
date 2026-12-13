@@ -70,7 +70,7 @@ func TestNoHistory(t *testing.T) {
 }
 
 func TestBitsAndScale(t *testing.T) {
-	for bps, want := range map[float64]string{125: "1 kbit/s", 125_000: "1.0 Mbit/s", 25_000_000: "200.0 Mbit/s", 250_000_000: "2.0 Gbit/s"} {
+	for bps, want := range map[float64]string{15: "120 bit/s", 125: "1 kbit/s", 125_000: "1.0 Mbit/s", 25_000_000: "200.0 Mbit/s", 250_000_000: "2.0 Gbit/s"} {
 		if got := bits(bps); got != want {
 			t.Errorf("bits(%v) = %q, want %q", bps, got, want)
 		}
