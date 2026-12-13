@@ -58,7 +58,7 @@ func TestPageWithProblems(t *testing.T) {
 
 func TestVerdict(t *testing.T) {
 	v := view(load(t, "testdata/status.json"), nil, sampleNow)
-	if v.Level != Bad || v.Verdict != "1 problem · 2 warnings" {
+	if v.Level != Bad || v.Verdict != "1 problem · 3 warnings" {
 		t.Errorf("verdict %q (%s): %+v", v.Verdict, v.Level, v.Problems)
 	}
 	var texts []string

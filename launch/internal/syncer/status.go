@@ -1,13 +1,17 @@
 package syncer
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/jasonrdsouza/gantry/launch/internal/history"
+	"github.com/jasonrdsouza/gantry/launch/internal/hostcfg"
 	"github.com/jasonrdsouza/gantry/launch/internal/status"
 )
 
@@ -101,7 +105,11 @@ func (s *Syncer) writeStatus(run []*running, exps []*exp, ports map[string]int, 
 		st.Experiments = append(st.Experiments, e)
 	}
 	sort.Slice(st.Experiments, func(i, j int) bool { return st.Experiments[i].Name < st.Experiments[j].Name })
-	st.Fill(s.Root, s.probe(), time.Now())
+	now := time.Now()
+	st.Fill(s.Root, s.probe(), now)
+	if f, err := history.Load(s.p(history.Path)); err == nil {
+		st.History = f.Summary(now)
+	}
 	return s.saveStatus(st)
 }
 
@@ -109,7 +117,8 @@ func (s *Syncer) writeStatus(run []*running, exps []*exp, ports map[string]int, 
 // every minute). A sync in progress will write the whole file when it
 // finishes, so the refresh skips rather than wait or race it.
 func (s *Syncer) RefreshStatus() error {
-	// Read-only: launch-status.service may write only /run/gantry.
+	// launch-status.service may write only /run/gantry, /run/motd.d and
+	// the history; launch's own state stays read-only.
 	unlock, err := TryLock(s.StateDir())
 	if errors.Is(err, ErrBusy) || errors.Is(err, os.ErrNotExist) {
 		return nil // a sync is running, or none has run yet
@@ -125,6 +134,45 @@ func (s *Syncer) RefreshStatus() error {
 	if err != nil {
 		return err
 	}
-	st.Fill(s.Root, s.probe(), time.Now())
-	return s.saveStatus(st)
+	now := time.Now()
+	st.Fill(s.Root, s.probe(), now)
+	histErr := s.recordHistory(st, now)
+	if err := s.saveStatus(st); err != nil {
+		return err
+	}
+	return histErr
+}
+
+// recordHistory adds this minute to the history file and puts the summary
+// in the status (D73). The status is written either way; an error here
+// fails launch-status afterwards, so it shows in the journal.
+func (s *Syncer) recordHistory(st *status.Status, now time.Time) error {
+	path := s.p(history.Path)
+	f, err := history.Load(path)
+	if err != nil {
+		return fmt.Errorf("history: %w", err)
+	}
+	r := history.Reading{Load: st.Host.Load[0], DiskUsed: st.Host.DiskUsed}
+	if st.Host.MemTotal > 0 {
+		r.MemUsed = st.Host.MemTotal - min(st.Host.MemAvailable, st.Host.MemTotal)
+	}
+	// No counters (no default route: the network is down) records the
+	// minute without network figures; that's a state, not a failure.
+	if n, err := history.ReadNet(s.Root); err == nil {
+		r.Net = n
+	} else if s.Out != nil {
+		fmt.Fprintf(s.Out, "history: no network figures this minute: %v\n", err)
+	}
+	f.Record(now, r)
+	dnsName := hostcfg.PingName + "." + s.Host.Caddy.Domain
+	if s.IPCheck != nil && s.IPCheck.Due(f.IP, dnsName, now) {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		f.IP = s.IPCheck.Check(ctx, dnsName, now)
+		cancel()
+	}
+	st.History = f.Summary(now)
+	if err := history.Save(path, f); err != nil {
+		return fmt.Errorf("history: %w", err)
+	}
+	return nil
 }

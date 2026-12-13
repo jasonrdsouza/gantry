@@ -67,6 +67,7 @@ type Status struct {
 	Experiments []Experiment `json:"experiments"`
 	Alerts      []Alert      `json:"alerts"`
 	Activity    []Event      `json:"activity"`
+	History     *History     `json:"history"`
 }
 
 type Experiment struct {
@@ -133,6 +134,9 @@ type Meter struct {
 	Pct    int    // 0-100, the bar's width
 	Level  string
 	Detail string // e.g. "5m 0.12 · 15m 0.08"
+	// Chart is its history graph and Caption the line under it (D73).
+	Chart   template.HTML
+	Caption string
 }
 
 // Problem is one line under the verdict, linking to where it shows.
@@ -171,6 +175,13 @@ type View struct {
 	Alerts      []Alert
 	Activity    []EventView
 	Stale       bool
+	Net         *NetView
+}
+
+// add puts a problem under the verdict and raises the page's level.
+func (v *View) add(level, anchor, format string, a ...any) {
+	v.Problems = append(v.Problems, Problem{level, fmt.Sprintf(format, a...), anchor})
+	v.Level = worse(v.Level, level)
 }
 
 func view(st Status, err error, now time.Time) View {
@@ -179,39 +190,17 @@ func view(st Status, err error, now time.Time) View {
 		v.Level, v.Verdict = Warn, "No status yet"
 		return v
 	}
-	add := func(level, anchor, format string, a ...any) {
-		v.Problems = append(v.Problems, Problem{level, fmt.Sprintf(format, a...), anchor})
-		v.Level = worse(v.Level, level)
-	}
 
 	if !st.Sync.OK {
-		add(Bad, "top", "last sync failed: %s", firstLine(st.Sync.Error))
+		v.add(Bad, "top", "last sync failed: %s", firstLine(st.Sync.Error))
 	}
 	if now.Sub(st.Refreshed) > StaleAfter {
 		v.Stale = true
-		add(Warn, "top", "this status is %s old; launch-status may not be running", ago(now, st.Refreshed))
+		v.add(Warn, "top", "this status is %s old; launch-status may not be running", ago(now, st.Refreshed))
 	}
 
-	// Host meters.
+	// Host meters: load, memory, disk.
 	h := st.Host
-	if h.DiskTotal > 0 {
-		m := meter("Disk", h.DiskUsed, h.DiskTotal)
-		m.Value = fmt.Sprintf("%s of %s", humanBytes(h.DiskUsed), humanBytes(h.DiskTotal))
-		m.Detail = "/var: releases, builds, journal and data"
-		v.Meters = append(v.Meters, m)
-		if m.Level != OK {
-			add(m.Level, "host", "disk %d%% full", m.Pct)
-		}
-	}
-	if h.MemTotal > 0 {
-		used := h.MemTotal - min(h.MemAvailable, h.MemTotal)
-		m := meter("Memory", used, h.MemTotal)
-		m.Value = fmt.Sprintf("%s of %s", humanBytes(used), humanBytes(h.MemTotal))
-		v.Meters = append(v.Meters, m)
-		if m.Level != OK {
-			add(m.Level, "host", "memory %d%% used", m.Pct)
-		}
-	}
 	if h.CPUs > 0 {
 		// Load relative to CPUs: 100% means every CPU busy on average.
 		per := h.Load[0] / float64(h.CPUs)
@@ -226,7 +215,25 @@ func view(st Status, err error, now time.Time) View {
 		}
 		v.Meters = append(v.Meters, m)
 		if m.Level != OK {
-			add(m.Level, "host", "load %.2f on %d CPU%s", h.Load[0], h.CPUs, plural(h.CPUs))
+			v.add(m.Level, "host", "load %.2f on %d CPU%s", h.Load[0], h.CPUs, plural(h.CPUs))
+		}
+	}
+	if h.MemTotal > 0 {
+		used := h.MemTotal - min(h.MemAvailable, h.MemTotal)
+		m := meter("Memory", used, h.MemTotal)
+		m.Value = fmt.Sprintf("%s of %s", humanBytes(used), humanBytes(h.MemTotal))
+		v.Meters = append(v.Meters, m)
+		if m.Level != OK {
+			v.add(m.Level, "host", "memory %d%% used", m.Pct)
+		}
+	}
+	if h.DiskTotal > 0 {
+		m := meter("Disk", h.DiskUsed, h.DiskTotal)
+		m.Value = fmt.Sprintf("%s of %s", humanBytes(h.DiskUsed), humanBytes(h.DiskTotal))
+		m.Detail = "/var: releases, builds, journal and data"
+		v.Meters = append(v.Meters, m)
+		if m.Level != OK {
+			v.add(m.Level, "host", "disk %d%% full", m.Pct)
 		}
 	}
 	v.ImageLevel = OK
@@ -234,9 +241,12 @@ func view(st Status, err error, now time.Time) View {
 		v.ImageAge = ago(now, h.ImageBuilt)
 		if h.ImageMaxAgeDays > 0 && now.Sub(h.ImageBuilt) > time.Duration(h.ImageMaxAgeDays)*24*time.Hour {
 			v.ImageLevel = Bad
-			add(Bad, "host", "image is %s old (limit %d days)", v.ImageAge, h.ImageMaxAgeDays)
+			v.add(Bad, "host", "image is %s old (limit %d days)", v.ImageAge, h.ImageMaxAgeDays)
 		}
 	}
+
+	// History graphs on the meters, and the Network card (D73).
+	v.histories(st)
 
 	// Alerts, matched to their experiment where they belong to one, so a
 	// down experiment and its issue count as one problem.
@@ -278,13 +288,13 @@ func view(st Status, err error, now time.Time) View {
 			if why == "" && ev.Mem != nil {
 				why = fmt.Sprintf("memory %d%% of its limit", ev.Mem.Pct)
 			}
-			add(ev.Level, "exp-"+e.Name, "%s: %s", e.Name, firstLine(why))
+			v.add(ev.Level, "exp-"+e.Name, "%s: %s", e.Name, firstLine(why))
 		}
 		v.Experiments = append(v.Experiments, ev)
 	}
 	for _, a := range v.Alerts {
 		if !owned[a.Key] {
-			add(Bad, "alerts", "open alert: %s", a.Key)
+			v.add(Bad, "alerts", "open alert: %s", a.Key)
 		}
 	}
 

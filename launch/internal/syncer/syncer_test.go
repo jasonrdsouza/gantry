@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jasonrdsouza/gantry/launch/internal/history"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -685,6 +686,33 @@ path = "missing"
 	}
 	if h := e.statusOf("hello"); h.Healthy || h.Release == "" {
 		t.Errorf("after refresh: %+v", h)
+	}
+
+	// Each refresh records a minute of history (D73), with network figures
+	// once the counters exist (the two refreshes above had none), and
+	// summarises it into the status; a sync only carries the summary forward.
+	put := func(p, c string) {
+		os.MkdirAll(filepath.Join(e.s.Root, filepath.Dir(p)), 0o755)
+		os.WriteFile(filepath.Join(e.s.Root, p), []byte(c), 0o644)
+	}
+	put("proc/net/route", "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\n ens4\t00000000\t0100960A\t0003\t0\t0\t100\n")
+	put("proc/net/dev", "h1\nh2\n  ens4: 5000 1 0 0 0 0 0 0 700 1 0 0 0 0 0 0\n")
+	if err := e.s.RefreshStatus(); err != nil {
+		t.Fatal(err)
+	}
+	hf, err := history.Load(filepath.Join(e.s.Root, history.Path))
+	if err != nil || len(hf.Minutes) != 2 || hf.Last == nil || hf.Last.Iface != "ens4" || hf.Last.Rx != 5000 {
+		t.Fatalf("history after a refresh: %v %+v", err, hf)
+	}
+	if hs := e.status().History; hs == nil || len(hs.Buckets) != 288 || hs.Iface != "ens4" {
+		t.Errorf("status history: %+v", hs)
+	}
+	e.sync()
+	if hs := e.status().History; hs == nil || hs.Iface != "ens4" {
+		t.Errorf("a sync keeps the summary: %+v", hs)
+	}
+	if hf2, _ := history.Load(filepath.Join(e.s.Root, history.Path)); len(hf2.Minutes) != len(hf.Minutes) {
+		t.Errorf("a sync must not record a sample: %d", len(hf2.Minutes))
 	}
 }
 

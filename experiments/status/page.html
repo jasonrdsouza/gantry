@@ -30,7 +30,11 @@
     --info: #2f5da8;
     --radius: 14px;
     --display: "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --body: var(--display); /* all text in the brand font (D73) */
+    /* Network graphs: in and out. Blue and aqua stay clear of the brand's
+       orange and the state colours; position and labels carry them too. */
+    --in: #257de0; --out: #00b894;
+    --hist: color-mix(in srgb, var(--text) 55%, transparent);
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -40,6 +44,7 @@
       --warn: #f2c14e; --warn-soft: #2a2310; --warn-bar: #e0b23a;
       --bad: #ff7390; --bad-soft: #2e141b; --bad-bar: #f0506e;
       --info: #82a9f2;
+      --in: #338ced; --out: #00a888;
     }
   }
   * { box-sizing: border-box; }
@@ -49,7 +54,7 @@
     -webkit-text-size-adjust: 100%;
     padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 32px max(16px, env(safe-area-inset-left));
   }
-  main { max-width: 42rem; margin: 0 auto; display: grid; gap: 14px; }
+  main { max-width: 42rem; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
   a { color: inherit; text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent); text-underline-offset: 2px; }
   a:hover { color: var(--accent); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
@@ -141,6 +146,38 @@
   .feed .dot.ok { background: color-mix(in srgb, var(--text) 35%, transparent); }
   .feed b { font-weight: 600; }
 
+  /* History graphs (D73): inline SVG drawn by the server. */
+  .hist { position: relative; height: 40px; margin-top: 8px; }
+  .hist svg { width: 100%; height: 100%; display: block; overflow: visible; }
+  .hist .ln { fill: none; stroke: var(--hist); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+  .hist .wash { fill: color-mix(in srgb, var(--text) 4%, transparent); }
+  .hist rect:hover, .net-chart rect:hover { fill: color-mix(in srgb, var(--text) 7%, transparent); }
+  .now-dot { position: absolute; right: -4px; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 2px var(--card); }
+  .hist-cap { display: flex; justify-content: space-between; gap: 8px; font-size: 0.76rem; color: var(--muted); margin-top: 3px; }
+  .rates { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
+  .rate { display: flex; align-items: baseline; gap: 6px; }
+  .rate .key { width: 10px; height: 10px; border-radius: 3px; display: inline-block; transform: translateY(1px); }
+  .key.in { background: var(--in); } .key.out { background: var(--out); }
+  .rate .rl { color: var(--muted); font-size: 0.85rem; }
+  .rate .rv { font: 600 1.25rem/1.1 var(--display); letter-spacing: -0.01em; }
+  .rate-note { margin-left: auto; font-size: 0.78rem; color: var(--muted); }
+  .net-chart { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; margin-top: 14px; }
+  .net-chart svg { width: 100%; height: 112px; display: block; }
+  /* Labels sit on the grid lines: 1 and 100 Mbit/s each way, log scale. */
+  .ylab { position: relative; width: 2.6em; font-size: 0.66rem; line-height: 1.1; color: var(--muted); text-align: right; }
+  .ylab span { position: absolute; right: 0; transform: translateY(-50%); white-space: nowrap; }
+  .ylab .mid { color: var(--text); font-weight: 600; }
+  polygon.in, path.in { fill: color-mix(in srgb, var(--in) 75%, transparent); }
+  polygon.out, path.out { fill: color-mix(in srgb, var(--out) 75%, transparent); }
+  .days g:hover path { filter: brightness(1.15); }
+  line.grid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 2 3; }
+  line.axis-line { stroke: var(--muted); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .axis { display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--muted); margin-top: 3px; }
+  .net-chart + .axis { margin-left: calc(2.6 * 0.66rem + 8px); }
+  .sub-h { font: 600 0.72rem/1 var(--display); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin: 16px 0 6px; }
+  svg.days { width: 100%; height: auto; display: block; }
+  .okmark { color: var(--ok); font-weight: 600; margin-left: 4px; }
+
   footer { display: flex; justify-content: center; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); padding-top: 4px; }
   footer .mark { width: 16px; height: 16px; color: var(--muted); }
 
@@ -181,6 +218,8 @@
       <div class="meter-head num"><b>{{.Label}}</b><span><span class="pct {{.Level}}">{{.Pct}}%</span> · {{.Value}}</span></div>
       <div class="bar {{.Level}}" role="meter" aria-label="{{.Label}}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{.Pct}}"><i style="--w: {{.Pct}}%"></i></div>
       {{with .Detail}}<div class="meter-detail num">{{.}}</div>{{end}}
+      {{.Chart}}
+      {{if .Caption}}<div class="hist-cap num"><span>{{if eq .Label "Disk"}}30 days{{else}}24 h{{end}}</span><span>{{.Caption}}</span></div>{{end}}
     </div>
     {{else}}<p class="muted">No host figures yet.</p>{{end}}
   </div>
@@ -193,6 +232,30 @@
     <div><dt>Kernel</dt><dd class="mono"{{with $s.Host.Kernel}} title="{{.}}"{{end}}>{{with $s.Host.Kernel}}{{kernel .}}{{else}}?{{end}}</dd></div>
   </dl>
 </section>
+
+{{with .Net}}
+<section class="card" id="network">
+  <h2>Network</h2>
+  <div class="rates num">
+    <div class="rate"><span class="key in"></span><span class="rl">In</span><span class="rv">{{if .In}}{{.In}}{{else}}–{{end}}</span></div>
+    <div class="rate"><span class="key out"></span><span class="rl">Out</span><span class="rv">{{if .Out}}{{.Out}}{{else}}–{{end}}</span></div>
+    {{with .Iface}}<div class="rate-note">now, on {{.}}</div>{{end}}
+  </div>
+  {{if .HaveTraffic}}
+  <div class="net-chart"><div class="ylab num"><span style="top:12.9%">100M</span><span style="top:31.4%">1M</span><span class="mid" style="top:50%">in ↑<br>out ↓</span><span style="top:68.6%">1M</span><span style="top:87.1%">100M</span></div>{{.Chart}}</div>
+  <div class="axis num">{{range .Axis}}<span>{{.}}</span>{{end}}</div>
+  {{else}}<p class="muted">Collecting traffic figures; the graph fills in over the next hours.</p>{{end}}
+  {{with .Days}}<div class="sub-h">Per day</div>{{.}}<div class="axis num"><span>30 days ago</span><span>today</span></div>{{end}}
+  <dl class="kv num">
+    <div><dt>Today</dt><dd>{{index .Today 0}}<br>{{index .Today 1}}</dd></div>
+    <div><dt>This month</dt><dd>{{index .Month 0}}<br>{{index .Month 1}}</dd></div>
+    <div><dt>Public IP</dt><dd class="mono">{{if .PublicIP}}{{.PublicIP}}{{else if .IPChecked}}unknown{{else}}not checked yet{{end}}</dd></div>
+    {{with .DNSName}}<div><dt>DNS ({{.}})</dt><dd class="mono{{if $.Net.IPProblem}} bad{{end}}">{{if $.Net.DNS}}{{$.Net.DNS}}{{else}}no answer{{end}}{{if $.Net.Match}} <span class="okmark">✓ matches</span>{{end}}</dd></div>{{end}}
+  </dl>
+  {{with .IPProblem}}<div class="callout warn">{{.}}. Update the DNS record (or, at home, the DDNS updater).</div>{{end}}
+  {{if and .IPError (not .IPProblem)}}<p class="meter-detail">Last check: {{.IPError}}</p>{{end}}
+</section>
+{{end}}
 
 <section class="card" id="alerts">
   <h2>Alerts</h2>

@@ -13,6 +13,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"github.com/jasonrdsouza/gantry/launch/internal/history"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -38,6 +39,8 @@ type Status struct {
 	Alerts []Alert `json:"alerts"`
 	// Activity is recent events, newest first (D61).
 	Activity []Event `json:"activity,omitempty"`
+	// History is the last 24 hours and 30 days, ready to draw (D73).
+	History *history.Summary `json:"history,omitempty"`
 }
 
 // Host is a snapshot of the machine, refreshed every minute (D61).

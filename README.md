@@ -110,7 +110,9 @@ sudo launch backup                # run tonight's backup now
 ```
 
 The status page, `https://status.lab.dsouza.io` (private), shows the same
-picture with host meters, open alerts and recent activity.
+picture with host meters, open alerts and recent activity, plus the last 24
+hours of load and memory, 30 days of disk, and a Network card: traffic in
+and out, and the public IP beside what DNS says (D73).
 
 ### The OS
 

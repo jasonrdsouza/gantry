@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jasonrdsouza/gantry/launch/internal/history"
 	"io"
 	"io/fs"
 	"os"
@@ -65,6 +66,9 @@ type Syncer struct {
 	Git *Git
 	Sys System
 	Out io.Writer
+	// IPCheck looks up the box's public IP and the ping name's DNS,
+	// hourly, for the status page (D73). Nil skips it (tests).
+	IPCheck *history.IPChecker
 
 	// reported holds this run's problem issues (key -> title); any issue
 	// from the last run that isn't reported again is resolved, so issues
