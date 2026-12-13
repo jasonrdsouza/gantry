@@ -120,6 +120,9 @@ check "launch-status.timer active" systemctl is-active --quiet launch-status.tim
 if [ -n "$last" ]; then
   # Written by every sync, refreshed every minute, world-readable (D53).
   check "status file fresh and world-readable" bash -c '[ "$(stat -c %a /run/gantry/status.json)" = 644 ] && [ $(( $(date +%s) - $(date -d "$(jq -r .refreshed /run/gantry/status.json)" +%s) )) -lt 180 ]'
+  # D73: a sample a minute, with network counters from the default route.
+  check "history recorded this minute (D73)" bash -c '[ $(( $(date +%s) - $(jq ".minutes[-1].t" /var/lib/gantry/history/history.json) )) -lt 180 ] && jq -e ".last.iface != null" /var/lib/gantry/history/history.json >/dev/null'
+  check "status carries the history summary" jq -e '.history.buckets | length == 288' /run/gantry/status.json
   check "launch ls works without sudo" bash -c 'launch ls >/dev/null'
 fi
 check "experiments listen only on loopback" bash -c '! ss -Htln | awk "{print \$4}" | grep -E ":10[0-9]{3}$" | grep -vE "^(127\.0\.0\.1|\[::1\]):"'

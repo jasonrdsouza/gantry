@@ -1588,3 +1588,64 @@ The brand kit (`brand/`, merged in #67) is applied where gantry shows itself:
   screen seen once), coloured `launch` output (plain text pipes and greps
   better), and a shared stylesheet for experiments (they stay
   independent; the status page is the example to copy).
+
+### D73. History for the status page: load, memory, disk and network
+
+The status page showed only the present. It now shows the recent past
+too, chosen with Jason against a mockup:
+
+- **What's shown.** Load and memory over the last 24 hours, with each
+  one's peak and when it was. The disk over the last 30 days, with its
+  growth per week, since the question for a disk is whether it's creeping
+  towards full. A new Network card: current traffic in and out, the last
+  24 hours (in above the axis, out below, on a log scale from 10 kbit/s to
+  1 Gbit/s so an update download and a quiet hour both stay readable),
+  traffic per day for 30 days, today's and this month's totals, and the
+  public IP beside DNS. The host meters now run load, memory, disk.
+- **Traffic, not capacity.** "Network speed" means the traffic the box is
+  actually moving, from the kernel's byte counters for the
+  default-route interface (`/proc/net/route`, `/proc/net/dev`). There's no
+  speed test: it would push tens of MB through a third-party server, which
+  GCP bills as egress and which competes with real use at home.
+- **Public IP and DNS.** Neither box can see its own public address (GCP
+  and the home router both translate it), so launch asks Cloudflare:
+  `https://1.1.1.1/cdn-cgi/trace` answers with the address the request
+  came from (`ip=…`), one small HTTPS GET with the standard library, hourly
+  (after a failure, every 10 minutes). It's not a formally documented API;
+  if it changes, the page shows the address as unknown and nothing else
+  breaks. Cloudflare's DNS query (`whoami.cloudflare`, TXT, CHAOS class) is
+  the fallback, but needs a DNS library Go's standard one lacks. In the
+  same check launch resolves `ping.<domain>` with the box's resolver. When
+  the public IP isn't among the answers the page warns: at home with a
+  changing IP, that's DNS no longer pointing at the box.
+- **One sample a minute, grouped for display.** launch-status already
+  runs every minute, so a sample costs nothing. The history file keeps the
+  last 24 hours of minutes (load, memory in use, network rates) and a line
+  for each of the last 31 days (bytes in and out, disk in use). For the
+  page, launch groups the minutes into 288 five-minute buckets, about one
+  per pixel at phone width, and keeps each bucket's peak so a short burst
+  still shows. A bucket with no samples is a gap (the box was off), and
+  the graph breaks there instead of drawing across it.
+- **Where it lives.** `/var/lib/gantry/history/history.json`, beside the
+  alert and backup bookkeeping: `/run` is wiped at every boot and the box
+  reboots for most updates, and `/var/cache` is for what can be rebuilt,
+  which history can't. It isn't backed up: it's this machine's own
+  record, so after the box is replaced it starts fresh. launch-status may
+  write that directory and nothing else new.
+- **The page stays read-only.** The status experiment still reads only
+  `/run/gantry/status.json`: launch puts the summary there (about 20 KB),
+  and the page draws it as inline SVG on the server, with no script and no
+  charting library. Hovering a graph shows the hour's figures through SVG
+  titles. In and out are blue and aqua, the pair that stays clear of the
+  brand's orange and the state colours; position and labels identify them
+  too.
+- **Counters across reboots.** The kernel's counters restart at zero on
+  every boot, so launch stores the boot ID with the last reading; after a
+  reboot the new value is all new bytes. A changed interface counts
+  nothing for that minute. No default route (the network is down at
+  home) records the minute without network figures and logs a line,
+  without failing launch-status.
+- **All text in Space Grotesk.** The page is short labels and numbers, not
+  paragraphs, so the brand font throughout reads fine; identifiers (unit
+  names, versions, commits) stay monospaced (D72 had used system fonts for
+  running text).

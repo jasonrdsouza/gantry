@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/jasonrdsouza/gantry/launch/internal/history"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -194,9 +195,10 @@ func newSyncer(ref string) *syncer.Syncer {
 	}
 	return &syncer.Syncer{
 		Root: "/", Host: h, Toolchains: tc, Ref: ref,
-		Git: &syncer.Git{Dir: render.CacheDir + "/src", TokenFile: h.Launch.RepoTokenFile},
-		Sys: syncer.Host{AlertBin: alertBin},
-		Out: os.Stdout,
+		Git:     &syncer.Git{Dir: render.CacheDir + "/src", TokenFile: h.Launch.RepoTokenFile},
+		Sys:     syncer.Host{AlertBin: alertBin},
+		Out:     os.Stdout,
+		IPCheck: history.NewIPChecker(),
 	}
 }
 

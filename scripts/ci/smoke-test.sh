@@ -22,6 +22,8 @@ check "VERSION_ID kept"            test -n "${VERSION_ID:-}"
 check "IMAGE_VERSION set"          test -n "${IMAGE_VERSION:-}"
 check "os-release in brand orange" test "${ANSI_COLOR:-}" = "0;38;2;217;72;15"
 check "LOGO=gantry, icon installed" bash -c '[ "$0" = gantry ] && test -s /usr/share/icons/hicolor/scalable/apps/gantry.svg' "${LOGO:-}"
+check "launch-status may write the history (D73)" bash -c 'systemctl cat launch-status.service | grep -q "^ReadWritePaths=.* /var/lib/gantry/history"'
+check "history directory declared"  bash -c 'systemd-tmpfiles --cat-config | grep -qE "^d /var/lib/gantry/history "'
 check "launch may write the login message" bash -c 'systemctl cat launch-status.service launch-sync.service | grep -c "^ReadWritePaths=.* -/run/motd.d" | grep -qx 2'
 check "error page shipped"         test -s /usr/share/gantry/www/error.html
 check "packages"                   rpm -q caddy age git-core firewalld jq which tmux htop bootc

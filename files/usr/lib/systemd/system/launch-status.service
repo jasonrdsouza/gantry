@@ -12,9 +12,10 @@ Description=launch: refresh the status file
 Type=oneshot
 ExecStart=/usr/bin/launch status-refresh
 ProtectSystem=strict
-# Only the status file. It checks launch's lock read-only (flock needs no
-# write access), so launch's state stays out of reach.
-ReadWritePaths=/run/gantry -/run/motd.d
+# Only the status file, the login message and the history (D73). It checks
+# launch's lock read-only (flock needs no write access), so launch's state
+# stays out of reach.
+ReadWritePaths=/run/gantry -/run/motd.d /var/lib/gantry/history
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
