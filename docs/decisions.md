@@ -1576,12 +1576,13 @@ The brand kit (`brand/`, merged in #67) is applied where gantry shows itself:
   That's the one `brand/` file the image takes: `.dockerignore` allows
   exactly it, and it joins the fingerprint's inputs.
 - **The SSH login line.** Whenever launch writes `/run/gantry/status.json`,
-  it also writes `/run/gantry/motd`: the image and host, then open alerts,
-  healthy experiments and a failed sync if any, coloured, with the status
-  page's link. `/usr/lib/motd.d/gantry` links to it, so pam_motd (already in
-  Fedora's sshd PAM stack) prints it; no new unit, no shell profile. It
-  states facts and leaves the verdict to the status page, so the two can't
-  disagree.
+  it also writes `/run/motd.d/gantry`: the image and host, then open
+  alerts, healthy experiments and a failed sync if any, coloured, with the
+  status page's link. pam_motd (already in Fedora's sshd PAM stack) prints
+  the files in `/run/motd.d` at login; no new unit, no shell profile. A
+  symlink from `/usr/lib/motd.d` was tried first, but pam_motd ignores
+  symlinks (found on the box). It states facts and leaves the verdict to
+  the status page, so the two can't disagree.
 - **Skipped (tenet 8):** boot splash and GRUB themes (a headless box
   rarely shows them), Anaconda branding (a custom product image for a
   screen seen once), coloured `launch` output (plain text pipes and greps

@@ -302,9 +302,10 @@ func Read(path string) (*Status, error) {
 	return &s, nil
 }
 
-// MotdFile is written beside the status file; the image links
-// /usr/lib/motd.d/gantry to it, so SSH logins show it (D72).
-const MotdFile = "motd"
+// MotdPath is the login message. pam_motd (in Fedora's sshd PAM stack)
+// prints the files in /run/motd.d at login; it ignores symlinks, so launch
+// writes the file there itself (D72).
+const MotdPath = "/run/motd.d/gantry"
 
 // ANSI 256-colour codes: the brand's orange for the mark's dot, and the
 // status page's state colours.
@@ -368,13 +369,17 @@ func Motd(s *Status) string {
 	return b.String()
 }
 
-// Write replaces the status file atomically, world-readable, and the login
-// message beside it.
-func Write(path string, s *Status) error {
+// WriteMotd replaces the login message atomically, world-readable.
+func WriteMotd(path string, s *Status) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if err := writeFile(filepath.Join(filepath.Dir(path), MotdFile), []byte(Motd(s))); err != nil {
+	return writeFile(path, []byte(Motd(s)))
+}
+
+// Write replaces the status file atomically, world-readable.
+func Write(path string, s *Status) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
 	b, err := json.MarshalIndent(s, "", "  ")

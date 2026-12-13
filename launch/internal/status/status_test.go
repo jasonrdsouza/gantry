@@ -123,16 +123,16 @@ func TestMotd(t *testing.T) {
 	}
 }
 
-func TestWriteWritesMotd(t *testing.T) {
-	dir := t.TempDir()
-	if err := Write(filepath.Join(dir, "sub", "status.json"), &Status{Hostname: "h", Image: "i"}); err != nil {
+func TestWriteMotd(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "motd.d", "gantry")
+	if err := WriteMotd(path, &Status{Hostname: "h", Image: "i"}); err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "sub", MotdFile))
+	b, err := os.ReadFile(path)
 	if err != nil || !strings.Contains(string(b), "gantry i") {
 		t.Errorf("motd %q %v", b, err)
 	}
-	if st, _ := os.Stat(filepath.Join(dir, "sub", MotdFile)); st.Mode().Perm() != 0o644 {
+	if st, _ := os.Stat(path); st.Mode().Perm() != 0o644 {
 		t.Errorf("mode %v", st.Mode())
 	}
 }

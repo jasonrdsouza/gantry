@@ -14,7 +14,7 @@ ExecStart=/usr/bin/launch status-refresh
 ProtectSystem=strict
 # Only the status file. It checks launch's lock read-only (flock needs no
 # write access), so launch's state stays out of reach.
-ReadWritePaths=/run/gantry
+ReadWritePaths=/run/gantry -/run/motd.d
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
