@@ -1,31 +1,13 @@
 package alert
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/url"
 	"os/exec"
-	"regexp"
 	"strings"
 	"time"
 )
-
-// Secret-looking values never leave the box (D31): tokens, bcrypt hashes,
-// and NAME=value lines whose name says it's a secret.
-var redactions = []struct {
-	re   *regexp.Regexp
-	with string
-}{
-	{regexp.MustCompile(`(github_pat_|ghp_|gho_|ghs_)[A-Za-z0-9_]+`), "[redacted]"},
-	{regexp.MustCompile(`\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}`), "[redacted]"},
-	{regexp.MustCompile(`^(.*[A-Z_]*(HASH|TOKEN|SECRET|PASSWORD|KEY)=).*$`), "${1}[redacted]"},
-}
-
-// Redact blanks secret-looking values in one log line.
-func Redact(line string) string {
-	for _, r := range redactions {
-		line = r.re.ReplaceAllString(line, r.with)
-	}
-	return line
-}
 
 // Run executes a command and returns its output; replaceable in tests.
 var Run = func(name string, args ...string) string {
@@ -33,9 +15,12 @@ var Run = func(name string, args ...string) string {
 	return strings.TrimRight(string(out), "\n")
 }
 
-// FailureBody describes a failed unit: result, exit status, image version
-// and the last 50 journal lines, redacted and capped at 300 characters.
-func FailureBody(host, unit, imageVersion string, now time.Time) string {
+// FailureBody describes a failed unit for its GitHub issue: result, exit
+// status, image version, and a link into the log viewer at the unit's last
+// line (D80). The repo, and so the issue, is public, so the log lines
+// themselves stay on the box, behind the private sites' password. logs is
+// the viewer's base URL, https://logs.<domain>.
+func FailureBody(host, logs, unit, imageVersion string, now time.Time) string {
 	show := func(p string) string {
 		if v := Run("systemctl", "show", "-p", p, "--value", unit); v != "" {
 			return v
@@ -46,14 +31,26 @@ func FailureBody(host, unit, imageVersion string, now time.Time) string {
 	fmt.Fprintf(&b, "**`%s`** failed on **%s** at %s.\n\n", unit, host, now.Format("2006-01-02 15:04 MST"))
 	fmt.Fprintf(&b, "- result: `%s`, exit status: `%s` (code %s)\n", show("Result"), show("ExecMainStatus"), show("ExecMainCode"))
 	fmt.Fprintf(&b, "- image: `%s`\n\n", imageVersion)
-	b.WriteString("Last 50 journal lines (secret-looking values redacted):\n\n```\n")
-	for _, line := range strings.Split(Run("journalctl", "-u", unit, "-n", "50", "--no-pager", "-o", "short-iso"), "\n") {
-		line = Redact(line)
-		if len(line) > 300 {
-			line = line[:300]
-		}
-		b.WriteString(line + "\n")
-	}
-	fmt.Fprintf(&b, "```\n\nThis issue closes itself when `%s` next succeeds. More: `ssh %s journalctl -u %s`\n", unit, host, unit)
+	fmt.Fprintf(&b, "**[Its logs, at the failure](%s)** (the log viewer; private).\n\n", LogsLink(logs, unit))
+	fmt.Fprintf(&b, "This issue closes itself when `%s` next succeeds. On the box: `journalctl -u %s`\n", unit, unit)
 	return b.String()
+}
+
+// LogsLink opens the log viewer on unit at its last line, the one the
+// viewer marks with 40 entries either side: the unit's own output
+// (_SYSTEMD_UNIT), not systemd's lines about it, which the viewer's unit
+// filter doesn't show. With no output from the unit, the link shows its
+// last day instead.
+func LogsLink(logs, unit string) string {
+	q := url.Values{"unit": {unit}}
+	var e struct {
+		Cursor string `json:"__CURSOR"`
+	}
+	out := Run("journalctl", "_SYSTEMD_UNIT="+unit, "-n", "1", "-o", "json", "--no-pager")
+	if json.Unmarshal([]byte(out), &e) == nil && e.Cursor != "" {
+		q.Set("at", e.Cursor)
+	} else {
+		q.Set("when", "24h")
+	}
+	return logs + "/?" + q.Encode()
 }

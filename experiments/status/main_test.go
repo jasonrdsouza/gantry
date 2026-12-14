@@ -137,6 +137,28 @@ func TestThresholdsAndStaleness(t *testing.T) {
 	}
 }
 
+// Log links (D80): each running experiment's logs and build log, each open
+// unit alert, and the footer; none for a static experiment or a
+// non-unit alert, and none without a viewer in the status file.
+func TestLogLinks(t *testing.T) {
+	page := render(t, "testdata/status.json")
+	for _, want := range []string{
+		`href="https://logs.lab.dsouza.io/?unit=launch%40weather.service">logs</a>`,
+		`href="https://logs.lab.dsouza.io/?unit=launch-build-weather.service">build log</a>`,
+		`href="https://logs.lab.dsouza.io/?unit=launch%40notes.service">logs</a>`,
+		`<a href="https://logs.lab.dsouza.io">logs</a></span></footer>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page missing %s", want)
+		}
+	}
+	st := load(t, "testdata/status.json")
+	st.LogsURL = ""
+	if logsLink(st.LogsURL, "x.service") != "" {
+		t.Error("a link without a viewer")
+	}
+}
+
 func TestPageWithoutFile(t *testing.T) {
 	if page := render(t, "testdata/missing.json"); !strings.Contains(page, "No status yet") {
 		t.Error("missing file not explained")

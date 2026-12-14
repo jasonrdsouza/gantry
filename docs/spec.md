@@ -473,7 +473,7 @@ Every failure becomes a GitHub issue on the OS repo that closes itself on recove
 
 ### Alerts
 
-- **One path for everything.** A drop-in gives every unit that matters `OnFailure=alert@%n.service`: `bootc-fetch-apply-updates`, ostree-boot-complete, `launch-sync`, every `launch@<name>`, the build units, `backup`, and the drift check. `alert@` collects the unit name, exit status and the last 50 journal lines, and calls the GitHub API.
+- **One path for everything.** A drop-in gives every unit that matters `OnFailure=alert@%n.service`: `bootc-fetch-apply-updates`, ostree-boot-complete, `launch-sync`, every `launch@<name>`, the build units, `backup`, and the drift check. `alert@` collects the unit name and exit status, and a link to the unit's logs in the log viewer at its last line, and calls the GitHub API. The repo, and so the issue, is public, so no log lines go into it (D80; originally the last 50 journal lines).
 - **Token:** a fine-grained token limited to the OS repo, with Issues: write, Variables: write (heartbeat) and Actions: write (re-enabling disabled schedules) only. It's a host secret, named in `host.toml` under `[alerts]`.
 - **Deduplication:** issue titles are stable, e.g. `[<hostname>] launch@weather-viz failed`, and carry an `alert` label. If a matching issue is open, a repeat failure adds a comment instead, at most one per unit per hour, so a crash loop can't flood the inbox.
 - **Auto-close:** a matching `OnSuccess=` hook closes the open issue with a "recovered" comment the next time the unit succeeds. Open `alert` issues always reflect what is broken right now.

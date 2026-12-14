@@ -263,39 +263,36 @@ func TestBadTokenQueuesInsteadOfLosingTheAlert(t *testing.T) {
 	}
 }
 
-func TestRedact(t *testing.T) {
-	for in, leak := range map[string]string{
-		"PRIVATE_AUTH_HASH='$2a$14$abc'":                                       "$2a$14$abc",
-		"using github_pat_11ABCDEFG0abcdefghijklmnop_xyz now":                  "github_pat_11ABC",
-		"hash $2a$14$abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0 ok": "abcdefghijkl",
-		"AWS_SECRET=hunter2": "hunter2",
-	} {
-		if out := Redact(in); strings.Contains(out, leak) || !strings.Contains(out, "[redacted]") {
-			t.Errorf("Redact(%q) = %q", in, out)
-		}
-	}
-	if got := Redact("caddy: listening on :443"); got != "caddy: listening on :443" {
-		t.Errorf("redacted an ordinary line: %q", got)
-	}
-}
-
-func TestFailureBodyRedactsAndCaps(t *testing.T) {
+// The issue carries no log lines, only a link into the log viewer at the
+// unit's own last line (D80).
+func TestFailureBodyLinksLogs(t *testing.T) {
 	old := Run
 	t.Cleanup(func() { Run = old })
+	var asked []string
 	Run = func(name string, args ...string) string {
 		if name == "journalctl" {
-			return "TOKEN=github_pat_SECRET\n" + strings.Repeat("x", 500)
+			asked = args
+			return `{"__CURSOR":"s=abc;i=4a1;b=6d58","MESSAGE":"TOKEN=github_pat_SECRET upload failed"}`
 		}
 		return map[string]string{"Result": "exit-code", "ExecMainStatus": "3", "ExecMainCode": "1"}[args[2]]
 	}
-	body := FailureBody("box", "x.service", "20261204.abc", time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC))
-	if strings.Contains(body, "SECRET") || strings.Contains(body, strings.Repeat("x", 301)) {
-		t.Fatalf("body leaks or isn't capped:\n%s", body)
+	body := FailureBody("box", "https://logs.example.com", "x.service", "20261204.abc", time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC))
+	if strings.Contains(body, "SECRET") || strings.Contains(body, "upload failed") || strings.Contains(body, "```") {
+		t.Fatalf("body quotes log lines:\n%s", body)
 	}
-	for _, want := range []string{"result: `exit-code`, exit status: `3`", "image: `20261204.abc`", "x.service"} {
+	for _, want := range []string{"result: `exit-code`, exit status: `3`", "image: `20261204.abc`",
+		"(https://logs.example.com/?at=s%3Dabc%3Bi%3D4a1%3Bb%3D6d58&unit=x.service)"} {
 		if !strings.Contains(body, want) {
-			t.Errorf("body missing %q", want)
+			t.Errorf("body missing %q:\n%s", want, body)
 		}
+	}
+	if len(asked) == 0 || asked[0] != "_SYSTEMD_UNIT=x.service" {
+		t.Errorf("cursor from %v, want the unit's own lines (_SYSTEMD_UNIT=)", asked)
+	}
+	// No output from the unit: link its last day.
+	Run = func(name string, args ...string) string { return "" }
+	if l := LogsLink("https://logs.example.com", "y.service"); l != "https://logs.example.com/?unit=y.service&when=24h" {
+		t.Errorf("no-cursor link = %s", l)
 	}
 }
 

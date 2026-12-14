@@ -13,10 +13,12 @@ as files.
   Grotesk (OFL, `public/fonts/OFL.txt`). A launch build sees only this
   folder, so they're copies, and `scripts/ci/site-check.sh` fails when one
   drifts from its original.
-- **The status page screenshot** (`public/img/status-*.png`) is rendered
-  from the status experiment's sample data (`experiments/status/testdata/ok.json`),
-  never the live box. After changing the status page, run
-  `experiments/site/screenshot.sh` on a Mac with Chrome to redo both.
+- **The screenshots** (`public/img/status-*.png`, `public/img/logs-*.png`)
+  are rendered from sample data, never the live box: the status
+  experiment's `testdata/ok.json`, and `logs-sample.jsonl`, a made-up
+  journal served by a stand-in for gatewayd. After changing the status
+  page or the log viewer, run `experiments/site/screenshot.sh` on a Mac
+  with Chrome to redo them.
 
 To preview locally: `cd experiments/site/public && python3 -m http.server`,
 then open http://localhost:8000/.
@@ -38,7 +40,7 @@ that changes one of these updates the page in the same PR (CLAUDE.md,
 | The sandbox: own user, read-only releases, one writable directory, limits, loopback only | launch | `files/usr/lib/systemd/system/launch@.service`, D50 |
 | Where state lives, what's backed up, logs kept a year | launch, Built in | spec → Experiments, D62, D63, D71 |
 | What the status page shows | Built in | `experiments/status/README.md`, D61, D73; the screenshot from `screenshot.sh` |
-| Alerts: one issue per failure, a comment at most hourly, the offline queue, self-closing | Built in | `launch/internal/alert/`, D43, D51 |
+| Alerts: one issue per failure with a link to its logs (no log lines), a comment at most hourly, the offline queue, self-closing | Built in | `launch/internal/alert/`, D43, D51, D80 |
 | Backups: age, write-only credentials, 30 days and a year, restores tested, GCS today | Built in | D62, D63, D71, `docs/acceptance.md` criteria 14 and 17 |
 | The checks and their cadence: updates nightly (alert after 7 days), heartbeat daily, drift nightly, bots daily and weekly, cleanup monthly | Built in | the timers in `files/`, `.github/workflows/`, `host.toml`, D35, D68 |
 | Caddy's error page | Built in | `files/usr/share/gantry/www/error.html`, D72 |
