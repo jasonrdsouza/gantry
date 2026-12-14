@@ -1813,3 +1813,54 @@ before building the log viewer.
   defines it.
 - **Removal:** stops and resets the unit only when it has a drop-in, which
   a static experiment never does.
+
+### D79. A log viewer at `logs.<domain>`, on systemd's journal gateway
+
+The spec left "a web view" of the journal for later, as an experiment.
+It's now a private built-in: a page at `logs.<domain>` that reads the
+journal through `systemd-journal-gatewayd`. It exists for two moments:
+following an alert to the lines around it, and checking what an
+experiment has been doing. It's also what lets alerts stop pasting log
+lines into issues on a public repo (next PR).
+
+- **Built in, not an experiment.** Reading the journal is privileged, and
+  every experiment runs equally untrusted (its own dynamic user, no
+  journal access). A viewer experiment would need an exception to that,
+  or settle for logs exported to it, without live follow or any history.
+  So the journal stays with systemd, and the page is static files in the
+  image.
+- **gatewayd, not our own journalctl wrapper.** systemd's journal gateway
+  is a small read-only HTTP server for the journal (Fedora's
+  `systemd-journal-remote` package; journal-remote and journal-upload
+  stay off). Its API covers journalctl's queries: any `FIELD=value` match
+  (values of one field OR'd), this or any boot, `/boots`, a time window
+  (`Range: realtime=since:until`), paging by cursor
+  (`Range: entries=cursor:skip:count`), follow, and a field's values
+  (`/fields/_SYSTEMD_UNIT`). All in systemd v262, read from its source.
+  Its one gap is text search, which the page does in the browser over the
+  entries it fetched (at most 2,000 per page, about 2 MB of JSON, 250 KB
+  compressed), and says so. A journalctl wrapper would have added
+  `--grep` at the cost of our own privileged code; not worth it.
+- **Only Caddy reaches it.** gatewayd has no access control of its own,
+  so it doesn't listen on TCP: a drop-in replaces the stock socket's port
+  19531 with `/run/gantry/journal-gateway.sock`, root:caddy 0660. Caddy
+  checks the private password and passes through only GET `/entries`,
+  `/boots` and `/fields/*` (not `/machine` or `/browse`), compressed, and
+  flushed as they come so follow streams. gatewayd itself runs as
+  systemd's stock unit: its own user in the journal group,
+  `PrivateNetwork=yes`, socket-activated. An experiment's dynamic user
+  can't open the socket (verify-host checks).
+- **SELinux: one file context.** Caddy (`httpd_t`) may not write to a
+  socket labelled `var_run_t`, so gantry's module labels this socket
+  `httpd_var_run_t`, Caddy's own run files. Tested on the box: denied
+  before, and with the label Caddy reached gatewayd with no other denial.
+- **`logs` is reserved,** like `ping` (D52): no experiment can take the
+  name.
+- **The page.** One HTML file with its script inline, in the brand (D72),
+  no libraries. The URL holds the view (unit, field matches, severity,
+  time window or `at=<cursor>`, boot, search, follow), so every view can
+  be linked, and the back button works. It opens on the last hour of
+  everything. Clicking a line shows all its fields; any value filters by
+  it (so "only this run" is `_SYSTEMD_INVOCATION_ID=`), and the line's
+  link is `?at=<cursor>`, which shows 40 entries either side. A linked
+  line lasts as long as the journal keeps it: 30 days (`[logs]`).

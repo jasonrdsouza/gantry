@@ -241,13 +241,22 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
         entries = lines(await get(path, `entries=${view.at}:-${AROUND}:${2 * AROUND + 1}`, ctl.signal));
         hasOlder = entries.length > 0;
       } else {
-        // The newest PAGE entries up to the window's end, then keep those
-        // inside it. gatewayd seeks to `until` and steps back.
-        const end = windowEnd(), start = windowStart();
-        const range = end ? `realtime=:${end}:-${PAGE}:${PAGE}` : `entries=:-${PAGE}:${PAGE}`;
-        const got = lines(await get(path, range, ctl.signal));
-        entries = got.filter(e => usec(e) >= start * 1e6);
-        hasOlder = got.length === PAGE && entries.length === got.length;
+        // Read the window forward from its start: gatewayd stops at its
+        // end, so this is bounded however few entries match. Stepping
+        // back from the end instead has no lower bound, and a filter that
+        // rarely matches (errors, a quiet unit) would walk the whole
+        // journal. Only a busy window (more than PAGE entries) then asks
+        // for its newest PAGE, stepping back where matches are dense.
+        const start = windowStart(), end = windowEnd();
+        const fwd = lines(await get(path, `realtime=${start}:${end || ""}:0:${PAGE + 1}`, ctl.signal));
+        if (fwd.length <= PAGE) {
+          entries = fwd;
+          hasOlder = false;
+        } else {
+          const range = end ? `realtime=:${end}:-${PAGE}:${PAGE}` : `entries=:-${PAGE}:${PAGE}`;
+          entries = lines(await get(path, range, ctl.signal)).filter(e => usec(e) >= start * 1e6);
+          hasOlder = true;
+        }
       }
       render(true);
       if (view.follow) startFollow();
@@ -272,7 +281,9 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
     followCtl = new AbortController();
     const q = matchQuery(); q.append("follow", "");
     const last = entries.length ? entries[entries.length - 1].__CURSOR : "";
-    const range = last ? `entries=${last}:1:` : "entries=:-1:";
+    // From the last entry shown, or from now: never "the newest match",
+    // which for a rare match would walk the whole journal.
+    const range = last ? `entries=${last}:1:` : `realtime=${Math.floor(Date.now() / 1000)}:`;
     try {
       const r = await fetch("/entries?" + q, { headers: { Accept: "application/json", Range: range }, signal: followCtl.signal, credentials: "same-origin" });
       if (!r.ok) throw new Error("follow: " + r.status);

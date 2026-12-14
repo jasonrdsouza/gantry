@@ -485,7 +485,8 @@ Every failure becomes a GitHub issue on the OS repo that closes itself on recove
 - **journald only.** Experiments log to stdout and stderr, which land under `launch@<name>`. Builds, `launch-sync`, backups, bootc updates and Caddy access logs land there too. No log files, rotation config or log agents.
 - **Retention:** the image ships a journald drop-in with `Storage=persistent` (logs survive update reboots), and `SystemMaxUse` and `MaxRetentionSec` rendered from `[logs]` (defaults 2G and 30 days).
 - **Reading:** `launch logs <name>` wraps `journalctl -u launch@<name>`, with `-f` to follow and `--build` for the latest build output. From the laptop: `ssh <hostname> launch logs <name>`. Alert issues already include the relevant log tail, so this is rarely needed.
-- **Backed up, not streamed.** Logs are backed up nightly for later analysis (see Backups), but nothing streams them off the box. A web view can be an experiment later.
+- **Backed up, not streamed.** Logs are backed up nightly for later analysis (see Backups), but nothing streams them off the box.
+- **A web view:** `logs.<domain>`, private, built in rather than an experiment because reading the journal is privileged: systemd-journal-gatewayd on a Unix socket only Caddy can open, and a static page (D79).
 
 ## GHCR setup
 
