@@ -76,6 +76,7 @@ func deployedAt(releases string) time.Time {
 func (s *Syncer) writeStatus(run []*running, exps []*exp, ports map[string]int, syncErr error) error {
 	st := &status.Status{
 		Hostname: s.Host.Hostname,
+		LogsURL:  "https://" + hostcfg.LogsName + "." + s.Host.Caddy.Domain,
 		Sync:     status.Sync{Finished: time.Now().UTC().Truncate(time.Second), OK: syncErr == nil},
 	}
 	if syncErr != nil {

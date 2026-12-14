@@ -1864,3 +1864,40 @@ lines into issues on a public repo (next PR).
   it (so "only this run" is `_SYSTEMD_INVOCATION_ID=`), and the line's
   link is `?at=<cursor>`, which shows 40 entries either side. A linked
   line lasts as long as the journal keeps it: 30 days (`[logs]`).
+
+### D80. Alerts link to the logs instead of quoting them; the status page links them too
+
+The gantry repo is public, so its issues are too, and every failed-unit
+alert pasted the unit's last 50 journal lines into one (redacted for
+secret-looking values, D31, but still whatever the unit printed). With
+the log viewer (D79), the issue can point at the logs instead, and the
+lines stay on the box behind the private password.
+
+- **The issue body:** the unit's result, exit status and image, as
+  before, and a link to `logs.<domain>/?unit=<unit>&at=<cursor>`: the
+  viewer opens on the unit's lines with that one marked and 40 either
+  side. The cursor is the unit's own last line (`_SYSTEMD_UNIT=`), its
+  error, rather than systemd's lines about it, which the viewer's unit
+  filter leaves out. With no output from the unit, the link shows its
+  last day. The redaction code went with the quoted lines: nothing from
+  the journal goes into an issue now.
+- **A link lasts as long as the journal keeps the line**, 30 days
+  (`[logs]`); the issue still says which unit failed and how, after that.
+- **`alert body <unit>`** prints what a failure alert would post and
+  sends nothing, without the token: a way to check the message (it's how
+  this was tested on the box) without opening an issue.
+- **The status page** links each running experiment to its logs and its
+  build log (`launch@<name>`, `launch-build-<name>`), each open alert
+  that names a unit, and the viewer from its footer. launch puts the
+  viewer's address in `status.json` (`logs_url`), and without it the page
+  shows no links, so the page works on a box whose image predates it.
+- **The site** shows the viewer on the Built in page, a phone screenshot
+  of an alert's link landing on the failed line, rendered like the status
+  page's from sample data: `experiments/site/logs-sample.jsonl`, a
+  made-up journal, served to the real page by a stand-in for gatewayd in
+  `screenshot.sh`. The real journal holds the admin's address (SSH
+  logins), so it's never used.
+- **Two viewer fixes found taking that screenshot:** on a phone the time
+  and the unit ran together (the time column was too narrow), and a
+  linked line always offered "more before these"; it now does only when
+  the 40 entries before it were all there.

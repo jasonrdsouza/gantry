@@ -41,6 +41,9 @@ type Status struct {
 	Activity []Event `json:"activity,omitempty"`
 	// History is the last 24 hours and 30 days, ready to draw (D73).
 	History *history.Summary `json:"history,omitempty"`
+	// LogsURL is the log viewer, https://logs.<domain> (D79), for links
+	// to a unit's logs.
+	LogsURL string `json:"logs_url,omitempty"`
 }
 
 // Host is a snapshot of the machine, refreshed every minute (D61).

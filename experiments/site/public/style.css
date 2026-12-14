@@ -160,6 +160,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 1rem; flex-wr
 .phone { justify-self: center; width: min(100%, 340px); border: 1px solid var(--line); border-radius: 28px; padding: 10px; background: var(--card); }
 .phone .screen { height: 620px; overflow-y: auto; border-radius: 20px; }
 .phone img { display: block; width: 100%; height: auto; }
+.phone .screen.short { height: auto; max-height: 620px; }
 .caption { text-align: center; font-size: .85rem; color: var(--muted); margin-top: .6rem; }
 .issue { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.15rem; font-size: .92rem; min-width: 0; }
 .issue .t { font-weight: 600; display: flex; gap: .5rem; align-items: baseline; flex-wrap: wrap; }

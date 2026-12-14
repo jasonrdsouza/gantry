@@ -261,7 +261,7 @@
   <h2>Alerts</h2>
   {{with .Alerts}}
   <ul class="list">
-    {{range .}}<li><span class="dot bad"></span><span class="grow">{{if .URL}}<a href="{{.URL}}">#{{.Issue}}</a> {{end}}<span class="mono">{{.Key}}</span></span><span class="when">open {{ago $now .Since}}</span></li>{{end}}
+    {{range .}}<li><span class="dot bad"></span><span class="grow">{{if .URL}}<a href="{{.URL}}">#{{.Issue}}</a> {{end}}<span class="mono">{{.Key}}</span>{{if and $.S.LogsURL (isUnit .Key)}} · <a href="{{logs $.S.LogsURL .Key}}">logs</a>{{end}}</span><span class="when">open {{ago $now .Since}}</span></li>{{end}}
   </ul>
   {{else}}
   <div class="empty"><span class="dot ok"></span>No open alerts</div>
@@ -284,6 +284,7 @@
         {{if .Commit}}<span>{{if .CommitURL}}<a class="mono" href="{{.CommitURL}}">{{short .Commit}}</a>{{else}}<span class="mono">{{short .Commit}}</span>{{end}}{{if .Pinned}} (pinned){{end}}</span>{{else if .Release}}<span class="mono">{{short .Release}}</span>{{end}}
         {{if not .Deployed.IsZero}}<span>deployed {{ago $now .Deployed}} ago</span>{{end}}
         {{if not .Static}}{{if ne .Status "not deployed"}}<span{{if .Restarts}} class="warn"{{end}}>{{.Restarts}} restart{{if ne .Restarts 1}}s{{end}}</span>{{end}}{{end}}
+        {{if and $.S.LogsURL (not .Static)}}<span><a href="{{logs $.S.LogsURL (printf "launch@%s.service" .Name)}}">logs</a> · <a href="{{logs $.S.LogsURL (printf "launch-build-%s.service" .Name)}}">build log</a></span>{{end}}
       </div>
       {{with .Mem}}
       <div class="meter-head num"><span>Memory</span><span><span class="pct {{.Level}}">{{.Pct}}%</span> · {{.Value}}</span></div>
@@ -310,7 +311,7 @@
   {{end}}
 </section>
 
-<footer><svg class="mark"  viewBox="0 0 64 64" aria-hidden="true"><path d="M46.14 17.86A20 20 0 1 0 52 32H40" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="29" cy="32" r="5"/></svg><span>Refreshes every minute · <a href="status.json">status.json</a></span></footer>
+<footer><svg class="mark"  viewBox="0 0 64 64" aria-hidden="true"><path d="M46.14 17.86A20 20 0 1 0 52 32H40" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="29" cy="32" r="5"/></svg><span>Refreshes every minute · <a href="status.json">status.json</a>{{with .S.LogsURL}} · <a href="{{.}}">logs</a>{{end}}</span></footer>
 {{end}}
 </main>
 </body>

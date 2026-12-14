@@ -17,6 +17,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -37,11 +38,23 @@ var page = template.Must(template.New("page.html").Funcs(template.FuncMap{
 	"bytes":  humanBytes,
 	"kernel": kernelVersion,
 	"short":  func(s string) string { return s[:min(len(s), 7)] },
+	"logs":   logsLink,
+	"isUnit": func(key string) bool { return strings.HasSuffix(key, ".service") },
 }).ParseFS(files, "page.html"))
+
+// logsLink is the log viewer (D79) filtered to one unit; empty without a
+// viewer in the status file.
+func logsLink(base, unit string) string {
+	if base == "" {
+		return ""
+	}
+	return base + "/?" + url.Values{"unit": {unit}}.Encode()
+}
 
 // Status mirrors /run/gantry/status.json (launch's internal/status).
 type Status struct {
 	Hostname  string    `json:"hostname"`
+	LogsURL   string    `json:"logs_url"` // the log viewer, D79
 	Image     string    `json:"image"`
 	Booted    time.Time `json:"booted"`
 	Refreshed time.Time `json:"refreshed"`

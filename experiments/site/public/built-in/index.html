@@ -72,7 +72,7 @@
       <h2>Failures become GitHub issues</h2>
       <p>When something on the box fails, it opens an issue in the gantry repo. GitHub is the control plane, so how you hear about it is up to you: GitHub's own email or mobile notifications, or anything else that can watch a repo's issues. When the thing recovers, the box closes the issue itself, so the list of open issues is always the list of real problems.</p>
       <ul class="facts">
-        <li><b>Each failure, once.</b> A failing service opens one issue with its last 50 log lines. If it fails again, the box adds a comment, at most once an hour, rather than opening another.</li>
+        <li><b>Each failure, once.</b> A failing service opens one issue with a link to its logs, at the line where it failed. The log lines stay on the box, so a public repo's issues never show them. If it fails again, the box adds a comment, at most once an hour, rather than opening another.</li>
         <li><b>Offline-safe.</b> If GitHub can't be reached, alerts wait in a queue on the box and are sent when it's back.</li>
         <li><b>Covers the whole box:</b> services, builds, syncs, backups, updates, the drift check, and GitHub's own scheduled workflows.</li>
       </ul>
@@ -80,8 +80,9 @@
     <div>
       <div class="issue">
         <div class="t"><span class="open">Open</span> [dsouza-lab] backup.service failed</div>
-        <pre>backup: upload: 503 Service Unavailable (attempt 3 of 3)
-backup.service: Main process exited, status=1/FAILURE</pre>
+        <pre>result: exit-code, exit status: 1
+image: 20261214.7a4e73d
+Its logs, at the failure → logs.yourdomain (private)</pre>
       </div>
       <div class="issue">
         <div class="t"><span class="closed">Closed</span> [dsouza-lab] launch: weather can't deploy</div>
@@ -94,15 +95,26 @@ Closed automatically by the box.</pre>
 </section>
 
 <section>
-  <div class="wrap">
-    <div class="eyebrow">Logs</div>
-    <h2>The journal, in the browser</h2>
-    <p class="intro">Everything on the box logs to systemd's journal. A private log viewer at <code>logs.yourdomain</code> reads it through systemd's own journal server, so filtering, time ranges and live follow are the journal's, not new machinery.</p>
-    <div class="cols">
-      <div><h3>Filter the way journalctl does</h3><p>Pick a unit, a time window, a boot or a severity. Click any line to see every field the journal recorded, and click a value to filter by it, such as one run of a service.</p></div>
-      <div><h3>Links to a line</h3><p>Every line has a link that opens the viewer right there, with what came before and after. Alerts can point at the exact moment something failed.</p></div>
-      <div><h3>Follow it live</h3><p>Watch new lines arrive as an experiment starts or a sync runs, and search the entries on screen as you type.</p></div>
-      <div><h3>Only the viewer can read it</h3><p>The journal server listens on a socket only the web server can open, behind the private password. Experiments can't reach it.</p></div>
+  <div class="wrap feature">
+    <div class="text">
+      <div class="eyebrow">Logs</div>
+      <h2>The journal, in the browser</h2>
+      <p>Everything on the box logs to systemd's journal. A private log viewer at <code>logs.yourdomain</code> reads it through systemd's own journal server, so filtering, time ranges and live follow are the journal's, not new machinery.</p>
+      <ul class="facts">
+        <li><b>Filter the way journalctl does:</b> by unit, time window, boot or severity. Click a line to see every field the journal recorded, and click a value to filter by it, such as one run of a service.</li>
+        <li><b>Links to a line:</b> every line has a link that opens the viewer right there, with what came before and after. Alerts link to the moment something failed, and the status page links each experiment to its logs.</li>
+        <li><b>Follow it live,</b> and search the entries on screen as you type.</li>
+        <li><b>Only the viewer can read it.</b> The journal server listens on a socket only the web server can open, behind the private password. Experiments can't reach it.</li>
+      </ul>
+    </div>
+    <div>
+      <div class="phone"><div class="screen short">
+        <picture>
+          <source srcset="/img/logs-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="/img/logs-light.png" width="780" height="1660" alt="The gantry log viewer on a phone, opened from an alert: the backup service's lines, with the failed upload marked">
+        </picture>
+      </div></div>
+      <p class="caption">An alert's link, landing on the failed line. Rendered from sample data.</p>
     </div>
   </div>
 </section>

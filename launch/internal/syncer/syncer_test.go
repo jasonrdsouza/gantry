@@ -670,6 +670,9 @@ path = "missing"
 		t.Fatal(err)
 	}
 	st := e.status()
+	if st.LogsURL != "https://logs."+e.s.Host.Caddy.Domain {
+		t.Errorf("logs_url = %q", st.LogsURL)
+	}
 	if st.Hostname != e.s.Host.Hostname || st.Image != "20261206.abc1234" || !st.Sync.OK || len(st.Experiments) != 2 {
 		t.Fatalf("status: %+v", st)
 	}

@@ -74,7 +74,7 @@ check "gatewayd answers on its socket" bash -c 'curl -fsS --max-time 10 --unix-s
 check "an experiment's user can't reach the journal (D79)" bash -c '! systemd-run --wait -q -p DynamicUser=yes -p CollectMode=inactive-or-failed curl -sS --max-time 5 --unix-socket "$0" http://gatewayd/machine >/dev/null 2>&1' "$sock"
 check "logs.$domain asks for the password (D79)" bash -c '[ "$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 --resolve "logs.$0:443:127.0.0.1" "https://logs.$0/")" = 401 ]' "$domain"
 check "journal is persistent" test -d /var/log/journal
-# A secret must never reach the journal (alerts quote it, backups keep it).
+# A secret must never reach the journal (the log viewer shows it, backups keep it).
 # Count matches only; never print them.
 check "no secret values in this boot's journal" \
   bash -c '[ "$(journalctl -b -o cat | grep -cE "^[A-Z_]*(HASH|TOKEN|SECRET|PASSWORD)=")" = 0 ]'

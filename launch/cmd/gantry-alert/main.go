@@ -27,7 +27,8 @@ const (
 	api        = "https://api.github.com"
 )
 
-const usage = `usage: alert fail <unit> | recover <unit> | open <key> <title> <body-file> | resolve <key> <title> <comment> | flush`
+const usage = `usage: alert fail <unit> | recover <unit> | open <key> <title> <body-file> | resolve <key> <title> <comment> | flush
+       alert body <unit>   (print what fail would post, and send nothing)`
 
 func main() {
 	args := os.Args[1:]
@@ -35,6 +36,11 @@ func main() {
 		fatal(usage)
 	}
 	h := loadHost()
+	logs := "https://" + hostcfg.LogsName + "." + h.Caddy.Domain
+	if args[0] == "body" && len(args) == 2 {
+		fmt.Print(alert.FailureBody(h.Hostname, logs, args[1], imageVersion(), time.Now()))
+		return
+	}
 	// The token comes from systemd's LoadCredential=, never the environment.
 	token, err := os.ReadFile(filepath.Join(os.Getenv("CREDENTIALS_DIRECTORY"), "alert-token"))
 	if err != nil {
@@ -44,7 +50,7 @@ func main() {
 
 	switch {
 	case args[0] == "fail" && len(args) == 2:
-		body := alert.FailureBody(h.Hostname, args[1], imageVersion(), time.Now())
+		body := alert.FailureBody(h.Hostname, logs, args[1], imageVersion(), time.Now())
 		err = a.Open(args[1], a.UnitTitle(args[1]), body)
 	case args[0] == "recover" && len(args) == 2:
 		err = a.Resolve(args[1], a.UnitTitle(args[1]),
