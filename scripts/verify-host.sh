@@ -65,6 +65,14 @@ check "caddy active" systemctl is-active --quiet caddy
 check "caddy runs gantry's Caddyfile" bash -c 'systemctl show caddy -p ExecStart --value | grep -q /usr/share/gantry/Caddyfile'
 domain=$(sed -n 's/^[[:space:]]*domain = "\([^"]*\)".*/\1/p' "$cfg")
 check "ping.$domain answers pong over TLS (D52)" bash -c '[ "$(curl -fsS --max-time 10 --resolve "ping.$0:443:127.0.0.1" "https://ping.$0/")" = pong ]' "$domain"
+# D79: the log viewer. gatewayd only on its Unix socket, which only Caddy
+# can open; the site behind the private password.
+sock=/run/gantry/journal-gateway.sock
+check "journal socket: root:caddy 0660, httpd_var_run_t (D79)" bash -c '[ "$(stat -c "%U:%G %a" "$0")" = "root:caddy 660" ] && ls -Z "$0" | grep -q httpd_var_run_t' "$sock"
+check "gatewayd not listening on TCP (D79)" bash -c '! ss -ltn | grep -q ":19531 "'
+check "gatewayd answers on its socket" bash -c 'curl -fsS --max-time 10 --unix-socket "$0" -H "Range: entries=:-1:1" http://gatewayd/entries | grep -q __CURSOR' "$sock"
+check "an experiment's user can't reach the journal (D79)" bash -c '! systemd-run --wait -q -p DynamicUser=yes curl -sS --max-time 5 --unix-socket "$0" http://gatewayd/machine >/dev/null 2>&1' "$sock"
+check "logs.$domain asks for the password (D79)" bash -c '[ "$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 --resolve "logs.$0:443:127.0.0.1" "https://logs.$0/")" = 401 ]' "$domain"
 check "journal is persistent" test -d /var/log/journal
 # A secret must never reach the journal (alerts quote it, backups keep it).
 # Count matches only; never print them.

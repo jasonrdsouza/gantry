@@ -26,7 +26,10 @@ check "launch-status may write the history (D73)" bash -c 'systemctl cat launch-
 check "history directory declared"  bash -c 'systemd-tmpfiles --cat-config | grep -qE "^d /var/lib/gantry/history "'
 check "launch may write the login message" bash -c 'systemctl cat launch-status.service launch-sync.service | grep -c "^ReadWritePaths=.* -/run/motd.d" | grep -qx 2'
 check "error page shipped"         test -s /usr/share/gantry/www/error.html
-check "packages"                   rpm -q caddy age git-core firewalld jq which tmux htop bootc
+check "log viewer shipped (D79)"   test -s /usr/share/gantry/logs/index.html
+check "gatewayd socket enabled, on gantry's Unix socket only (D79)" bash -c 'systemctl is-enabled -q systemd-journal-gatewayd.socket && systemctl cat systemd-journal-gatewayd.socket | grep -qx "ListenStream=/run/gantry/journal-gateway.sock" && systemctl cat systemd-journal-gatewayd.socket | grep -qx "SocketGroup=caddy"'
+check "journal socket labelled for Caddy (D79)" bash -c 'matchpathcon /run/gantry/journal-gateway.sock | grep -q httpd_var_run_t'
+check "packages"                   rpm -q caddy age git-core firewalld jq which tmux htop bootc systemd-journal-remote
 check "/usr/local is in the image" test ! -L /usr/local
 check "go $(want go)"              test "$(go version 2>&1 | awk '{print $3}')" = "go$(want go)"
 check "node $(want node)"          test "$(node --version 2>&1)" = "v$(want node)"
