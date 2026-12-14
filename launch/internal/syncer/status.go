@@ -39,6 +39,19 @@ func (s *Syncer) probe() status.Probe {
 	}
 }
 
+// refreshProbe is probe without bootc: the minute refresh keeps the image
+// fields the last sync wrote. They change only when an update is staged or
+// the box reboots, and launch-sync asks every 10 minutes. bootc status
+// under launch-status's NoNewPrivileges can't enter install_t, so bootc
+// 1.17 runs its relabel self-test and logs SELinux denials (an AVC and a
+// SELINUX_ERR, twice) on every call: about half the journal in a quiet
+// hour when it ran every minute (D77).
+func (s *Syncer) refreshProbe() status.Probe {
+	p := s.probe()
+	p.Bootc = func() (status.Bootc, bool) { return status.Bootc{}, false }
+	return p
+}
+
 // commitURL links a commit on GitHub, for repos hosted there.
 func commitURL(repo, commit string) string {
 	if commit == "" || !strings.HasPrefix(repo, "github.com/") {
@@ -139,7 +152,7 @@ func (s *Syncer) RefreshStatus() error {
 	if err != nil {
 		return err
 	}
-	st.Fill(s.Root, s.probe(), now)
+	st.Fill(s.Root, s.refreshProbe(), now)
 	histErr := s.recordHistory(st, now)
 	if err := s.saveStatus(st); err != nil {
 		return err
@@ -151,7 +164,7 @@ func (s *Syncer) RefreshStatus() error {
 // isn't written anywhere: the sync's file is left to the sync.
 func (s *Syncer) historyOnly(now time.Time) error {
 	st := &status.Status{}
-	st.Fill(s.Root, s.probe(), now)
+	st.Fill(s.Root, s.refreshProbe(), now)
 	return s.recordHistory(st, now)
 }
 

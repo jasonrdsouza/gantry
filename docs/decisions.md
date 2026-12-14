@@ -1766,3 +1766,31 @@ mockups:
   to the site. Its Measurements section moved to the end of
   `docs/acceptance.md`, beside criterion 9's evidence, and the spec's
   criterion 9 now says the measurements are recorded there.
+
+### D77. The minute refresh doesn't run `bootc status`
+
+Measuring the journal for the log viewer showed that about half of a
+quiet hour was SELinux denials: `chcon -t invalid_bootcinstall_testlabel_t`
+denied (`mac_admin`), an AVC and a SELINUX_ERR, twice a minute.
+
+- **The cause.** `launch status-refresh` runs `bootc status --format=json`
+  every minute for the status page's image fields. Run normally, bootc
+  enters SELinux's `install_t` domain. launch-status.service has
+  `NoNewPrivileges=yes`, which blocks domain transitions, so bootc 1.17
+  starts without `install_t`, runs its relabel self-test (`chcon` with a
+  deliberately invalid label), fails, re-executes a relabeled copy of
+  itself, and tests again. Each call logs both denials twice, though the
+  status itself comes back fine. launch-sync doesn't set
+  `NoNewPrivileges`, so its call is quiet. drift-check and update-check
+  do set it, but run once a night, which is negligible.
+- **The fix: the refresh keeps the image fields the sync wrote.** The
+  booted image's build time, a staged update and the rollback image only
+  change when an update is staged or the box reboots, and launch-sync
+  asks bootc every 10 minutes (and writes the status first after every
+  boot). So the minute refresh no longer asks. A newly staged update now
+  shows on the status page within 10 minutes rather than one.
+- **Not done: dropping `NoNewPrivileges`.** That would silence it by
+  letting bootc enter `install_t`, a domain allowed to relabel anything,
+  from a service that only reads, every minute. Nor a `dontaudit` rule in
+  gantry's SELinux module: it would hide the same denial from every
+  unconfined service, including ones that matter.
