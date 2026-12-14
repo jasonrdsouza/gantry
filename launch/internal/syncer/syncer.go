@@ -532,9 +532,10 @@ func (s *Syncer) apply(st store, run []*running, exps []*exp) map[string]int {
 		unit := "launch@" + r.name + ".service"
 		x := problems[r.name]
 		if r.m.Static != "" {
-			if s.Sys.Active(unit) {
-				s.systemctl("stop", unit)
-			}
+			// Nothing runs, so there's no unit to ask about: asking makes
+			// systemd load launch@<name> with no ExecStart= and log
+			// "Refusing" (D78). One that ran before was stopped when its
+			// drop-in went (staleDropIns).
 			s.deployed(st, r, x)
 			continue
 		}
@@ -727,6 +728,11 @@ func (s *Syncer) staleDropIns(run []*running) bool {
 	for _, e := range ents {
 		n := e.Name()
 		if strings.HasPrefix(n, "launch@") && strings.HasSuffix(n, ".service.d") && !want[n] {
+			// Stop it while its drop-in still defines it: an experiment
+			// that became static, or one left over from before (D78).
+			unit := strings.TrimSuffix(n, ".d")
+			s.quiet("stop", unit)
+			s.quiet("reset-failed", unit)
 			os.Remove(filepath.Join(dir, n, "50-launch.conf"))
 			os.Remove(filepath.Join(dir, n))
 			removed = true
@@ -745,14 +751,26 @@ func (s *Syncer) removeGone(st store, keep map[string]bool) {
 		unit := "launch@" + n + ".service"
 		s.logf("%s: no longer in host.toml; stopping (data in /var/lib/launch/%s is kept)", n, n)
 		s.event("removed", n, "removed from host.toml; stopped (data kept)")
-		s.quiet("stop", unit)
-		s.quiet("reset-failed", unit)
+		// Only a unit with a drop-in ever ran: a static experiment has
+		// none, and stopping launch@<name> would only make systemd load
+		// it and log "Refusing" (D78).
+		if s.hasDropIn(unit) {
+			s.quiet("stop", unit)
+			s.quiet("reset-failed", unit)
+		}
 		os.RemoveAll(s.releases(n))
 		os.RemoveAll(s.buildDir(n))
 		st.remove(n)
 		s.alert("resolve", unit, fmt.Sprintf("[%s] %s failed", s.Host.Hostname, unit), "Removed from host.toml.")
 		s.alert("resolve", "launch-"+n, s.problemTitle(n), "Removed from host.toml.")
 	}
+}
+
+// hasDropIn says whether launch rendered unit's drop-in, which is what
+// defines a launch@<name> service (D46).
+func (s *Syncer) hasDropIn(unit string) bool {
+	_, err := os.Stat(filepath.Join(s.p(render.DropInRoot), unit+".d"))
+	return err == nil
 }
 
 func (s *Syncer) problemTitle(label string) string {

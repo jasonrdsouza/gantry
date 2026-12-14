@@ -56,7 +56,10 @@ func (f *fakeSys) Systemctl(args ...string) error {
 	return nil
 }
 
-func (f *fakeSys) Active(unit string) bool { return f.active[unit] }
+func (f *fakeSys) Active(unit string) bool {
+	f.calls = append(f.calls, "is-active "+unit)
+	return f.active[unit]
+}
 func (f *fakeSys) Restorecon(string) error { return nil }
 func (f *fakeSys) ActiveSince(unit string) time.Time {
 	if !f.active[unit] {
@@ -441,6 +444,13 @@ public = false
 	if !strings.Contains(e.file("var/cache/launch/caddy/site.caddy"), "file_server") || e.sys.did("systemctl restart launch@site") {
 		t.Error("static site not served as files")
 	}
+	// Nothing asks systemd about a static experiment's unit: it has no
+	// ExecStart=, and loading it logs "Refusing" (D78).
+	for _, c := range e.sys.calls {
+		if strings.Contains(c, "launch@site") && !strings.HasPrefix(c, "alert ") {
+			t.Errorf("touched the static experiment's unit: %q", c)
+		}
+	}
 	// A problem is reported under the name host.toml gives, even when the
 	// experiment's own launch.toml can't be read.
 	if e.sys.did("alert open launch-hello") || !e.sys.did("alert open launch-bad") {
@@ -453,6 +463,7 @@ public = false
 		t.Error("the first hello should still deploy")
 	}
 	// Removing the broken entries closes their issues.
+	e.sys.calls = nil
 	e.setExperiments(`[[experiment]]
 name = "hello"
 repo = "github.com/example/moonshots"
@@ -460,6 +471,11 @@ path = "hello"
 public = false
 `)
 	e.sync()
+	for _, c := range e.sys.calls {
+		if strings.Contains(c, "launch@site") && !strings.HasPrefix(c, "alert ") {
+			t.Errorf("removing the static experiment touched its unit: %q", c)
+		}
+	}
 	if !e.sys.did("alert resolve launch-bad") {
 		t.Errorf("launch-bad not resolved after removal: %v", e.sys.calls)
 	}
@@ -768,5 +784,41 @@ func TestCrashLoopRecoversOnlyWhenStable(t *testing.T) {
 	e.sync()
 	if e.sys.did("systemctl restart "+unit) || !e.sys.did("alert recover "+unit) {
 		t.Errorf("stable experiment not reported recovered: %v", e.sys.calls)
+	}
+}
+
+// An experiment that switches from run to static has its unit stopped when
+// its drop-in goes, and isn't asked about again (D78).
+func TestRunToStatic(t *testing.T) {
+	e := setup(t)
+	e.setExperiments(`[[experiment]]
+name = "hello"
+repo = "github.com/example/moonshots"
+path = "hello"
+`)
+	if err := e.sync(); err != nil {
+		t.Fatal(err)
+	}
+	dropIn := filepath.Join(e.s.Root, "run/systemd/system/launch@hello.service.d")
+	if _, err := os.Stat(dropIn); err != nil {
+		t.Fatalf("no drop-in for a running experiment: %v", err)
+	}
+	e.moon.write(map[string]string{"hello/launch.toml": "static = \".\"\n", "hello/index.html": "hi"})
+	e.sys.calls = nil
+	if err := e.sync(); err != nil {
+		t.Fatal(err)
+	}
+	if !e.sys.did("systemctl stop launch@hello.service") {
+		t.Errorf("the old unit wasn't stopped: %v", e.sys.calls)
+	}
+	if _, err := os.Stat(dropIn); !os.IsNotExist(err) {
+		t.Errorf("drop-in still there: %v", err)
+	}
+	e.sys.calls = nil
+	e.sync()
+	for _, c := range e.sys.calls {
+		if strings.Contains(c, "launch@hello") && !strings.HasPrefix(c, "alert ") {
+			t.Errorf("a later sync touched the static experiment's unit: %q", c)
+		}
 	}
 }
