@@ -1794,3 +1794,22 @@ denied (`mac_admin`), an AVC and a SELINUX_ERR, twice a minute.
   from a service that only reads, every minute. Nor a `dontaudit` rule in
   gantry's SELinux module: it would hide the same denial from every
   unconfined service, including ones that matter.
+
+### D78. launch leaves a static experiment's unit alone
+
+Each sync asked systemd whether `launch@<name>.service` was active for a
+static experiment, to stop one that used to run. A static experiment has
+no drop-in, so the question made systemd load the bare template, which
+has no `ExecStart=`, and log "Service has no ExecStart=, ExecStop=, or
+SuccessAction=. Refusing." twice. Since the gantry site (D76) went live,
+that was every sync, around 300 lines a day. Found surveying the journal
+before building the log viewer.
+
+- **Static experiments: no unit calls.** Nothing runs, so there's nothing
+  to ask.
+- **Run to static: the unit stops with its drop-in.** `staleDropIns`
+  removes the drop-in of any experiment that no longer runs a process,
+  and now stops and resets that unit first, while the drop-in still
+  defines it.
+- **Removal:** stops and resets the unit only when it has a drop-in, which
+  a static experiment never does.
