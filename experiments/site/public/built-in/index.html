@@ -95,6 +95,20 @@ Closed automatically by the box.</pre>
 
 <section>
   <div class="wrap">
+    <div class="eyebrow">Logs</div>
+    <h2>The journal, in the browser</h2>
+    <p class="intro">Everything on the box logs to systemd's journal. A private log viewer at <code>logs.yourdomain</code> reads it through systemd's own journal server, so filtering, time ranges and live follow are the journal's, not new machinery.</p>
+    <div class="cols">
+      <div><h3>Filter the way journalctl does</h3><p>Pick a unit, a time window, a boot or a severity. Click any line to see every field the journal recorded, and click a value to filter by it, such as one run of a service.</p></div>
+      <div><h3>Links to a line</h3><p>Every line has a link that opens the viewer right there, with what came before and after. Alerts can point at the exact moment something failed.</p></div>
+      <div><h3>Follow it live</h3><p>Watch new lines arrive as an experiment starts or a sync runs, and search the entries on screen as you type.</p></div>
+      <div><h3>Only the viewer can read it</h3><p>The journal server listens on a socket only the web server can open, behind the private password. Experiments can't reach it.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
     <div class="eyebrow">Backups</div>
     <h2>Encrypted, off the box, every night</h2>
     <p class="intro">The OS and the experiments' code can always be rebuilt from git, so a backup only needs what can't: each experiment's data, the box's secrets, and its logs.</p>

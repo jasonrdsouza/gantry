@@ -103,6 +103,9 @@ const MaxName = 24
 // experiment can take it.
 const PingName = "ping"
 
+// LogsName is the log viewer's site (logs.<domain>, D79), also Caddy's own.
+const LogsName = "logs"
+
 type Experiment struct {
 	// Name is this box's name for the experiment (D60): the subdomain
 	// (<name>.<domain>), the unit (launch@<name>), the dynamic user
@@ -384,6 +387,8 @@ func (h *Host) validate() []string {
 			add(f+".name", "%q must be lowercase letters, digits and hyphens, start with a letter, at most %d characters", e.Name, MaxName)
 		case e.Name == PingName:
 			add(f+".name", "%q is reserved for Caddy's own ping site (D52)", e.Name)
+		case e.Name == LogsName:
+			add(f+".name", "%q is reserved for the log viewer (D79)", e.Name)
 		}
 		if j, ok := seenName[e.Name]; ok && e.Name != "" {
 			add(f+".name", "%q is already used by experiment[%d]", e.Name, j)

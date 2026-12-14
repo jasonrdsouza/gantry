@@ -1,6 +1,6 @@
-; gantry's SELinux file contexts (D47). Caddy runs confined as httpd_t,
-; which can't read var_t, the default label under /var/cache. Two rules,
-; nothing else changes:
+; gantry's SELinux file contexts (D47, D79). Caddy runs confined as
+; httpd_t, which can't read var_t, the default label under /var/cache, or
+; write to a socket labelled var_run_t. Three rules, nothing else changes:
 ;
 ; - The routes `launch render` writes: httpd_config_t, Caddy's config type.
 ; - Releases: usr_t, read-only content like /usr. Caddy serves static
@@ -8,8 +8,14 @@
 ;   symlink to start an experiment there. Both domains read usr_t;
 ;   httpd_sys_content_t was tried first and init_t can't read it (tested
 ;   on the box, 2026-12-06).
+; - The log viewer's journal socket: httpd_var_run_t, Caddy's own run
+;   files, so Caddy may connect to it (D79). systemd creates it, labelled
+;   from this rule. As var_run_t Caddy's connect was denied (sock_file
+;   write); with this label it reaches gatewayd with no other denial
+;   (tested on the box, 2026-12-13).
 ;
 ; Installed at image build with `semodule -n -i`. Check on the box:
 ;   semodule -l | grep gantry; matchpathcon /var/cache/launch/releases/x
 (filecon "/var/cache/launch/caddy(/.*)?" any (system_u object_r httpd_config_t ((s0) (s0))))
 (filecon "/var/cache/launch/releases(/.*)?" any (system_u object_r usr_t ((s0) (s0))))
+(filecon "/run/gantry/journal-gateway\.sock" socket (system_u object_r httpd_var_run_t ((s0) (s0))))

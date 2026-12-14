@@ -11,6 +11,8 @@ enable launch-sync.timer
 enable launch-status.timer
 enable backup.timer
 enable drift-check.timer
+# The log viewer's journal server, on a socket only Caddy can open (D79).
+enable systemd-journal-gatewayd.socket
 
 # mDNS responder: only 22, 80 and 443 may listen beyond loopback (D29).
 disable avahi-daemon.service

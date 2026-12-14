@@ -55,6 +55,31 @@ ping.lab.dsouza.io {
 	respond "pong" 200
 }
 
+# The log viewer (D79), private. The page is static files from the image;
+# the journal comes from systemd-journal-gatewayd on a Unix socket only
+# Caddy can open (root:caddy 0660), and only its read-only queries are
+# passed through: entries, boots and a field's values. Responses are
+# compressed (a JSON entry carries every field, about 1 KB), and flushed
+# as they come so a followed log streams.
+logs.lab.dsouza.io {
+	import gantry_common
+	import gantry_private
+	@journal {
+		method GET
+		path /entries /boots /fields/*
+	}
+	handle @journal {
+		encode zstd gzip
+		reverse_proxy unix//run/gantry/journal-gateway.sock {
+			flush_interval -1
+		}
+	}
+	handle {
+		root * /usr/share/gantry/logs
+		file_server
+	}
+}
+
 # Experiments: one site each, rendered on the box by `launch render`
 # from host.toml and each launch.toml (D46). A glob matching nothing is
 # fine, so Caddy starts before the first sync and with no experiments.

@@ -42,6 +42,7 @@ that changes one of these updates the page in the same PR (CLAUDE.md,
 | Backups: age, write-only credentials, 30 days and a year, restores tested, GCS today | Built in | D62, D63, D71, `docs/acceptance.md` criteria 14 and 17 |
 | The checks and their cadence: updates nightly (alert after 7 days), heartbeat daily, drift nightly, bots daily and weekly, cleanup monthly | Built in | the timers in `files/`, `.github/workflows/`, `host.toml`, D35, D68 |
 | Caddy's error page | Built in | `files/usr/share/gantry/www/error.html`, D72 |
+| The log viewer: journal filters, links to a line, follow, only Caddy can reach the journal | Built in, launch | `files/usr/share/gantry/logs/`, `render/services.go` (the `logs.` site), D79 |
 
 Claims to keep honest: the whole fresh-box restore is described as
 written up, not as done, until criterion 17 is shown at the move home.

@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>logs · gantry</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/SpaceGrotesk.woff2" as="font" type="font/woff2" crossorigin>
+<!--
+  gantry's log viewer (D79), served by Caddy at logs.<domain> behind the
+  private sites' password. Every query goes to systemd-journal-gatewayd
+  (/entries, /boots, /fields/...), which Caddy proxies from a Unix socket.
+  Filters are journal matches (FIELD=value), the time window is a
+  `Range: realtime=` header, and search filters the fetched entries here,
+  in the browser: gatewayd has no text search. The URL holds the view, so
+  any view can be linked; alerts link to one line with ?at=<cursor>.
+-->
+<style>
+@font-face { font-family: "Space Grotesk"; src: url("/fonts/SpaceGrotesk.woff2") format("woff2"); font-weight: 300 700; font-display: swap; }
+:root {
+  --paper: #F5F5F4; --ink: #17181A; --muted: #5d6066; --faint: #8a8d92; --line: #dcdcda; --card: #ffffff; --hover: #efefed;
+  --orange: #D9480F; --bad: #b0163b; --bad-bg: #fbe9ee; --warn: #8a6100; --warn-bg: #fbf3df; --ok: #1a7f37; --mark: #ffe9a8; --anchor: #fff4ec;
+  --display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --paper: #17181A; --ink: #ECECEA; --muted: #a0a2a7; --faint: #75787d; --line: #2c2e31; --card: #1f2023; --hover: #232528;
+  --orange: #FF6B35; --bad: #ff5c7c; --bad-bg: #3a1a22; --warn: #e2a40c; --warn-bg: #33290f; --ok: #3fb950; --mark: #5c4a12; --anchor: #2e2219; color-scheme: dark } }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--display); font-size: 15px; line-height: 1.5; }
+.wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+a { color: inherit; text-decoration-color: var(--orange); text-underline-offset: 3px; }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+header { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top, 0px); }
+.bar { display: flex; align-items: center; gap: .9rem; padding-block: .65rem; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: .45rem; font-weight: 600; font-size: 1.15rem; letter-spacing: -.02em; text-decoration: none; }
+.brand svg { width: 26px; height: 26px; }
+.brand span { color: var(--muted); font-weight: 500; }
+.host { font-size: .82rem; border: 1px solid var(--line); border-radius: 999px; padding: .05rem .6rem; color: var(--muted); }
+.spacer { flex: 1; }
+.pill { display: inline-flex; align-items: center; gap: .45rem; border: 1px solid var(--line); background: var(--paper); border-radius: 999px; padding: .25rem .8rem; cursor: pointer; font-size: .88rem; }
+.pill .dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--faint); }
+.pill[aria-pressed="true"] { border-color: var(--ok); color: var(--ok); }
+.pill[aria-pressed="true"] .dot { background: var(--ok); animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .pill[aria-pressed="true"] .dot { animation: none; } }
+
+.filters { display: flex; gap: .55rem; padding-block: 0 .7rem; flex-wrap: wrap; align-items: flex-end; }
+.field { display: flex; flex-direction: column; gap: .1rem; min-width: 0; }
+.field > label, .field > .lbl { font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+select, input[type=search], input[type=datetime-local] { background: var(--paper); border: 1px solid var(--line); border-radius: 7px; padding: .35rem .55rem; font-size: .9rem; min-width: 0; }
+select { max-width: 16rem; }
+.search { flex: 1 1 14rem; }
+.search input { width: 100%; font-family: var(--mono); font-size: .85rem; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.seg button { background: var(--paper); border: 0; border-left: 1px solid var(--line); padding: .35rem .65rem; cursor: pointer; font-size: .88rem; }
+.seg button:first-child { border-left: 0; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.range { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
+
+.matches { display: flex; gap: .4rem; flex-wrap: wrap; padding-block: 0 .7rem; }
+.chip { display: inline-flex; gap: .35rem; align-items: center; font-family: var(--mono); font-size: .78rem; border: 1px solid var(--line); border-radius: 999px; padding: .1rem .3rem .1rem .65rem; background: var(--paper); max-width: 100%; }
+.chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip button { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 0 .35rem; font-size: .95rem; line-height: 1; }
+
+.note { display: flex; gap: .6rem; align-items: baseline; flex-wrap: wrap; background: var(--anchor); border: 1px solid var(--orange); border-radius: 8px; padding: .55rem .8rem; margin: .9rem 0 0; font-size: .9rem; }
+.note button { margin-left: auto; background: none; border: 0; color: var(--muted); cursor: pointer; text-decoration: underline; }
+.error { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); }
+
+.summary { display: flex; gap: 1rem; flex-wrap: wrap; justify-content: space-between; font-size: .84rem; color: var(--muted); padding-block: .8rem .5rem; }
+.log { font-family: var(--mono); font-size: .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); overflow: hidden; margin-bottom: 2rem; }
+.row { display: grid; grid-template-columns: 4.6rem 11rem minmax(0, 1fr); gap: .75rem; padding: .22rem .75rem; cursor: pointer; align-items: baseline; }
+.row:hover { background: var(--hover); }
+.row .t { color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row .u { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .m { white-space: pre-wrap; overflow-wrap: anywhere; }
+.row.err { background: var(--bad-bg); } .row.err .m { color: var(--bad); }
+.row.warn { background: var(--warn-bg); } .row.warn .m { color: var(--warn); }
+.row.anchor { box-shadow: inset 3px 0 0 var(--orange); background: var(--anchor); }
+.sep { padding: .4rem .75rem; font-family: var(--display); font-size: .78rem; color: var(--muted); background: var(--paper); border-block: 1px solid var(--line); }
+.sep b { color: var(--ink); font-weight: 600; }
+mark { background: var(--mark); color: inherit; border-radius: 2px; }
+.detail { padding: .5rem .75rem .75rem 5.35rem; background: var(--paper); border-top: 1px dashed var(--line); border-bottom: 1px dashed var(--line); }
+.detail dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .1rem 1rem; margin: 0 0 .6rem; }
+.detail dt { color: var(--faint); }
+.detail dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.detail dd button { all: unset; cursor: pointer; text-decoration: underline dotted var(--faint); text-underline-offset: 3px; }
+.detail dd button:hover { color: var(--orange); }
+.detail .acts { display: flex; gap: .5rem; flex-wrap: wrap; font-family: var(--display); }
+.detail .acts button { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: .2rem .6rem; cursor: pointer; font-size: .82rem; }
+.empty { padding: 2rem; text-align: center; color: var(--muted); font-family: var(--display); }
+.more { display: block; width: 100%; border: 0; border-bottom: 1px solid var(--line); background: var(--paper); padding: .55rem; cursor: pointer; font-family: var(--display); font-size: .85rem; color: var(--muted); }
+
+@media (max-width: 700px) {
+  .row { grid-template-columns: 3.4rem minmax(0, 1fr); gap: .5rem; }
+  .row .u { grid-column: 2; grid-row: 1; font-size: .72rem; }
+  .row .m { grid-column: 1 / -1; }
+  .detail { padding-left: .75rem; }
+  select { max-width: none; }
+  .field { flex: 1 1 9rem; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="bar">
+      <a class="brand" href="/" aria-label="gantry logs, reset the view">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M46.14 17.86A20 20 0 1 0 52 32H40" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="29" cy="32" r="5" fill="var(--orange)"/></svg>
+        gantry <span>logs</span>
+      </a>
+      <span class="host" id="host" hidden></span>
+      <span class="spacer"></span>
+      <button class="pill" id="follow" aria-pressed="false" type="button"><span class="dot"></span>Follow</button>
+    </div>
+    <div class="filters">
+      <div class="field"><label for="unit">Unit</label><select id="unit"><option value="">All units</option></select></div>
+      <div class="field"><label for="when">When</label>
+        <select id="when">
+          <option value="1h">Last hour</option>
+          <option value="6h">Last 6 hours</option>
+          <option value="24h">Last 24 hours</option>
+          <option value="7d">Last 7 days</option>
+          <option value="range">Pick a range…</option>
+        </select></div>
+      <div class="field range" id="rangeFields" hidden>
+        <input type="datetime-local" id="since" aria-label="From"><span>to</span><input type="datetime-local" id="until" aria-label="To">
+      </div>
+      <div class="field"><label for="boot">Boot</label><select id="boot"><option value="">All boots</option></select></div>
+      <div class="field"><span class="lbl" id="sevlabel">Severity</span>
+        <div class="seg" role="group" aria-labelledby="sevlabel">
+          <button type="button" data-sev="" aria-pressed="true">All</button>
+          <button type="button" data-sev="4" aria-pressed="false">Warnings</button>
+          <button type="button" data-sev="3" aria-pressed="false">Errors</button>
+        </div></div>
+      <div class="field search"><label for="q">Search these results</label>
+        <input id="q" type="search" placeholder="text in the messages fetched" autocomplete="off" spellcheck="false"></div>
+    </div>
+    <div class="matches" id="matches" hidden></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="note" id="anchorNote" hidden><span id="anchorText"></span><button type="button" id="clearAnchor">Show the last hour instead</button></div>
+  <div class="note error" id="err" hidden></div>
+  <div class="summary"><span id="count">Loading…</span><span id="window"></span></div>
+  <div class="log" id="log" role="list"></div>
+</main>
+
+<script>
+"use strict";
+(() => {
+  const PAGE = 2000;       // entries per fetch: ~2 MB of JSON, ~250 KB compressed
+  const AROUND = 40;       // entries either side of a linked line
+  const PRI = ["emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"];
+  const GANTRY = /^(launch|backup|drift-check|gantry-|bootc-|caddy|alert@|recover@)/;
+  const $ = id => document.getElementById(id);
+
+  // ---- the view lives in the URL ----
+  // unit=<unit>  m=FIELD=value (repeatable)  sev=3|4  when=1h|6h|24h|7d
+  // since=/until=<unix s>  boot=<boot id>  q=<text>  at=<cursor>  follow=1
+  const view = {};
+  function readURL() {
+    const p = new URLSearchParams(location.search);
+    view.unit = p.get("unit") || "";
+    view.matches = p.getAll("m").filter(m => /^[A-Z0-9_]+=/.test(m));
+    view.sev = ["3", "4"].includes(p.get("sev")) ? p.get("sev") : "";
+    view.since = +p.get("since") || 0;
+    view.until = +p.get("until") || 0;
+    view.when = view.since ? "range" : (["1h", "6h", "24h", "7d"].includes(p.get("when")) ? p.get("when") : "1h");
+    view.boot = /^[0-9a-f]{32}$/.test(p.get("boot") || "") ? p.get("boot") : "";
+    view.q = p.get("q") || "";
+    view.at = p.get("at") || "";
+    view.follow = p.get("follow") === "1";
+  }
+  function writeURL(replace) {
+    const p = new URLSearchParams();
+    if (view.unit) p.set("unit", view.unit);
+    view.matches.forEach(m => p.append("m", m));
+    if (view.sev) p.set("sev", view.sev);
+    if (view.at) p.set("at", view.at);
+    else if (view.when === "range") { if (view.since) p.set("since", view.since); if (view.until) p.set("until", view.until); }
+    else if (view.when !== "1h") p.set("when", view.when);
+    if (view.boot) p.set("boot", view.boot);
+    if (view.q) p.set("q", view.q);
+    if (view.follow) p.set("follow", "1");
+    const url = location.pathname + (p.toString() ? "?" + p : "");
+    replace ? history.replaceState(null, "", url) : history.pushState(null, "", url);
+  }
+
+  // ---- gatewayd ----
+  function matchQuery() {
+    const p = new URLSearchParams();
+    if (view.unit === "kernel") p.append("_TRANSPORT", "kernel");
+    else if (view.unit) p.append("_SYSTEMD_UNIT", view.unit);
+    for (const m of view.matches) { const i = m.indexOf("="); p.append(m.slice(0, i), m.slice(i + 1)); }
+    if (view.sev) for (let i = 0; i <= +view.sev; i++) p.append("PRIORITY", String(i));
+    if (view.boot) p.append("_BOOT_ID", view.boot);
+    return p;
+  }
+  function lines(text) {
+    const out = [];
+    for (const l of text.split("\n")) { if (l.trim()) { try { out.push(JSON.parse(l)); } catch { /* partial line */ } } }
+    return out;
+  }
+  // JSON for /entries and /fields; /boots is already JSON lines, and asked
+  // for application/json it returns nothing (gatewayd 262).
+  async function get(path, range, signal) {
+    const headers = path.startsWith("/boots") ? {} : { Accept: "application/json" };
+    if (range) headers.Range = range;
+    const r = await fetch(path, { headers, signal, credentials: "same-origin" });
+    if (!r.ok) throw new Error(`${path.split("?")[0]}: ${r.status} ${(await r.text()).trim().slice(0, 200)}`);
+    return r.text();
+  }
+  const windowStart = () => view.when === "range" ? view.since : Math.floor(Date.now() / 1000) - ({ "1h": 3600, "6h": 21600, "24h": 86400, "7d": 604800 }[view.when]);
+  const windowEnd = () => view.when === "range" && view.until ? view.until : 0;
+
+  // ---- entries ----
+  let entries = [], hasOlder = false, open = new Set(), ctl = null, followCtl = null;
+  const text = v => Array.isArray(v) ? new TextDecoder().decode(new Uint8Array(v)) : (v == null ? "" : String(v));
+  const usec = e => +e.__REALTIME_TIMESTAMP;
+  const unitOf = e => e._SYSTEMD_UNIT || e.SYSLOG_IDENTIFIER || e._TRANSPORT || "?";
+
+  async function load() {
+    if (ctl) ctl.abort();
+    ctl = new AbortController();
+    stopFollow();
+    $("err").hidden = true;
+    $("count").textContent = "Loading…";
+    const q = matchQuery(), path = "/entries" + (q.toString() ? "?" + q : "");
+    try {
+      if (view.at) {
+        entries = lines(await get(path, `entries=${view.at}:-${AROUND}:${2 * AROUND + 1}`, ctl.signal));
+        hasOlder = entries.length > 0;
+      } else {
+        // Read the window forward from its start: gatewayd stops at its
+        // end, so this is bounded however few entries match. Stepping
+        // back from the end instead has no lower bound, and a filter that
+        // rarely matches (errors, a quiet unit) would walk the whole
+        // journal. Only a busy window (more than PAGE entries) then asks
+        // for its newest PAGE, stepping back where matches are dense.
+        const start = windowStart(), end = windowEnd();
+        const fwd = lines(await get(path, `realtime=${start}:${end || ""}:0:${PAGE + 1}`, ctl.signal));
+        if (fwd.length <= PAGE) {
+          entries = fwd;
+          hasOlder = false;
+        } else {
+          const range = end ? `realtime=:${end}:-${PAGE}:${PAGE}` : `entries=:-${PAGE}:${PAGE}`;
+          entries = lines(await get(path, range, ctl.signal)).filter(e => usec(e) >= start * 1e6);
+          hasOlder = true;
+        }
+      }
+      render(true);
+      if (view.follow) startFollow();
+    } catch (e) { if (e.name !== "AbortError") fail(e); }
+  }
+
+  async function loadOlder() {
+    if (!entries.length) return;
+    const q = matchQuery(), path = "/entries" + (q.toString() ? "?" + q : "");
+    try {
+      const got = lines(await get(path, `entries=${entries[0].__CURSOR}:-${PAGE}:${PAGE}`));
+      const older = got.filter(e => e.__CURSOR !== entries[0].__CURSOR);
+      hasOlder = older.length >= PAGE - 1;
+      entries = older.concat(entries);
+      render(false);
+    } catch (e) { fail(e); }
+  }
+
+  function stopFollow() { if (followCtl) { followCtl.abort(); followCtl = null; } }
+  async function startFollow() {
+    stopFollow();
+    followCtl = new AbortController();
+    const q = matchQuery(); q.append("follow", "");
+    const last = entries.length ? entries[entries.length - 1].__CURSOR : "";
+    // From the last entry shown, or from now: never "the newest match",
+    // which for a rare match would walk the whole journal.
+    const range = last ? `entries=${last}:1:` : `realtime=${Math.floor(Date.now() / 1000)}:`;
+    try {
+      const r = await fetch("/entries?" + q, { headers: { Accept: "application/json", Range: range }, signal: followCtl.signal, credentials: "same-origin" });
+      if (!r.ok) throw new Error("follow: " + r.status);
+      const reader = r.body.getReader(), dec = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const cut = buf.lastIndexOf("\n");
+        if (cut < 0) continue;
+        const fresh = lines(buf.slice(0, cut)).filter(e => !entries.length || e.__CURSOR !== entries[entries.length - 1].__CURSOR);
+        buf = buf.slice(cut + 1);
+        if (fresh.length) {
+          const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 40;
+          entries = entries.concat(fresh).slice(-4 * PAGE);
+          render(false);
+          if (atBottom) window.scrollTo({ top: document.body.scrollHeight });
+        }
+      }
+    } catch (e) { if (e.name !== "AbortError") fail(e); }
+  }
+
+  // ---- drawing ----
+  const esc = s => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  function hi(s, q) {
+    if (!q) return esc(s);
+    const lower = s.toLowerCase(), ql = q.toLowerCase();
+    let out = "", from = 0, i;
+    while ((i = lower.indexOf(ql, from)) >= 0) { out += esc(s.slice(from, i)) + "<mark>" + esc(s.slice(i, i + q.length)) + "</mark>"; from = i + q.length; }
+    return out + esc(s.slice(from));
+  }
+  const tfmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  const dfmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+  const full = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
+  const PROMOTED = ["MESSAGE", "_SYSTEMD_UNIT", "PRIORITY", "_SYSTEMD_INVOCATION_ID", "_PID", "_COMM", "_EXE", "_CMDLINE", "SYSLOG_IDENTIFIER", "_BOOT_ID", "__CURSOR"];
+
+  function render(scrollToAnchor) {
+    const q = view.q.trim().toLowerCase();
+    const shown = q ? entries.filter(e => text(e.MESSAGE).toLowerCase().includes(q) || unitOf(e).toLowerCase().includes(q)) : entries;
+    const first = entries[0], last = entries[entries.length - 1];
+    $("count").textContent = q
+      ? `${shown.length} of ${entries.length} fetched entries match “${view.q}”`
+      : `${entries.length} entries` + (hasOlder ? " (more before these)" : "") + (followCtl ? " · following" : "");
+    $("window").textContent = first ? `${full.format(usec(first) / 1000)} – ${full.format(usec(last) / 1000)}` : "";
+    if (!shown.length) {
+      $("log").innerHTML = `<div class="empty">${entries.length ? "Nothing fetched matches the search." : "No entries. Widen the time window, pick another unit or severity, or remove a filter."}</div>`;
+      return;
+    }
+    const parts = [];
+    if (hasOlder && !q) parts.push(`<button class="more" type="button" data-act="older">Load ${PAGE} older entries</button>`);
+    let boot = null;
+    for (const e of shown) {
+      if (e._BOOT_ID !== boot) {
+        if (boot !== null || first === e) parts.push(`<div class="sep">Boot <b>${esc((e._BOOT_ID || "").slice(0, 8))}</b> · from ${esc(dfmt.format(usec(e) / 1000))}</div>`);
+        boot = e._BOOT_ID;
+      }
+      const p = +e.PRIORITY, cls = p <= 3 ? "err" : p === 4 ? "warn" : "";
+      const anchor = view.at && e.__CURSOR === view.at ? " anchor" : "";
+      const c = esc(e.__CURSOR);
+      parts.push(`<div class="row ${cls}${anchor}" role="listitem" tabindex="0" data-c="${c}"><span class="t" title="${esc(full.format(usec(e) / 1000))}">${tfmt.format(usec(e) / 1000)}</span><span class="u">${esc(unitOf(e))}</span><span class="m">${hi(text(e.MESSAGE), view.q.trim())}</span></div>`);
+      if (open.has(e.__CURSOR)) parts.push(detail(e));
+    }
+    $("log").innerHTML = parts.join("");
+    if (scrollToAnchor && view.at) { const a = $("log").querySelector(".anchor"); if (a) a.scrollIntoView({ block: "center" }); }
+    else if (scrollToAnchor) window.scrollTo({ top: document.body.scrollHeight });
+  }
+
+  function detail(e) {
+    const keys = Object.keys(e).filter(k => k !== "MESSAGE");
+    keys.sort((a, b) => (PROMOTED.indexOf(a) + 1 || 99) - (PROMOTED.indexOf(b) + 1 || 99) || a.localeCompare(b));
+    const rows = keys.map(k => {
+      let v = text(e[k]);
+      if (k === "PRIORITY") v += ` (${PRI[+e[k]] || "?"})`;
+      if (k === "__REALTIME_TIMESTAMP") v += ` (${full.format(+e[k] / 1000)})`;
+      const filterable = !k.startsWith("__") && v.length < 300;
+      return `<dt>${esc(k)}</dt><dd>${filterable ? `<button type="button" data-act="match" data-m="${esc(k + "=" + text(e[k]))}" title="Show only entries with this value">${esc(v)}</button>` : esc(v)}</dd>`;
+    }).join("");
+    const inv = e._SYSTEMD_INVOCATION_ID ? `<button type="button" data-act="match" data-m="${esc("_SYSTEMD_INVOCATION_ID=" + e._SYSTEMD_INVOCATION_ID)}">Only this run</button>` : "";
+    return `<div class="detail"><dl>${rows}</dl><div class="acts"><button type="button" data-act="link" data-c="${esc(e.__CURSOR)}">Copy link to this line</button><button type="button" data-act="around" data-c="${esc(e.__CURSOR)}">Show around this line, all units</button>${inv}</div></div>`;
+  }
+
+  function fail(e) { $("err").textContent = "Couldn't load the journal: " + e.message; $("err").hidden = false; $("count").textContent = ""; }
+
+  // ---- controls ----
+  function syncControls() {
+    $("unit").value = view.unit;
+    if ($("unit").value !== view.unit) { $("unit").add(new Option(view.unit, view.unit)); $("unit").value = view.unit; }
+    $("when").value = view.when;
+    $("rangeFields").hidden = view.when !== "range" || !!view.at;
+    const local = s => s ? new Date(s * 1000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "";
+    $("since").value = local(view.since); $("until").value = local(view.until);
+    $("boot").value = view.boot;
+    document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.sev === view.sev)));
+    $("q").value = view.q;
+    $("follow").setAttribute("aria-pressed", String(view.follow));
+    $("matches").hidden = !view.matches.length;
+    $("matches").innerHTML = view.matches.map((m, i) => `<span class="chip"><span>${esc(m)}</span><button type="button" data-i="${i}" aria-label="Remove ${esc(m)}">×</button></span>`).join("");
+    $("anchorNote").hidden = !view.at;
+  }
+  // Any filter change leaves a linked line's view, except "around", which
+  // sets a new one.
+  function change(fn, keepAnchor) { if (!keepAnchor) view.at = ""; fn(); writeURL(false); syncControls(); load(); }
+
+  $("unit").onchange = () => change(() => { view.unit = $("unit").value; });
+  $("when").onchange = () => change(() => {
+    view.when = $("when").value;
+    if (view.when === "range" && !view.since) { view.since = Math.floor(Date.now() / 1000) - 3600; view.until = 0; }
+  });
+  const fromLocal = v => v ? Math.floor(new Date(v).getTime() / 1000) : 0;
+  $("since").onchange = () => change(() => { view.since = fromLocal($("since").value); });
+  $("until").onchange = () => change(() => { view.until = fromLocal($("until").value); });
+  $("boot").onchange = () => change(() => { view.boot = $("boot").value; });
+  document.querySelectorAll(".seg button").forEach(b => b.onclick = () => change(() => { view.sev = b.dataset.sev; }));
+  let qTimer;
+  $("q").oninput = () => { view.q = $("q").value; clearTimeout(qTimer); qTimer = setTimeout(() => writeURL(true), 400); render(false); };
+  $("matches").onclick = ev => { const b = ev.target.closest("button[data-i]"); if (b) change(() => { view.matches.splice(+b.dataset.i, 1); }); };
+  $("clearAnchor").onclick = () => change(() => { view.unit = ""; view.when = "1h"; });
+  $("follow").onclick = () => {
+    view.follow = !view.follow; writeURL(true); syncControls();
+    if (view.follow) { if (view.at) change(() => { view.unit = view.unit; }); else { startFollow(); render(false); } } else { stopFollow(); render(false); }
+  };
+  window.onpopstate = () => { readURL(); syncControls(); load(); };
+
+  $("log").addEventListener("click", ev => {
+    const act = ev.target.closest("[data-act]");
+    if (act) {
+      const a = act.dataset.act;
+      if (a === "older") return loadOlder();
+      if (a === "match") return change(() => { if (!view.matches.includes(act.dataset.m)) view.matches.push(act.dataset.m); });
+      if (a === "around") { $("anchorText").textContent = "Showing the chosen line, marked, with what came before and after in every unit."; return change(() => { view.at = act.dataset.c; view.unit = ""; view.matches = []; view.sev = ""; view.q = ""; view.follow = false; }, true); }
+      if (a === "link") {
+        const e = entries.find(x => x.__CURSOR === act.dataset.c);
+        const p = new URLSearchParams({ at: act.dataset.c }); if (e && e._SYSTEMD_UNIT) p.set("unit", e._SYSTEMD_UNIT);
+        const url = location.origin + "/?" + p;
+        const done = () => { act.textContent = "Copied"; setTimeout(() => act.textContent = "Copy link to this line", 1500); };
+        if (navigator.clipboard) navigator.clipboard.writeText(url).then(done, () => prompt("Link to this line", url)); else prompt("Link to this line", url);
+        return;
+      }
+    }
+    const row = ev.target.closest(".row"); if (!row) return;
+    const c = row.dataset.c; open.has(c) ? open.delete(c) : open.add(c); render(false);
+  });
+  $("log").addEventListener("keydown", ev => { if (ev.key === "Enter" && ev.target.classList.contains("row")) ev.target.click(); });
+
+  // ---- lists: units and boots (best effort; the log works without them) ----
+  async function loadLists() {
+    try {
+      const units = [...new Set(lines(await get("/fields/_SYSTEMD_UNIT")).map(o => Object.values(o)[0]).filter(Boolean))].sort();
+      const groups = { Experiments: [], gantry: [], System: ["kernel"] };
+      for (const u of units) (/^launch@|^launch-build-/.test(u) ? groups.Experiments : GANTRY.test(u) ? groups.gantry : groups.System).push(u);
+      for (const [g, us] of Object.entries(groups)) {
+        if (!us.length) continue;
+        const og = document.createElement("optgroup"); og.label = g;
+        us.forEach(u => og.appendChild(new Option(u, u)));
+        $("unit").appendChild(og);
+      }
+    } catch { /* keep "All units" */ }
+    try {
+      const boots = lines(await get("/boots")).sort((a, b) => (b.index ?? 0) - (a.index ?? 0));
+      for (const b of boots) {
+        const id = b.boot_id || b.BOOT_ID || "", t = +(b.first_entry || b.first || 0);
+        const label = (b.index === 0 ? "This boot" : `Boot ${b.index}`) + (t ? ` · from ${dfmt.format(t / 1000)}` : "");
+        if (id) $("boot").appendChild(new Option(label, id.replace(/-/g, "")));
+      }
+    } catch { /* keep "All boots" */ }
+    syncControls();
+  }
+
+  readURL();
+  if (view.at) $("anchorText").textContent = "Showing the line a link pointed to, marked, with what came before and after" + (view.unit ? ` in ${view.unit}` : "") + ".";
+  syncControls();
+  load();
+  loadLists();
+})();
+</script>
+</body>
+</html>

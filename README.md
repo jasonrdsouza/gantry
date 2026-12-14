@@ -64,7 +64,7 @@ host.toml (outside [[experiment]])     and each experiment's own repo/folder
 | --- | --- |
 | `Containerfile` | The image. Its top block pins every version (Fedora, Go, Node). |
 | `host.toml` | The box's desired state: identity, admin, firewall, backups, drift allowlists, experiments. `launch validate host.toml` checks it. |
-| `files/` | Copied into the image root: systemd units, gantry's scripts (`/usr/libexec/gantry`), configs, the signing public key. |
+| `files/` | Copied into the image root: systemd units, gantry's scripts (`/usr/libexec/gantry`), configs, the signing public key, the log viewer (`/usr/share/gantry/logs`). |
 | `launch/` | Go source of the `launch` tool: validate, render, sync, backup, the CLI. `go test ./...` runs on the Mac. |
 | `experiments/status/` | The status page (`status.lab.dsouza.io`), also gantry's test experiment. |
 | `experiments/site/` | The gantry site (`gantry.lab.dsouza.io`, public): static pages explaining gantry (D76). |
@@ -119,6 +119,15 @@ The status page, `https://status.lab.dsouza.io` (private), shows the same
 picture with host meters, open alerts and recent activity, plus the last 24
 hours of load and memory, 30 days of disk, and a Network card: traffic in
 and out, and the public IP beside what DNS says (D73).
+
+### Logs
+
+Everything logs to the journal. The log viewer,
+`https://logs.lab.dsouza.io` (private), reads it in the browser (D79):
+pick a unit, a time window, a boot or a severity, follow it live, and
+search the entries shown. Click a line for all its fields; any value
+filters by it, and "Copy link to this line" gives a URL that opens there.
+On the box, `launch logs <name>` and `journalctl` read the same journal.
 
 ### The OS
 

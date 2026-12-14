@@ -123,7 +123,7 @@ secrets = ["api-key"]</pre>
       <div><code>/var/cache/launch/src</code><p>One partial clone per source repo, shared by every experiment from it.</p><em class="derived">Rebuildable</em></div>
       <div><code>/var/cache/launch/releases</code><p>The last few built releases of each experiment, for rollback.</p><em class="derived">Rebuildable</em></div>
       <div><code>/etc/gantry/secrets/&lt;name&gt;</code><p>The experiment's secret files, placed by hand.</p><em class="kept">Backed up</em></div>
-      <div><code>/var/log/journal</code><p>Everything an experiment prints, and its builds' output, goes to the system journal. Read it with <code>launch logs</code> or <code>journalctl</code>. Each night's closed journal files are archived separately and kept for a year.</p><em class="kept">Backed up</em></div>
+      <div><code>/var/log/journal</code><p>Everything an experiment prints, and its builds' output, goes to the system journal. Read it in the log viewer at <code>logs.yourdomain</code>, or with <code>launch logs</code> or <code>journalctl</code>. Each night's closed journal files are archived separately and kept for a year.</p><em class="kept">Backed up</em></div>
     </div>
   </div>
 </section>
@@ -157,7 +157,7 @@ sudo launch rollback weather</pre></div>
     <h2>Look closer</h2>
     <div class="more">
       <a href="/"><b>Overview</b><span>What gantry is, why it exists, and the tenets behind it.</span></a>
-      <a href="/built-in/"><b>Built in</b><span>Backups, the status page, alerts, the heartbeat and the drift check.</span></a>
+      <a href="/built-in/"><b>Built in</b><span>The status page, the log viewer, alerts, backups and the checks that run by themselves.</span></a>
       <a href="https://github.com/jasonrdsouza/gantry/tree/main/launch"><b>The source</b><span>launch is a small Go program in the gantry repo.</span></a>
     </div>
   </div>
