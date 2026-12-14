@@ -72,6 +72,7 @@ func (f *fakeSys) Unit(unit string) status.UnitInfo {
 }
 func (f *fakeSys) Disk(string) (uint64, uint64, bool) { return 100 << 30, 31 << 30, true }
 func (f *fakeSys) Bootc() (status.Bootc, bool) {
+	f.calls = append(f.calls, "bootc status")
 	return status.Bootc{Built: time.Date(2026, 12, 8, 17, 57, 0, 0, time.UTC), Rollback: "20261207.8a671c0"}, true
 }
 func (f *fakeSys) PortBusy(int) bool { return false }
@@ -682,6 +683,22 @@ path = "missing"
 		t.Errorf("after broken build: %+v", h)
 	}
 
+	// The minute refresh never runs bootc status (D77): it keeps the image
+	// fields the sync wrote.
+	before := e.status().Host
+	e.sys.calls = nil
+	if err := e.s.RefreshStatus(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range e.sys.calls {
+		if c == "bootc status" {
+			t.Error("the refresh ran bootc status")
+		}
+	}
+	if h := e.status().Host; h.Rollback != before.Rollback || !h.ImageBuilt.Equal(before.ImageBuilt) || h.Rollback == "" {
+		t.Errorf("refresh lost the image fields: %+v, had %+v", h, before)
+	}
+
 	// The minute refresh updates live fields only, and leaves the status
 	// alone during a sync, but still records the minute's history (D75).
 	e.sys.healthy = func(int) bool { return false }
@@ -695,8 +712,8 @@ path = "missing"
 	if !e.statusOf("hello").Healthy {
 		t.Error("refresh wrote the status while the lock was held")
 	}
-	if n := minutes(); n != 2 {
-		t.Errorf("refresh during a sync: %d minutes, want 2", n)
+	if n := minutes(); n != 3 {
+		t.Errorf("refresh during a sync: %d minutes, want 3", n)
 	}
 	unlock()
 	if err := e.s.RefreshStatus(); err != nil {
@@ -719,7 +736,7 @@ path = "missing"
 		t.Fatal(err)
 	}
 	hf, err := history.Load(filepath.Join(e.s.Root, history.Path))
-	if err != nil || len(hf.Minutes) != 4 || hf.Last == nil || hf.Last.Iface != "ens4" || hf.Last.Rx != 5000 {
+	if err != nil || len(hf.Minutes) != 5 || hf.Last == nil || hf.Last.Iface != "ens4" || hf.Last.Rx != 5000 {
 		t.Fatalf("history after a refresh: %v %+v", err, hf)
 	}
 	if hs := e.status().History; hs == nil || len(hs.Buckets) != 288 || hs.Iface != "ens4" {
