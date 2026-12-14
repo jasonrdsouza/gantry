@@ -37,6 +37,10 @@ func FirewallZone(h *hostcfg.Host) File {
 // Caddyfile renders the host's Caddy config: global options, the shared
 // snippets, the ping site (D52), and an import of the per-experiment sites
 // `launch render` writes on the box (D46).
+// GatewaySocket is where systemd-journal-gatewayd listens for the log
+// viewer: set by the image's drop-in for its socket unit (D79).
+const GatewaySocket = "/run/gantry/journal-gateway.sock"
+
 func Caddyfile(h *hostcfg.Host) File {
 	c := `# Rendered from host.toml [caddy] at image build by ` + "`launch render-image`" + `.
 # Do not edit: change host.toml in git. Check with: caddy validate --config <this file>
@@ -93,6 +97,31 @@ func Caddyfile(h *hostcfg.Host) File {
 ` + hostcfg.PingName + `.` + h.Caddy.Domain + ` {
 	import gantry_common
 	respond "pong" 200
+}
+
+# The log viewer (D79), private. The page is static files from the image;
+# the journal comes from systemd-journal-gatewayd on a Unix socket only
+# Caddy can open (root:caddy 0660), and only its read-only queries are
+# passed through: entries, boots and a field's values. Responses are
+# compressed (a JSON entry carries every field, about 1 KB), and flushed
+# as they come so a followed log streams.
+` + hostcfg.LogsName + `.` + h.Caddy.Domain + ` {
+	import gantry_common
+	import gantry_private
+	@journal {
+		method GET
+		path /entries /boots /fields/*
+	}
+	handle @journal {
+		encode zstd gzip
+		reverse_proxy unix/` + GatewaySocket + ` {
+			flush_interval -1
+		}
+	}
+	handle {
+		root * /usr/share/gantry/logs
+		file_server
+	}
 }
 
 # Experiments: one site each, rendered on the box by ` + "`launch render`" + `

@@ -83,6 +83,7 @@ RUN test ! -L /usr/local && test -d /usr/local
 # those go too (D56).
 RUN --mount=type=tmpfs,target=/run --mount=type=tmpfs,target=/tmp \
     dnf -y install caddy age git-core firewalld jq libatomic which tmux htop \
+                   systemd-journal-remote \
  && dnf -y upgrade \
  && dnf clean all \
  && rm -rf /var/lib/dnf /var/lib/rpm-state /var/cache/* /var/log/* /boot/*
