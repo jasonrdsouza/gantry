@@ -13,6 +13,41 @@ account, and decrypting them takes the age private key, which lives in
 your password manager and never on the box. Everything below runs on the
 laptop unless it says "on the box".
 
+## Restore a box with one command
+
+From the repo checkout on the laptop:
+
+```sh
+launch restore jason@<box>            # the newest archive
+launch restore jason@<box> --archive gantry-20261216-083400.tar.gz.age
+```
+
+It needs `gcloud` signed in to an account that can read the bucket, `age`,
+`ssh`, and the age identity at `~/.ssh/id_age` (or `--identity <file>`).
+It checks that the key matches host.toml's `age_recipient`, then streams
+`gcloud storage cat` → `age -d` → `ssh <box> sudo launch restore --receive`.
+The decrypted archive exists only in that pipe: nothing decrypted is
+written on the laptop, and the key never reaches the box (D82).
+
+On the box, under launch's lock (so launch-sync waits):
+
+- **Secrets** are merged into `/etc/gantry/secrets`, root-only, relabelled.
+  Secrets the box has that the archive lacks are kept. One the box has
+  with *different* contents stops the restore before anything changes;
+  `--force` replaces it with the archive's.
+- **Each experiment's data** replaces `/var/lib/private/launch/<name>`,
+  with the experiment stopped and started again. Data already there is
+  moved aside to `<name>.before-restore-<time>`, never deleted; remove it
+  once the restored experiment looks right.
+- If any secret changed, Caddy and `gantry-secrets-check` restart.
+
+Nothing is placed until the whole archive has arrived and every entry has
+been checked, so a wrong key or a dropped connection changes nothing.
+
+It restores **every** experiment in the archive. To bring back just one
+experiment's data on a running box, use the manual steps (3a) instead.
+The steps below are also the fallback if the command can't be used.
+
 ## 0. Prerequisites (laptop)
 
 - `gcloud` signed in to an account that can read the bucket.
@@ -78,13 +113,13 @@ starts. Once the experiment looks right, remove
 1. Install the box from the image (spec: Install and bring-up) and let
    it boot. With no data yet, launch-sync clones and builds every experiment in
    `host.toml`, and they start with empty data directories.
-2. Put each secret back: for every file under `restore/etc/gantry/secrets`,
-   place it at the same path on the box, root:root, mode 0600
-   (`install/secrets.example` has the one-liner), then
-   `sudo systemctl restart caddy`.
-3. Restore each experiment's data with step 3a, once per directory under
-   `restore/var/lib/launch`.
-4. Run `scripts/verify-host.sh` on the box.
+2. `launch restore jason@<box>` (above). Without the command, by hand:
+   put each secret back (every file under `restore/etc/gantry/secrets`,
+   at the same path on the box, root:root, mode 0600;
+   `install/secrets.example` has the one-liner, then
+   `sudo systemctl restart caddy`), and restore each experiment's data
+   with step 3a, once per directory under `restore/var/lib/launch`.
+3. Run `scripts/verify-host.sh` on the box.
 
 ## 4. Read archived logs
 

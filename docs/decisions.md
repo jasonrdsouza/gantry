@@ -1948,3 +1948,53 @@ mount or SELinux failure), because CI runs the image as a container and
 never boots it. If one of those reaches the box, the next step is to boot
 the image under QEMU in CI before publishing, not to add rollback on the
 box. Until then, recovery is the README's serial-console path.
+
+### D82. `launch restore`: one laptop command puts a backup back on a box
+
+The restore runbook (docs/restore.md) was a dozen manual steps: download,
+decrypt, untar on the laptop, then per secret and per experiment a copy
+over SSH with the right owner, modes, SELinux labels and the experiment
+stopped. Doing it for real after 2026-12-16's outage (D81) showed how easy
+each detail is to get wrong, and the move home needs it again. That's
+enough use, and enough risk in doing it by hand, for a small primitive
+(tenet 3).
+
+**Shape.** Two halves of one command, like `launch add` (D55) on the
+laptop side:
+- **Laptop:** `launch restore <ssh destination> [--archive NAME]
+  [--identity FILE] [--force]`, in the repo checkout. It reads the bucket
+  and `age_recipient` from host.toml, checks the identity's public key
+  against it (`age-keygen -y`), picks the newest `gantry-*` archive, and
+  runs `gcloud storage cat | age -d | ssh <box> sudo launch restore
+  --receive`. The tools are gcloud, age and ssh (tenet 1); no GCS or age
+  library. The default identity is `~/.ssh/id_age`.
+- **Box:** `launch restore --receive` reads the tar.gz from stdin under
+  launch's lock. It accepts only directories and regular files inside the
+  secrets directory or a `[backup]` path, writes each to a staging path
+  beside its destination, and places nothing until the whole stream has
+  been read. Then it renames into place (same mount, so a rename: D81's
+  lesson about cross-device links), relabels with `restorecon`, and
+  restarts what it stopped.
+
+**Choices.**
+- **The decrypted archive exists only in the pipe.** The old runbook left
+  a decrypted copy, secrets included, in a folder on the laptop. Now the
+  key stays on the laptop and the plaintext isn't written there at all.
+  On the box it's staged root-only next to its destination and renamed,
+  so it never sits in a world-readable place.
+- **Existing data is moved aside, never deleted** (`<name>.before-restore-
+  <time>`), and an empty directory, which is what launch-sync leaves on a
+  fresh box, is simply replaced. So the command is safe to run on a box
+  that already has data, without a guard that would always fire on a
+  fresh box.
+- **Secrets merge, and a differing one is a conflict.** Overwriting a
+  secret loses its value, so a secret whose contents differ from the
+  archive's stops the restore before anything changes, and `--force`
+  replaces it. Secrets only the box has are kept.
+- **Everything in the archive, not one experiment.** Restoring a single
+  experiment on a live box stays the manual step 3a; an `--only` flag can
+  come if that turns out to be common.
+- **Jason runs it.** It handles secrets, so it's his command, the same
+  way he placed them by hand before (spec: Before handoff, the restore
+  drill).
+
