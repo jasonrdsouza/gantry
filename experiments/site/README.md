@@ -46,6 +46,7 @@ that changes one of these updates the page in the same PR (CLAUDE.md,
 | Caddy's error page | Built in | `files/usr/share/gantry/www/error.html`, D72 |
 | The log viewer: journal filters, links to a line, follow, only Caddy can reach the journal | Built in, launch | `files/usr/share/gantry/logs/`, `render/services.go` (the `logs.` site), D79 |
 
-Claims to keep honest: the whole fresh-box restore is described as
-written up, not as done, until criterion 17 is shown at the move home.
+Claims to keep honest: the whole fresh-box restore is described as done
+because criterion 17 was shown on 2026-12-16 (D83). Installing from the
+ISO (criterion 1) is still only built, not shown, until the move home.
 

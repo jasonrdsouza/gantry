@@ -128,7 +128,7 @@ Closed automatically by the box.</pre>
       <div><h3>Encrypted before it leaves</h3><p>Each archive is encrypted with <a href="https://age-encryption.org/">age</a> on the box. The decryption key never touches the box, so a stolen bucket or a stolen box can't read the backups.</p></div>
       <div><h3>Write-only credentials</h3><p>The box's cloud credentials can add new archives but never read or delete them. Even someone in control of the box can't destroy the history.</p></div>
       <div><h3>Kept on a schedule</h3><p>Data archives are kept for 30 days and log archives for a year. The bucket's own lifecycle rules delete older ones.</p></div>
-      <div><h3>Restores are tested</h3><p>Restoring a whole box is one command on your laptop. It finds the newest archive, decrypts it there and streams it to the box over SSH, so the key never touches the box and nothing decrypted is written to disk. An experiment's data has been restored from a real archive. Backups go to Google Cloud Storage today, with other providers to come.</p></div>
+      <div><h3>Restores are tested</h3><p>Restoring a whole box is one command on your laptop. It finds the newest archive, decrypts it there and streams it to the box over SSH, so the key never touches the box and nothing decrypted is written to disk. A whole box has been rebuilt this way: a fresh install, then one command, and every secret and experiment was back. Backups go to Google Cloud Storage today, with other providers to come.</p></div>
     </div>
   </div>
 </section>

@@ -2008,3 +2008,37 @@ laptop side:
   way he placed them by hand before (spec: Before handoff, the restore
   drill).
 
+### D83. The 2026-12-16 rebuild: a new VM, and GRUB's timeout stays
+
+**What was done.** The box was left unbootable by D81's image. Picking
+the previous deployment from the boot menu over the serial console didn't
+work: GRUB's menu waits 1 second, and neither gcloud's serial session nor
+the web console got a key to it in time. So the box was rebuilt instead,
+which also exercised the backups:
+
+1. The old VM was stopped and its static IP detached.
+2. A new VM, `dsouza-lab-2`, was created from the appendix with the same
+   IP, installed with `bootc install to-existing-root` (D24/D25), and
+   switched to the signed `:stable`.
+3. `launch restore` (D82) put back the secrets and data.
+4. `verify-host`, the drift checks and a manual backup all passed.
+5. The old VM and its disk were deleted.
+
+This is criterion 17's fresh-host restore, shown on GCP rather than at the
+move home.
+
+**The instance name changed, the hostname didn't.** The host is still
+`dsouza-lab` (host.toml), so alert titles and the heartbeat carry on. The
+appendix now takes the instance name as `$VM`, because a rebuild needs a
+new name while the old instance still exists.
+
+**GRUB's 1-second menu stays.** Making it longer was considered and
+dropped. The timeout is in the static `grub.cfg` that bootupd writes to
+`/boot` at install, and nothing updates it after that. The file GRUB
+reads after it (`/boot/grub2/custom.cfg`) could override it, but `/boot`
+is mounted read-only, so the image would need a unit that remounts `/boot`
+at boot to write it. That's machinery in the boot path, for a recovery
+path that just proved slower than the alternative. Rebuild plus `launch
+restore` took about an hour and needed no console timing. The README's
+recovery table now says so.
+

@@ -563,6 +563,7 @@ The Google Cloud checklist from Before handoff, as one script. Placeholders are 
 
 ```sh
 PROJECT=dsouza-lab
+VM=dsouza-lab                             # the instance's name; any name works (a rebuild uses a new one, e.g. dsouza-lab-2): the box's hostname comes from host.toml
 BILLING=XXXXXX-XXXXXX-XXXXXX              # gcloud billing accounts list
 REGION=us-east4; ZONE=us-east4-a          # closest to Boston
 BACKUP_REGION=us-central1                 # different region from the VM
@@ -605,7 +606,7 @@ gcloud compute firewall-rules create gantry-ssh --allow=tcp:22 \
 gcloud compute firewall-rules delete default-allow-ssh default-allow-rdp
 
 # The VM (create when the agent is ready)
-gcloud compute instances create dsouza-lab --zone=$ZONE \
+gcloud compute instances create $VM --zone=$ZONE \
   --machine-type=e2-medium --boot-disk-size=50GB \
   --image-family=fedora-cloud-45-x86-64 --image-project=fedora-cloud \
   --address=dsouza-lab-ip --tags=gantry \
@@ -621,4 +622,4 @@ gcloud compute instances create dsouza-lab --zone=$ZONE \
 - **Grow the root first:** Fedora Cloud on GCE does not grow its root partition to the disk size (it stays ~10 GB). Before installing, grow it online: `sudo growpart /dev/sda 3 && sudo btrfs filesystem resize max /`.
 - **Backup names must match the lifecycle prefixes:** data archives start with `gantry-` at the bucket root, and log archives live under `logs/`.
 - **No VM service account:** backups use a key for `$SA` (D71), so the VM itself gets no identity: nothing on the box depends on the metadata server, and it runs the same as the home box.
-- **Machine type:** `e2-medium` (2 shared vCPUs, 4 GB), chosen in the interview for cost. If on-box builds get slow or hit memory limits, stop the VM, `gcloud compute instances set-machine-type dsouza-lab --machine-type=e2-standard-2`, and start it again; nothing on the box changes.
+- **Machine type:** `e2-medium` (2 shared vCPUs, 4 GB), chosen in the interview for cost. If on-box builds get slow or hit memory limits, stop the VM, `gcloud compute instances set-machine-type $VM --machine-type=e2-standard-2` (`gcloud compute instances list` shows the name), and start it again; nothing on the box changes.

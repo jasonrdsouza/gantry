@@ -203,7 +203,7 @@ experiment's data and reading archived logs are in
 | --- | --- |
 | An experiment broke after a change | `sudo launch rollback <name>`, then fix it in its repo; the pin clears when the folder changes. A failed build or health check already keeps the old release running. |
 | The box misbehaves after an update | `sudo bootc rollback && sudo systemctl reboot` boots the previous image (tested: criterion 6). Fix forward in git; the next good image replaces it. |
-| The box doesn't come back after a reboot | GCP console → the VM → serial console, and pick the previous deployment in the boot menu. |
+| The box doesn't come back after a reboot | Rebuild it (below) and `launch restore`: about an hour. You lose what changed since the last nightly backup, and the status page's history, which isn't backed up (D73, D83). Picking the previous deployment in the boot menu also works if you can catch GRUB's 1-second menu (GCP: serial console; at home: a keyboard). |
 | Locked out of SSH | Same serial console. Keys and the SSH config are in the image, so fix them in git. |
 | `host.toml` on `main` is invalid | The sync is rejected with an alert, and the last good config stays live. Fix it on `main`. |
 | A secret is lost | Re-place it (above). Its value is also in the latest backup. |

@@ -5,9 +5,10 @@ Beelink Mini S12 Pro, Intel N100). The spec's plan (Install and bring-up →
 Moving home later) is a reinstall plus a restore, not a migration: the home
 box is a fresh install from the ISO, given the GCP box's last backup.
 
-The move also completes the three acceptance criteria deferred to it:
-1 (installing from the ISO), 17 (a fresh host restored from the archive)
-and 19 (the heartbeat alert after a long outage). Record the evidence in
+The move also completes the two acceptance criteria deferred to it:
+1 (installing from the ISO) and 19 (the heartbeat alert after a long
+outage). Criterion 17, a fresh host restored from the archive, was shown
+on GCP on 2026-12-16 (D83). Record the evidence in
 `docs/acceptance.md` as each one is shown.
 
 ## 1. Before the move: work to do in git
@@ -110,17 +111,16 @@ Things that may need a fix here, as PRs:
       re-seal:
       `sudo systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=7 /dev/<luks partition>`.
 
-## 5. Restore from the GCP box (criterion 17)
+## 5. Restore from the GCP box
 
 1. On the GCP box, take a last backup: `sudo launch backup`.
-2. Place the secrets on the home box: every file under
-   `etc/gantry/secrets` in that archive (`gcs-backup.json` included), with
-   `install/secrets.example`'s one-liner.
-   `gantry-secrets-check` and `verify-host` confirm them.
-3. Restore each experiment's data: `docs/restore.md` step 3a, per
-   directory under `var/lib/launch`. launch-sync has already cloned and
-   built every experiment from `host.toml`.
-4. Run `sudo launch backup` on the home box once, to prove the key works
+2. From the laptop, SSH into the home box once (so its host key is in
+   `known_hosts`), then from the repo checkout:
+   `launch restore jason@<home box>`. It puts back every secret
+   (`gcs-backup.json` included) and every experiment's data; launch-sync
+   has already cloned and built every experiment from `host.toml`
+   (`docs/restore.md`).
+3. Run `sudo launch backup` on the home box once, to prove the key works
    off GCP, then `verify-host` (all checks, drift included). Optionally
    rotate the key now that the GCP box is going away (`install/secrets.example`).
 
