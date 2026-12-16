@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Image checks (spec: State and secrets). Fails if the image carries secrets
-# or any /var content beyond empty directories. Usage: check-image.sh <image>
+# or any /var content beyond empty directories, or a kernel it can't boot.
+# Usage: check-image.sh <image>
 set -euo pipefail
 PODMAN=${PODMAN:-podman}   # CI sets PODMAN="sudo podman"
 img=${1:?usage: check-image.sh <image>}
@@ -22,5 +23,23 @@ if [ -n "$var_content" ]; then
   fail=1
 fi
 
-[ "$fail" -eq 0 ] && echo "image checks: ok (no secrets dir, /var holds only directories)"
+# Every kernel needs its initramfs next to it: without one the kernel can't
+# find the root disk and panics at boot, before anything can roll back. A
+# failed dracut inside a package scriptlet doesn't fail dnf, so this is the
+# check that stops such an image (D81).
+kernels=$(run 'for d in /usr/lib/modules/*/; do
+  [ -e "$d/vmlinuz" ] || continue
+  if [ -s "$d/initramfs.img" ]; then echo "ok ${d%/}"; else echo "missing ${d%/}"; fi
+done')
+if ! grep -q '^ok ' <<< "$kernels"; then
+  echo "FAIL: no kernel with an initramfs in /usr/lib/modules"
+  fail=1
+fi
+if grep -q '^missing ' <<< "$kernels"; then
+  echo "FAIL: kernel without an initramfs (the image wouldn't boot):"
+  sed -n 's/^missing /  /p' <<< "$kernels"
+  fail=1
+fi
+
+[ "$fail" -eq 0 ] && echo "image checks: ok (no secrets dir, /var holds only directories, every kernel has an initramfs)"
 exit "$fail"
