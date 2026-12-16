@@ -24,7 +24,19 @@ launch restore jason@<box> --archive gantry-20261216-083400.tar.gz.age
 
 It needs `gcloud` signed in to an account that can read the bucket, `age`,
 `ssh`, and the age identity at `~/.ssh/id_age` (or `--identity <file>`).
-It checks that the key matches host.toml's `age_recipient`, then streams
+
+Before decrypting anything it makes sure it has the right machine:
+
+- ssh connects only to a host already in `known_hosts`
+  (`StrictHostKeyChecking=yes`). SSH into a new box once yourself first,
+  as the install does, and check its host key. A mistyped address then
+  fails with "Host key verification failed", and nothing is sent.
+- It asks the box `sudo launch restore --check` for its hostname, image
+  and what it already holds. A hostname other than host.toml's is refused.
+  Otherwise it shows what will happen and asks `Restore? [y/N]` (`--yes`
+  skips the question).
+
+Then it checks that the key matches host.toml's `age_recipient` and streams
 `gcloud storage cat` → `age -d` → `ssh <box> sudo launch restore --receive`.
 The decrypted archive exists only in that pipe: nothing decrypted is
 written on the laptop, and the key never reaches the box (D82).

@@ -387,3 +387,74 @@ func isEmptyDir(p string) (bool, error) {
 	ents, err := os.ReadDir(p)
 	return err == nil && len(ents) == 0, nil
 }
+
+// Report is what `launch restore --check` tells the laptop before anything
+// is decrypted: which box this is, and what a restore would touch.
+type Report struct {
+	Hostname string
+	Image    string   // os-release IMAGE_VERSION
+	Secrets  int      // files under the secrets directory
+	Data     []string // experiments with data on the box (it would be moved aside)
+}
+
+// Check builds the report. It only reads.
+func Check(root, hostname string) Report {
+	rep := Report{Hostname: hostname}
+	if b, err := os.ReadFile(filepath.Join(root, "/usr/lib/os-release")); err == nil {
+		for _, l := range strings.Split(string(b), "\n") {
+			if v, ok := strings.CutPrefix(l, "IMAGE_VERSION="); ok {
+				rep.Image = strings.Trim(v, `"`)
+			}
+		}
+	}
+	filepath.WalkDir(filepath.Join(root, hostcfg.SecretsDir), func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			rep.Secrets++
+		}
+		return nil
+	})
+	ents, _ := os.ReadDir(filepath.Join(root, PrivateLaunch))
+	for _, e := range ents {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") || strings.Contains(e.Name(), ".before-restore-") {
+			continue
+		}
+		if empty, err := isEmptyDir(filepath.Join(root, PrivateLaunch, e.Name())); err == nil && !empty {
+			rep.Data = append(rep.Data, e.Name())
+		}
+	}
+	return rep
+}
+
+// String is the wire format: one key=value a line.
+func (r Report) String() string {
+	return fmt.Sprintf("hostname=%s\nimage=%s\nsecrets=%d\ndata=%s\n", r.Hostname, r.Image, r.Secrets, strings.Join(r.Data, ","))
+}
+
+// ParseReport reads String's output.
+func ParseReport(s string) (Report, error) {
+	var r Report
+	seen := map[string]bool{}
+	for _, l := range strings.Split(s, "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(l), "=")
+		if !ok {
+			continue
+		}
+		seen[k] = true
+		switch k {
+		case "hostname":
+			r.Hostname = v
+		case "image":
+			r.Image = v
+		case "secrets":
+			fmt.Sscan(v, &r.Secrets)
+		case "data":
+			if v != "" {
+				r.Data = strings.Split(v, ",")
+			}
+		}
+	}
+	if !seen["hostname"] || !seen["data"] {
+		return r, fmt.Errorf("not a restore check report:\n%s", s)
+	}
+	return r, nil
+}

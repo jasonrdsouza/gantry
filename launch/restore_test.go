@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jasonrdsouza/gantry/launch/internal/restore"
 )
 
 func TestPickArchive(t *testing.T) {
@@ -55,5 +57,20 @@ func TestPipelineEndsWhenAStageDies(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("pipeline hung")
+	}
+}
+
+func TestRestorePlan(t *testing.T) {
+	fresh := restorePlan("gantry-x (taken 5h ago)", "jason@1.2.3.4", restore.Report{Hostname: "dsouza-lab", Image: "20261216.abc"}, false)
+	for _, s := range []string{"dsouza-lab at jason@1.2.3.4, gantry 20261216.abc", "none on the box yet: all placed", "data:     none on the box yet"} {
+		if !strings.Contains(fresh, s) {
+			t.Errorf("fresh plan lacks %q:\n%s", s, fresh)
+		}
+	}
+	used := restorePlan("a", "b", restore.Report{Hostname: "h", Secrets: 3, Data: []string{"notes", "status"}}, true)
+	for _, s := range []string{"3 on the box: any that differ are REPLACED (--force)", "notes, status on the box: moved aside, not deleted"} {
+		if !strings.Contains(used, s) {
+			t.Errorf("plan lacks %q:\n%s", s, used)
+		}
 	}
 }

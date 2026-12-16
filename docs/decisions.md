@@ -1994,6 +1994,16 @@ laptop side:
 - **Everything in the archive, not one experiment.** Restoring a single
   experiment on a live box stays the manual step 3a; an `--only` flag can
   come if that turns out to be common.
+- **Two guards against the wrong machine.** A mistyped destination that
+  happened to accept any SSH key would receive the decrypted archive. So
+  ssh runs with `StrictHostKeyChecking=yes` (only hosts already in
+  `known_hosts`, which a real new box is after its install), and before
+  decrypting, `launch restore --check` on the box reports its hostname,
+  image and what it holds. A hostname other than host.toml's is refused,
+  and Jason confirms the plan (`--yes` skips that). A deliberately
+  malicious host could fake the report, but it would have to be one
+  already trusted in `known_hosts`. A fresh box has no earlier secret to
+  prove itself with, so that's as far as this can go.
 - **Jason runs it.** It handles secrets, so it's his command, the same
   way he placed them by hand before (spec: Before handoff, the restore
   drill).

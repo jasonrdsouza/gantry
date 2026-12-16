@@ -345,3 +345,35 @@ func TestFailedSecretsCheckIsReported(t *testing.T) {
 		t.Error("data not restored when only the check failed")
 	}
 }
+
+func TestCheckReport(t *testing.T) {
+	r, _, _ := receiver(t)
+	os.MkdirAll(filepath.Join(r.Root, "usr/lib"), 0o755)
+	os.WriteFile(filepath.Join(r.Root, "usr/lib/os-release"), []byte("NAME=\"Gantry\"\nIMAGE_VERSION=20261216.abc1234\n"), 0o644)
+	sec := filepath.Join(r.Root, hostcfg.SecretsDir)
+	os.MkdirAll(filepath.Join(sec, "notes"), 0o700)
+	os.WriteFile(filepath.Join(sec, "caddy.env"), []byte("x"), 0o600)
+	os.WriteFile(filepath.Join(sec, "notes/key"), []byte("x"), 0o600)
+	data := filepath.Join(r.Root, PrivateLaunch)
+	os.MkdirAll(filepath.Join(data, "empty"), 0o755)
+	os.MkdirAll(filepath.Join(data, "status"), 0o755)
+	os.WriteFile(filepath.Join(data, "status/h"), []byte("x"), 0o644)
+	os.MkdirAll(filepath.Join(data, "status.before-restore-20261216-150405"), 0o755)
+	os.WriteFile(filepath.Join(data, "status.before-restore-20261216-150405/h"), []byte("x"), 0o644)
+
+	rep := Check(r.Root, "dsouza-lab")
+	want := Report{Hostname: "dsouza-lab", Image: "20261216.abc1234", Secrets: 2, Data: []string{"status"}}
+	if !reflect.DeepEqual(rep, want) {
+		t.Fatalf("got %+v, want %+v", rep, want)
+	}
+	back, err := ParseReport(rep.String())
+	if err != nil || !reflect.DeepEqual(back, want) {
+		t.Errorf("round trip: %+v, %v", back, err)
+	}
+	if empty, err := ParseReport(Check(t.TempDir(), "h").String()); err != nil || empty.Data != nil || empty.Secrets != 0 {
+		t.Errorf("empty box: %+v, %v", empty, err)
+	}
+	if _, err := ParseReport("bash: launch: command not found\n"); err == nil {
+		t.Error("accepted garbage")
+	}
+}

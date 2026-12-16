@@ -44,10 +44,12 @@ on the laptop, in the OS repo checkout (opens an auto-merging PR):
   rm <name>                remove an experiment's entry (its data stays on the box)
 
 on the laptop, in the OS repo checkout (gcloud signed in, age, ssh):
-  restore <ssh destination> [--archive NAME] [--identity FILE] [--force]
+  restore <ssh destination> [--archive NAME] [--identity FILE] [--force] [--yes]
                            put a backup's secrets and experiment data back on a
                            box: the newest archive unless --archive names one,
                            decrypted with --identity (default ~/.ssh/id_age).
+                           Only to a host already in known_hosts whose hostname
+                           is host.toml's, after a confirmation (--yes skips it).
                            Data on the box is moved aside, never deleted;
                            --force replaces secrets that differ from the archive's
 
@@ -70,6 +72,7 @@ internal:
                            from another branch, for testing)
   status-refresh           update the status file's live fields (launch-status.timer)
   backup --run             one backup, as backup.service runs it
+  restore --check          what restore would touch here: hostname, image, secrets, data (sudo)
   restore --receive [--force]
                            the box's half of restore: a decrypted archive on stdin (sudo)
 `

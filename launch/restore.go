@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"os"
@@ -23,9 +24,27 @@ import (
 // on the box, which puts it in place. gcloud (with Jason's own account:
 // the box can't read the bucket), age and ssh do the work; the decrypted
 // archive exists only in the pipe.
-const restoreUsage = "usage: launch restore <ssh destination> [--archive NAME] [--identity FILE] [--force]"
+//
+// Two guards keep it from going to the wrong machine. ssh only connects to
+// hosts already in known_hosts, so a mistyped address fails before
+// anything is sent. And before decrypting, it asks the box what it is
+// (`launch restore --check`): the hostname must be host.toml's, and Jason
+// confirms what will change.
+const restoreUsage = "usage: launch restore <ssh destination> [--archive NAME] [--identity FILE] [--force] [--yes]"
+
+// sshOpts: never trust a host key on first use. (Not BatchMode: that
+// would also block a passphrase prompt for Jason's own key.)
+var sshOpts = []string{"-o", "StrictHostKeyChecking=yes"}
 
 func cmdRestore(args []string) {
+	if len(args) == 1 && args[0] == "--check" {
+		if os.Geteuid() != 0 {
+			fatal("restore --check reads the secrets directory: run it with sudo")
+		}
+		host, _ := os.Hostname()
+		fmt.Print(restore.Check("/", host))
+		return
+	}
 	if len(args) > 0 && args[0] == "--receive" {
 		force := len(args) == 2 && args[1] == "--force"
 		if len(args) > 2 || (len(args) == 2 && !force) {
@@ -36,11 +55,13 @@ func cmdRestore(args []string) {
 	}
 
 	var dest, archive, identity string
-	force := false
+	force, yes := false, false
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
 		case a == "--force":
 			force = true
+		case a == "--yes":
+			yes = true
 		case (a == "--archive" || a == "--identity") && i+1 < len(args):
 			if a == "--archive" {
 				archive = args[i+1]
@@ -80,7 +101,26 @@ func cmdRestore(args []string) {
 	if err != nil {
 		fatal("%v", err)
 	}
-	fmt.Fprintf(os.Stderr, "launch: restoring %s%s to %s\n", filepath.Base(url), archiveAge(url, time.Now()), dest)
+
+	// Ask the box what it is before anything is decrypted.
+	c := exec.Command("ssh", append(append([]string{}, sshOpts...), dest, "sudo launch restore --check")...)
+	c.Stderr = os.Stderr
+	raw, err := c.Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 255 {
+		fatal("couldn't reach %s over ssh. It only connects to hosts already in known_hosts:\nssh in once yourself, checking the host key, then rerun", dest)
+	}
+	box, perr := restore.ParseReport(string(raw))
+	if err != nil || perr != nil {
+		fatal("%s didn't answer like a gantry box with launch restore (an image older than the command?)", dest)
+	}
+	if box.Hostname != h.Hostname {
+		fatal("%s is %q, not host.toml's %q: refusing to restore there", dest, box.Hostname, h.Hostname)
+	}
+	fmt.Fprint(os.Stderr, restorePlan(filepath.Base(url)+archiveAge(url, time.Now()), dest, box, force))
+	if !yes && !confirm("Restore? [y/N] ") {
+		fatal("not restored")
+	}
 
 	remote := "sudo launch restore --receive"
 	if force {
@@ -89,11 +129,38 @@ func cmdRestore(args []string) {
 	if err := pipeline(
 		exec.Command("gcloud", "storage", "cat", url),
 		exec.Command("age", "--decrypt", "--identity", identity),
-		exec.Command("ssh", dest, remote),
+		exec.Command("ssh", append(append([]string{}, sshOpts...), dest, remote)...),
 	); err != nil {
 		fatal("restore failed: %v\nNothing is placed unless the whole archive arrives; a failure after that is reported above.", err)
 	}
 	fmt.Fprintf(os.Stderr, "launch: restored. Next, on the box: launch ls, then scripts/verify-host.sh.\n")
+}
+
+// restorePlan says what a restore to this box will do.
+func restorePlan(archive, dest string, box restore.Report, force bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n  archive:  %s\n  box:      %s at %s, gantry %s\n", archive, box.Hostname, dest, orDash(box.Image))
+	switch {
+	case box.Secrets == 0:
+		b.WriteString("  secrets:  none on the box yet: all placed\n")
+	case force:
+		fmt.Fprintf(&b, "  secrets:  %d on the box: any that differ are REPLACED (--force)\n", box.Secrets)
+	default:
+		fmt.Fprintf(&b, "  secrets:  %d on the box: any that differ stop the restore\n", box.Secrets)
+	}
+	if len(box.Data) == 0 {
+		b.WriteString("  data:     none on the box yet\n\n")
+	} else {
+		fmt.Fprintf(&b, "  data:     %s on the box: moved aside, not deleted\n\n", strings.Join(box.Data, ", "))
+	}
+	return b.String()
+}
+
+func confirm(prompt string) bool {
+	fmt.Fprint(os.Stderr, prompt)
+	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	a := strings.ToLower(strings.TrimSpace(line))
+	return a == "y" || a == "yes"
 }
 
 // repoHost reads host.toml from the checkout's working tree.
