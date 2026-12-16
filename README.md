@@ -100,6 +100,7 @@ itself once CI passes, then deploys within one sync):
 ```sh
 launch add github.com/jasonrdsouza/moonshots --path weather-viz [--name weather] [--public]
 launch rm weather                 # stops it; its data stays on the box
+launch restore jason@<box>        # put the newest backup back on a box (docs/restore.md)
 ```
 
 On the box (`ssh dsouza-lab`):
@@ -190,7 +191,10 @@ or delete them:
 - `logs/gantry-logs-<time>.tar.gz.age`: journal files closed since the
   previous night. Kept 365 days.
 
-Restoring, from one experiment's data to a whole box, is in
+Restoring a whole box is one command on the laptop, from the repo
+checkout: `launch restore jason@<box>` puts back every secret and every
+experiment's data from the newest archive (D82). Restoring one
+experiment's data and reading archived logs are in
 [`docs/restore.md`](docs/restore.md).
 
 ## Recovery
@@ -204,7 +208,7 @@ Restoring, from one experiment's data to a whole box, is in
 | `host.toml` on `main` is invalid | The sync is rejected with an alert, and the last good config stays live. Fix it on `main`. |
 | A secret is lost | Re-place it (above). Its value is also in the latest backup. |
 | The box is stolen | Assume its secrets are exposed (with TPM unlock, a skilled thief can read the disk; `docs/home-install.md`). Revoke `alert-token` and `launch-repo-token` on GitHub, delete the `gcs-backup.json` key in GCP, change the Caddy password, then rebuild from scratch with new ones. Backups are separately encrypted and safe. |
-| The box is gone | Rebuild from scratch (below), then `docs/restore.md` step 3b. |
+| The box is gone | Rebuild from scratch (below); `launch restore` brings back its secrets and data. |
 | Testing an image on the box | Build there and `bootc switch --transport containers-storage localhost/gantry:dev`; afterwards `bootc switch --enforce-container-sigpolicy ghcr.io/jasonrdsouza/gantry:stable`, reboot, and clean up (`podman image rm`, `podman system prune -af`, `rm -rf /var/tmp/gantry-src`). `verify-host` warns until you do. |
 
 ## Rebuild from scratch
@@ -230,10 +234,10 @@ the cutover) has its own runbook: [`docs/home-install.md`](docs/home-install.md)
    `ghcr.io/jasonrdsouza/gantry:stable` with signature `containerPolicy`, run
    `sudo bootc switch --enforce-container-sigpolicy ghcr.io/jasonrdsouza/gantry:stable`
    and reboot.
-4. **Secrets:** place each one (above). Without them, alerts, Caddy's
-   private routes and private repos don't work; `gantry-secrets-check`
-   reports which are missing.
-5. **Data:** restore the latest archive (`docs/restore.md` step 3b).
+4. **Secrets and data:** from the repo checkout on the laptop,
+   `launch restore jason@<box>` puts back every secret and every
+   experiment's data from the newest archive (`docs/restore.md`).
    launch-sync has already cloned and built every experiment from
-   `host.toml`.
-6. **Check:** `sudo bash -s < scripts/verify-host.sh` passes.
+   `host.toml`. With no archive (a first install), place each secret by
+   hand (above); `gantry-secrets-check` reports which are missing.
+5. **Check:** `sudo bash -s < scripts/verify-host.sh` passes.

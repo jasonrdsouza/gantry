@@ -140,7 +140,10 @@ launch add github.com/you/experiments \
   --path weather --public
 
 <span class="c"># stop it (its data stays on the box)</span>
-launch rm weather</pre></div>
+launch rm weather
+
+<span class="c"># put the newest backup back on a box</span>
+launch restore admin@new-box</pre></div>
       <div class="term"><div class="bar">on the box</div>
 <pre>launch ls                  <span class="c"># what runs, health, URLs</span>
 launch logs weather -f     <span class="c"># its journal</span>
