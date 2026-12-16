@@ -1934,8 +1934,17 @@ kernel and initramfs; this was the first kernel update since.
 **Recovery** was the README's: the serial console, the previous
 deployment in the boot menu.
 
-**Not decided here:** the spec chose no automatic rollback (no greenboot,
-"Health and rollback"). This failure is the case that choice leaves
-open: an image that can't reach userspace can't report or roll itself
-back. The image check closes this cause; whether to add GRUB boot
-counting is a separate question.
+**Still no automatic rollback (decided 2026-12-16).** This is the
+failure the spec's "no greenboot" choice leaves open: an image that can't
+reach userspace can't report a problem or roll itself back. GRUB boot
+counting would catch it, but only with `panic=N` added so a panicked
+kernel reboots, and the box would then fetch the same broken `:stable`
+again unless updates also paused. It would also mean our own code in the
+boot path. The cheaper place to stop a bad image is before it's
+published, which the initramfs check now does for the likely cause.
+What it can't catch is an image that has all its parts but still doesn't
+boot (a kernel regression on this hardware, a missing driver, an early
+mount or SELinux failure), because CI runs the image as a container and
+never boots it. If one of those reaches the box, the next step is to boot
+the image under QEMU in CI before publishing, not to add rollback on the
+box. Until then, recovery is the README's serial-console path.
