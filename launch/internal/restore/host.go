@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"strings"
 )
 
 // Host is the real System: systemctl and restorecon.
@@ -19,7 +20,13 @@ func (h Host) run(name string, args ...string) error {
 }
 
 func (h Host) Active(unit string) bool {
-	return exec.Command("systemctl", "is-active", "--quiet", unit).Run() == nil
+	// list-units, not is-active: is-active loads the unit, and a static
+	// experiment's launch@ unit has no ExecStart (D78), so loading it logs
+	// "Service has no ExecStart=... Refusing" at error level. list-units
+	// only reports units already loaded, and a unit that isn't loaded
+	// isn't running.
+	out, err := exec.Command("systemctl", "list-units", "--state=active", "--plain", "--no-legend", unit).Output()
+	return err == nil && strings.HasPrefix(string(out), unit+" ")
 }
 
 func (h Host) Systemctl(args ...string) error { return h.run("systemctl", args...) }
