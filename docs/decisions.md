@@ -1259,6 +1259,9 @@ own tmpfiles.d entry (samba ships `d /run/samba`).
 install and then never updates, so a package leaving something in `/var`
 is worth a failed check, not a silent mount.
 
+**Amended by D81:** the `/tmp` mount is gone. It broke the kernel's
+initramfs, and `/tmp` is emptied after the step instead.
+
 ### D65. How the drift checks decide what's expected
 
 D59 set out the 13 checks. Running them against the real box decided how
@@ -1901,3 +1904,38 @@ lines stay on the box behind the private password.
   and the unit ran together (the time column was too narrow), and a
   linked line always offered "more before these"; it now does only when
   the 40 entries before it were all there.
+
+### D81. The package step doesn't mount /tmp; the image checks require an initramfs per kernel
+
+**What happened (2026-12-16).** The daily build picked up kernel 7.3.9.
+Its scriptlet builds the initramfs with dracut through `rpm-ostree
+kernel-install`, which writes the file under `/tmp` and hard-links it
+into `/usr/lib/modules/<kernel>/`. D64 had made `/tmp` a tmpfs mount for
+the package step, so the link crossed filesystems and failed: `Running
+dracut: Invalid cross-device link (os error 18)`. A failed scriptlet
+doesn't fail dnf, so the build went green and published an image whose
+kernel had no initramfs. The box applied it at 06:29 and panicked at boot
+("Unable to mount root fs"), before any userspace, so no alert could
+fire. Every earlier image since D64 (2026-12-08) kept its base image's
+kernel and initramfs; this was the first kernel update since.
+
+**Decision.**
+- The package step mounts tmpfs on `/run` only. `/tmp` stays on the
+  image's own filesystem during the step and is emptied after it
+  (`find /tmp -mindepth 1 -delete`), which keeps D64's point (nothing a
+  scriptlet leaves there ships, and there's no list of paths to keep up)
+  without breaking the kernel.
+- `check-image.sh` fails an image where any kernel in `/usr/lib/modules`
+  lacks a non-empty `initramfs.img`. The fix above stops this cause; the
+  check stops any other cause from reaching the box. build.yml's "checks
+  catch violations" step removes the initramfs from a derived image to
+  prove the check bites.
+
+**Recovery** was the README's: the serial console, the previous
+deployment in the boot menu.
+
+**Not decided here:** the spec chose no automatic rollback (no greenboot,
+"Health and rollback"). This failure is the case that choice leaves
+open: an image that can't reach userspace can't report or roll itself
+back. The image check closes this cause; whether to add GRUB boot
+counting is a separate question.

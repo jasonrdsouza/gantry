@@ -70,23 +70,27 @@ RUN test ! -L /usr/local && test -d /usr/local
 # image was last rebuilt. libatomic is needed by upstream Node binaries;
 # jq handles JSON for verify-host and the GitHub API (D23); which, tmux and
 # htop are for the admin at the shell (D30).
-# /run and /tmp are throwaway tmpfs mounts for this step: on the host
-# both are empty tmpfs at every boot, so whatever package scriptlets write
-# there (/run/dnf, /run/samba from samba-common 4.25.2, ...) could never be
-# seen at runtime, and lint rejects it in the image. The mounts keep it out
-# with no list to maintain (D64).
+# /run is a throwaway tmpfs mount for this step: on the host it's an empty
+# tmpfs at every boot, so whatever package scriptlets write there (/run/dnf,
+# /run/samba from samba-common 4.25.2, ...) could never be seen at runtime,
+# and lint rejects it in the image. The mount keeps it out with no list to
+# maintain (D64). /tmp must NOT be a mount: a kernel update builds its
+# initramfs in /tmp and hard-links it into /usr/lib/modules, which fails
+# across filesystems and ships a kernel that can't boot (D81). /tmp is
+# emptied instead.
 # /var is different: content there ships once at first install and never
 # updates, so dnf's leftovers are removed explicitly, and the image checks
 # require it empty (it's created on the host by tmpfiles.d). A kernel
 # update also leaves files in /boot and /var/lib/rpm-state that bootc
 # ignores (the kernel boots from /usr/lib/modules) and its lint rejects, so
 # those go too (D56).
-RUN --mount=type=tmpfs,target=/run --mount=type=tmpfs,target=/tmp \
+RUN --mount=type=tmpfs,target=/run \
     dnf -y install caddy age git-core firewalld jq libatomic which tmux htop \
                    systemd-journal-remote \
  && dnf -y upgrade \
  && dnf clean all \
- && rm -rf /var/lib/dnf /var/lib/rpm-state /var/cache/* /var/log/* /boot/*
+ && rm -rf /var/lib/dnf /var/lib/rpm-state /var/cache/* /var/log/* /boot/* \
+ && find /tmp -mindepth 1 -delete
 
 COPY --from=toolchains /toolchains/go /usr/local/go
 COPY --from=toolchains /toolchains/node /usr/local/node
