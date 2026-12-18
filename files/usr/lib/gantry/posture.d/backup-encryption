@@ -1,0 +1,16 @@
+#!/bin/bash
+# title: Backups are encrypted post-quantum
+# ref: https://github.com/FiloSottile/age
+# Backups sit in the bucket for up to a year: exactly what someone would
+# record now to decrypt once they have a quantum computer. age 1.3 makes
+# hybrid ML-KEM-768 + X25519 keys (age-keygen -pq), and host.toml accepts
+# them (D85).
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+r=$(cfg backup age_recipient)
+case "$r" in
+  age1pq1*) ok "backups are encrypted to a post-quantum hybrid age key" ;;
+  age1*) warn "backups are encrypted to a classical X25519 age key; make a hybrid one (age-keygen -pq) and put its recipient in host.toml" ;;
+  *) bad "no age recipient in host.toml's [backup]" ;;
+esac
+exit 0

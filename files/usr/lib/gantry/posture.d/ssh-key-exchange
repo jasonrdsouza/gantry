@@ -1,0 +1,24 @@
+#!/bin/bash
+# title: SSH key exchange is post-quantum
+# ref: https://words.filippo.io/nsa-advisory/
+# sshd should put a hybrid post-quantum key exchange first and offer
+# nothing based on SHA-1.
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+kex=$(sshd_opt kexalgorithms)
+if [ -z "$kex" ]; then
+  bad "couldn't read sshd's key exchange settings (sshd -T)"
+  exit 0
+fi
+first=${kex%%,*}
+case "$first" in
+  mlkem*|sntrup*) ok "sshd prefers $first" ;;
+  *) if grep -qE 'mlkem|sntrup' <<< "$kex"; then
+       warn "sshd offers post-quantum key exchange but prefers $first"
+     else
+       warn "sshd offers no post-quantum key exchange (first is $first)"
+     fi ;;
+esac
+sha1=$(tr ',' '\n' <<< "$kex" | grep -E 'sha1$' | paste -sd, -)
+if [ -n "$sha1" ]; then bad "sshd offers SHA-1 key exchange: $sha1"; else ok "sshd offers no SHA-1 key exchange"; fi
+exit 0

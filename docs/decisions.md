@@ -2067,3 +2067,66 @@ library, no build step, loaded with `defer`. Without it, or with reduced
 motion, every picture is still and complete, so the script adds motion
 and never content. The diagram's pulses are SVG animations the script
 only pauses.
+
+### D85. Security posture: an inventory and a folder of checks
+
+Jason asked for something that knows the box's supply chain and checks
+it for problems that need attention, and that makes it easy to add a
+check when a new advisory appears (the NSA's post-quantum advisory of
+2026-12-01, and Chrome's plan to stop trusting ECDSA P-256 CAs on
+2027-03-15, were the prompts). Shaped with Jason on 2026-12-17/18:
+
+- **Separate from the drift check.** Drift asks whether the box matches
+  its image; its answer only changes when something on the box does.
+  Posture asks whether the box is safe given what's known today, which
+  changes with no change on the box.
+- **The inventory is worked out on the box**, each run, with tools the
+  image already has, and written to `/var/lib/gantry/posture/`
+  (`inventory.json`). It covers what an image SBOM can't: experiments
+  built on the box, and the box's live settings. A standard SBOM
+  (CycloneDX/SPDX from CI) is deferred until a scanner needs one.
+- **Checks are executables in a `.d` folder**, the old Unix drop-in
+  convention, each printing `ok`/`warn`/`FAIL` lines like the drift
+  checks. A tiny runner (`launch posture --run`, in Go because it also
+  builds the inventory and keeps first-seen dates) runs them, writes the
+  report and judges the warnings.
+- **Not OpenSCAP.** It's Fedora's native compliance scanner, with a large
+  upstream rule set, but custom checks are XCCDF and OVAL XML built with
+  its own toolchain, OVAL can't probe what a TLS or SSH handshake
+  actually negotiates, and its profiles assume a mutable, traditional
+  server, so many rules would fail by design on bootc. It can become one
+  check in the folder later.
+- **Warnings show on the status page; failures open issues.** So that
+  warnings can't be ignored for ever, each fails on the check's own date
+  (`[by 2027-03-15]`) or 90 days after it was first seen, unless the
+  check says it's waiting on something outside the box
+  (`[waiting: ...]`); the clock starts when that changes. The card puts
+  a warning on the verdict 14 days before it fails. First-seen dates are
+  in `seen.json`, not backed up: losing them only restarts the clocks.
+- **One alert for the unit**, like the drift check: gantry-posture.service
+  fails, its issue links to the log, and the next clean run closes it.
+- **Names.** "audit" is taken on Linux (auditd, `/etc/audit/rules.d`),
+  and "sre" names a role and suggests uptime, so it's kept for a later
+  agent that proposes new checks. New units gantry ships are `gantry-*`;
+  launch's are `launch-*`. Renaming the older bare units (`backup`,
+  `drift-check`, `alert@`, `recover@`) is a separate change.
+- **Post-quantum keys are accepted in host.toml:** an ML-DSA admin key
+  (`ssh-mldsa44-ed25519`, OpenSSH 10.6) and a hybrid age recipient
+  (`age1pq1...`, `age-keygen -pq`, age 1.3), so acting on the checks'
+  advice is a host.toml change. Neither is switched here.
+- **What the first run found (2026-12-18, on the box):** Caddy negotiates
+  X25519MLKEM768, its CAs are P-384, TLS 1.0/1.1 are refused, sshd
+  prefers mlkem768x25519-sha256 and offers no SHA-1, and the crypto
+  policy is DEFAULT and in force. Warnings: the certificate's own key is
+  P-256 (Caddy can issue P-384), backups are encrypted to a classical
+  X25519 age key (the biggest real exposure: archives kept up to a year
+  are what someone would record now to decrypt later), and two waiting
+  on Fedora's DEFAULT crypto policy, which doesn't yet allow
+  ssh-mldsa44-ed25519 for sshd (only the experimental TEST-PQ module
+  does): the admin key and an ML-DSA host key. `update-crypto-policies
+  --is-applied` isn't used: it compares `state/current` with the whole
+  config file, comments included, so it reports "NOT applied" on a stock
+  box; `--check` regenerates the policy and compares the real files.
+- **Next:** govulncheck and `npm audit` as checks over the inventory
+  (Jason chose the two ecosystem tools over osv-scanner); RPMs aren't
+  matched, since the image is rebuilt daily and a stale one alerts.

@@ -1,0 +1,49 @@
+#!/bin/bash
+# title: Certificate keys are strong enough
+# ref: https://ismywebsitepostquantum.vercel.app/methodology
+# The certificate Caddy serves and the CAs above it. Chrome plans to stop
+# trusting ECDSA P-256 CA keys on 2027-03-15; P-256 leaf keys are the
+# weakest still accepted. P-384, RSA 3072+ or ML-DSA pass.
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+host=$(tls_host)
+# One "depth<TAB>key" line per certificate, from lines like
+#  0 s:CN=ping.example.org
+#    a:PKEY: EC, (prime256v1); sigalg: ecdsa-with-SHA384
+chain=$(tls_probe -showcerts | awk '
+  /^ *[0-9]+ s:/ { d = $1 }
+  /^ *a:PKEY:/ { sub(/^ *a:PKEY: */, ""); sub(/;.*/, ""); print d "\t" $0 }')
+if [ -z "$chain" ]; then
+  bad "couldn't read the certificate chain Caddy serves for $host"
+  exit 0
+fi
+name() {
+  case "$1" in
+    *prime256v1*|*P-256*) echo P-256 ;;
+    *secp384r1*|*P-384*) echo P-384 ;;
+    *secp521r1*|*P-521*) echo P-521 ;;
+    RSA*) echo "RSA-$(grep -oE '[0-9]+' <<< "$1" | head -1)" ;;
+    *ML-DSA*|*MLDSA*|*mldsa*) echo ML-DSA ;;
+    *) echo "$1" ;;
+  esac
+}
+weak=0
+while IFS=$'\t' read -r depth key; do
+  k=$(name "$key")
+  if [ "$depth" = 0 ]; then
+    case "$k" in
+      P-384|P-521|ML-DSA) ok "the certificate for $host has a $k key" ;;
+      RSA-*) if [ "${k#RSA-}" -ge 3072 ]; then ok "the certificate for $host has a $k key"
+             else warn "the certificate for $host has a $k key; use RSA 3072+ or P-384"; fi ;;
+      P-256) warn "the certificate for $host has a P-256 key; Caddy can issue P-384 (key_type p384)" ;;
+      *) warn "the certificate for $host has an unrecognized key: $key" ;;
+    esac
+    continue
+  fi
+  case "$k" in
+    P-256) weak=1; warn "a CA in the chain for $host has a P-256 key, which Chrome stops trusting [by 2027-03-15]" ;;
+    RSA-*) if [ "${k#RSA-}" -lt 3072 ]; then weak=1; warn "a CA in the chain for $host has a $k key"; fi ;;
+  esac
+done <<< "$chain"
+[ "$weak" = 0 ] && ok "the CAs in the chain for $host use $(awk -F'\t' '$1 > 0 { print $2 }' <<< "$chain" | while read -r k; do name "$k"; done | sort -u | paste -sd, -) keys"
+exit 0

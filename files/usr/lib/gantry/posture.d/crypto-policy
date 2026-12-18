@@ -1,0 +1,23 @@
+#!/bin/bash
+# title: System crypto policy
+# ref: https://docs.fedoraproject.org/en-US/quick-docs/crypto-policies/
+# Fedora's system-wide policy sets what OpenSSL and OpenSSH allow. DEFAULT
+# (or FUTURE) is expected; LEGACY or the NO-PQ module would weaken the
+# box. --check regenerates the policy and compares it with the files the
+# programs read (--is-applied isn't used: it compares state/current with
+# the whole config file, comments included, so it fails on a stock box).
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+p=$(update-crypto-policies --show 2>/dev/null)
+case "$p" in
+  "") bad "couldn't read the system crypto policy" ;;
+  LEGACY*) bad "the system crypto policy is $p" ;;
+  *NO-PQ*) warn "the system crypto policy is $p, which turns off post-quantum algorithms" ;;
+  *) ok "the system crypto policy is $p" ;;
+esac
+if update-crypto-policies --check >/dev/null 2>&1; then
+  ok "the files programs read match the policy"
+else
+  warn "the files programs read don't match the system crypto policy (update-crypto-policies --check)"
+fi
+exit 0

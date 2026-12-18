@@ -415,6 +415,16 @@ Each night the box writes one age-encrypted tar.gz of its state and uploads it t
 - **Proof:** a documented restore drill ([docs/restore.md](restore.md): download, `age -d`, untar into a VM or scratch directory, start an experiment from it) is part of acceptance.
 - **Failures** raise an alert through the same path as host update failures.
 
+## Security posture
+
+The drift check asks whether the box still matches its image. The posture check asks whether the image and the box are safe given what's known today, an answer that can change with nothing changing on the box: a new advisory, a CA losing trust, weak cryptography (D85).
+
+- **Inventory:** each run works out the box's software supply chain with the tools it already has and writes it to `/var/lib/gantry/posture/inventory.json`: os-release, every RPM (`rpm -qa`), the image's toolchains (`toolchains.txt`), the Go modules inside `launch` (its build info), and each deployed experiment's commit, lockfiles and Go binaries. Nothing is stored between runs; a standard SBOM can come later if a scanner needs one.
+- **Checks:** small executables in `/usr/lib/gantry/posture.d`, one file per check, named by what they check. Each has `# title:` and `# ref:` comments, reads the inventory (`$GANTRY_INVENTORY`) and host.toml or probes the box read-only, prints `ok`, `warn` or `FAIL` lines, and exits 0. Adding a check is adding a file in a PR. The first eight cover post-quantum and TLS posture: the TLS key exchange, certificate keys, TLS versions, the SSH key exchange, host keys and admin keys, the backup encryption key and the system crypto policy.
+- **Warnings become failures.** A warning shows on the status page, not as an issue. It fails on the date the check gives (`[by YYYY-MM-DD]`), or 90 days after it was first seen, unless the check says it's waiting on something outside the box (`[waiting: ...]`, e.g. Fedora's crypto policy allowing ML-DSA SSH keys); its clock starts when that changes.
+- **Runs:** `gantry-posture.timer`, daily and 20 minutes after boot, starts `gantry-posture.service` (`launch posture --run`, root, read-only except its own directory). A failure fails the unit, so the usual alert path opens an issue and the next clean run closes it. `sudo launch posture` runs it now.
+- **Later:** known vulnerabilities in experiments and `launch` (govulncheck for Go, `npm audit` for Node), as checks that read the inventory's lockfiles and binaries. RPMs aren't matched: the image is rebuilt daily from Fedora's updates, and a stale image already alerts.
+
 ## CI workflows
 
 Five workflows, plus the manual `signature-test.yml` (D41). Scheduled runs fail silently by default, so every failure opens or updates a GitHub issue.
@@ -473,7 +483,7 @@ Every failure becomes a GitHub issue on the OS repo that closes itself on recove
 
 ### Alerts
 
-- **One path for everything.** A drop-in gives every unit that matters `OnFailure=alert@%n.service`: `bootc-fetch-apply-updates`, ostree-boot-complete, `launch-sync`, every `launch@<name>`, the build units, `backup`, and the drift check. `alert@` collects the unit name and exit status, and a link to the unit's logs in the log viewer at its last line, and calls the GitHub API. The repo, and so the issue, is public, so no log lines go into it (D80; originally the last 50 journal lines).
+- **One path for everything.** A drop-in gives every unit that matters `OnFailure=alert@%n.service`: `bootc-fetch-apply-updates`, ostree-boot-complete, `launch-sync`, every `launch@<name>`, the build units, `backup`, the drift check and the posture check. `alert@` collects the unit name and exit status, and a link to the unit's logs in the log viewer at its last line, and calls the GitHub API. The repo, and so the issue, is public, so no log lines go into it (D80; originally the last 50 journal lines).
 - **Token:** a fine-grained token limited to the OS repo, with Issues: write, Variables: write (heartbeat) and Actions: write (re-enabling disabled schedules) only. It's a host secret, named in `host.toml` under `[alerts]`.
 - **Deduplication:** issue titles are stable, e.g. `[<hostname>] launch@weather-viz failed`, and carry an `alert` label. If a matching issue is open, a repeat failure adds a comment instead, at most one per unit per hour, so a crash loop can't flood the inbox.
 - **Auto-close:** a matching `OnSuccess=` hook closes the open issue with a "recovered" comment the next time the unit succeeds. Open `alert` issues always reflect what is broken right now.

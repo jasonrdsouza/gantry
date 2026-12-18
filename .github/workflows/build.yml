@@ -50,7 +50,7 @@ jobs:
         run: |
           shellcheck --version | head -2
           shellcheck -x -S warning -P files/usr/libexec/gantry \
-            files/usr/libexec/gantry/* files/usr/bin/gantry-* scripts/*.sh scripts/ci/*.sh experiments/site/*.sh
+            files/usr/libexec/gantry/* files/usr/lib/gantry/posture.d/* files/usr/bin/gantry-* scripts/*.sh scripts/ci/*.sh experiments/site/*.sh
 
       - name: Site checks (brand copies, local links)
         run: scripts/ci/site-check.sh

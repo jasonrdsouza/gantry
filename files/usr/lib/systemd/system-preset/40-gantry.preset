@@ -11,6 +11,7 @@ enable launch-sync.timer
 enable launch-status.timer
 enable backup.timer
 enable drift-check.timer
+enable gantry-posture.timer
 # The log viewer's journal server, on a socket only Caddy can open (D79).
 enable systemd-journal-gatewayd.socket
 

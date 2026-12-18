@@ -103,7 +103,7 @@ h2 { font-size: clamp(1.6rem, 3.2vw, 2.1rem); letter-spacing: -.025em; line-heig
 .why .ref { display: inline-block; margin-top: .35rem; font-size: .85rem; }
 
 /* more + who */
-.more { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1.25rem; }
+.more { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1.25rem; }
 .more a { display: block; text-decoration: none; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1.25rem 1.4rem; }
 .more a:hover { border-color: var(--orange); color: inherit; }
 .more b { font-size: 1.1rem; font-weight: 600; }
@@ -294,3 +294,8 @@ footer .wrap { display: flex; justify-content: space-between; gap: 1rem; flex-wr
 .bk-chip.on text { fill: #fff; }
 .bk-flow { fill: var(--orange); }
 .bk-done { fill: var(--orange); font-size: 12px; font-weight: 600; text-anchor: middle; }
+/* security page: the post-quantum cards' states */
+.box .when.pq-ok { color: var(--ink); }
+.box .when.pq-wait { color: var(--muted); }
+/* four items: one row of four, two of two, or one column */
+.cols.four { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1.5rem 2rem; }

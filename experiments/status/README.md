@@ -20,9 +20,14 @@ Mobile first, one server-rendered page that refreshes itself every minute
    age, any update staged for the next boot, the rollback image, Fedora
    and the kernel.
 3. **Alerts:** the GitHub issues the box has open.
-4. **Experiments:** health, access, deployed commit and when, restarts,
+4. **Security posture (D85):** how many posture checks pass, and each
+   warning or failure with when it fails (or what it's waiting for) and a
+   link to why. Failures, warnings due within 14 days and a report over 3
+   days old reach the verdict; the posture unit's alert counts with them,
+   not separately.
+5. **Experiments:** health, access, deployed commit and when, restarts,
    memory against its limit, and the problem with the command to run.
-5. **Activity:** deploys, rollbacks, failed builds, removals, boots and
+6. **Activity:** deploys, rollbacks, failed builds, removals, boots and
    image updates, newest first.
 
 The judgement (thresholds, what counts as a problem) is in `view()` in

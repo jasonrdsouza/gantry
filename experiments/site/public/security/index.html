@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security · gantry</title>
+<meta name="description" content="How gantry keeps a box secure: a signed, known supply chain, sandboxed experiments, secrets that stay put, and posture checks that run every day.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/SpaceGrotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="/">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M46.14 17.86A20 20 0 1 0 52 32H40" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="29" cy="32" r="5" fill="var(--orange)"/></svg>
+      gantry
+    </a>
+    <nav aria-label="Site">
+      <a href="/">Overview</a>
+      <a href="/launch/">launch</a>
+      <a href="/built-in/">Built in</a>
+      <a href="/security/" aria-current="page">Security</a>
+      <a href="https://github.com/jasonrdsouza/gantry">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero short">
+  <div class="wrap">
+    <div>
+      <div class="eyebrow">Security</div>
+      <h1>Know what's on the box, and check it every day.</h1>
+      <p class="lede">gantry's security rests on two things. Everything on the box comes from somewhere you can name: a signed image and experiments built from their own repos. And every day, the box checks itself against what's known today, because a box that hasn't changed can still become unsafe when an advisory comes out.</p>
+    </div>
+  </div>
+</div>
+
+<main>
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Supply chain</div>
+    <h2>Every piece has a known source</h2>
+    <p class="intro">The box runs nothing it didn't get from git, Fedora or a signed image, and it can list all of it.</p>
+    <div class="cols four">
+      <div><h3>A signed image, or nothing</h3><p>CI builds the OS image daily from Fedora's packages and signs it. Once installed, the box refuses any update without that signature.</p></div>
+      <div><h3>Toolchains in the image</h3><p>Go and Node come with the image at pinned versions, and a bot opens a pull request when a new one is out. Every experiment builds with them.</p></div>
+      <div><h3>Experiments built on the box</h3><p>Each experiment is built from its repo at a known commit, against its own lockfile, in a sandbox. There's no registry to trust and no binary from elsewhere.</p></div>
+      <div><h3>An inventory, every day</h3><p>The box writes down its whole supply chain: every package, the toolchains, the Go modules inside its own tools, and each experiment's commit, lockfiles and programs. It's one JSON file, readable with <code>jq</code>.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap feature">
+    <div class="text">
+      <div class="eyebrow">Posture checks</div>
+      <h2>A daily check against what's known today</h2>
+      <p>The drift check asks whether the box still matches its image. The posture check asks a different question: is the box safe, given what's known today? Its answer can change with nothing changing on the box, when an advisory comes out or a certificate authority loses trust.</p>
+      <p>Each check is one small program in a folder on the box. It reads the inventory or probes the box, read-only, and prints <code>ok</code>, <code>warn</code> or <code>FAIL</code>. Adding a check means adding a file in a pull request.</p>
+      <ul class="facts">
+        <li><b>Failures open an issue,</b> like any other failure on the box, and the next clean run closes it.</li>
+        <li><b>Warnings show on the status page,</b> and can't be ignored for ever: each one fails on its date, or 90 days after it first appeared.</li>
+        <li><b>Some warnings wait on the world.</b> When the fix depends on something outside the box, like Fedora allowing a new key type, the warning says what it's waiting for, and its clock starts when that changes.</li>
+      </ul>
+    </div>
+    <div>
+      <div class="term"><div class="bar">on the box</div>
+<pre><span class="c">$ sudo launch posture</span>
+warn backup-encryption: backups are encrypted to a
+  classical X25519 age key (fails from 2027-03-18)
+warn ssh-admin-keys: admin keys are classical
+  (waiting: Fedora's crypto policy allowing
+  ssh-mldsa44-ed25519 keys)
+warn tls-certificates: the certificate for
+  ping.yourdomain has a P-256 key
+  (fails from 2027-03-18)
+posture: 8 checks, 4 passing, 4 warnings, 0 failures</pre>
+      </div>
+      <p class="caption">From a gantry box on 2026-12-18, shortened.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Post-quantum</div>
+    <h2>Where a gantry box stands</h2>
+    <p class="intro">The first checks follow the push toward post-quantum cryptography: data recorded today shouldn't be readable by a quantum computer later. This is what they found on a gantry box running Fedora 45 in December 2026.</p>
+    <div class="grid3">
+      <div class="box"><h3>TLS key exchange</h3><p class="when pq-ok">Post-quantum</p><p>Caddy negotiates the hybrid X25519MLKEM768 with any browser that offers it, and refuses TLS 1.0 and 1.1.</p></div>
+      <div class="box"><h3>SSH key exchange</h3><p class="when pq-ok">Post-quantum</p><p>OpenSSH prefers mlkem768x25519-sha256, and offers no SHA-1 key exchange.</p></div>
+      <div class="box"><h3>Certificate authorities</h3><p class="when pq-ok">P-384</p><p>Let's Encrypt's chain uses P-384 keys, so Chrome's March 2027 distrust of P-256 CAs doesn't affect it. The check would warn if that changed.</p></div>
+      <div class="box"><h3>The certificate's own key</h3><p class="when">Warning</p><p>Caddy issues P-256 keys by default. P-384 is one setting away.</p></div>
+      <div class="box"><h3>Backups</h3><p class="when">Warning, until you switch</p><p>Archives sit in the bucket for up to a year, which is exactly what someone would record now to decrypt later. age makes hybrid post-quantum keys, and gantry accepts one in place of the classical key.</p></div>
+      <div class="box"><h3>SSH keys</h3><p class="when pq-wait">Waiting on Fedora</p><p>OpenSSH 10.6 supports ML-DSA keys, but Fedora's default crypto policy doesn't allow them for the server yet. The checks start their clocks when it does.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Defense in depth</div>
+    <h2>What else stands in the way</h2>
+    <div class="cols four">
+      <div><h3>Three open ports</h3><p>The firewall allows HTTP and HTTPS from anywhere and SSH only from the addresses in <code>host.toml</code>. A nightly check catches anything else listening.</p></div>
+      <div><h3>Experiments in a sandbox</h3><p>Each one runs as its own user, can write only to its own data, sees no home directories, and listens only on loopback. <a href="/launch/">More on the launch page.</a></p></div>
+      <div><h3>Secrets stay put</h3><p>Secrets never go in git, the image or a build. They live in one root-only folder on the box, where you place them, and a check alerts when one is missing.</p></div>
+      <div><h3>Nothing changed by hand</h3><p>The OS files are read-only, and the drift check reports anything on the box that differs from the image, every night.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">More</div>
+    <h2>Look closer</h2>
+    <div class="more">
+      <a href="/"><b>Overview</b><span>What gantry is, why it exists, and the tenets behind it.</span></a>
+      <a href="/launch/"><b>launch</b><span>The experiment tool: the manifest, the sandbox, builds on the box, rollbacks.</span></a>
+      <a href="/built-in/"><b>Built in</b><span>The status page, alerts, logs, backups and the checks that run by themselves.</span></a>
+      <a href="https://github.com/jasonrdsouza/gantry"><b>The repo</b><span>Every check, and how to write your own.</span></a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>gantry · <span id="year">2026</span></span>
+    <script>document.getElementById("year").textContent = new Date().getFullYear();</script>
+    <span>Made by <a href="https://jasondsouza.org/">Jason Dsouza</a></span>
+  </div>
+</footer>
+<script src="/motion.js" defer></script>
+</body>
+</html>
