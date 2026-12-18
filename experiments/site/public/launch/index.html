@@ -50,17 +50,25 @@ secrets = ["api-key"]</pre>
 </div>
 
 <main>
+<div class="liftoff-band">
+  <figure class="liftoff">
+    <svg viewBox="0 0 600 380" role="img" aria-label="Seen from above, the gantry mark is a launch tower: its ring is the tower's top, its bar is the arm, and its orange dot is the nose of a rocket. The view tilts to show the rocket standing in the tower, and it lifts off."><g class="lo-scene"></g></svg>
+    <button class="lo-replay" type="button" hidden>Replay</button>
+  </figure>
+</div>
+
 <section>
   <div class="wrap">
     <div class="eyebrow">Lifecycle</div>
     <h2>From one command to always up to date</h2>
     <p class="intro">Adding an experiment is the only manual step. Everything after it happens on the box, every 10 minutes.</p>
-    <ol class="steps">
-      <li><b>Add it once</b><span><code>launch add</code> puts an entry in the box's <code>host.toml</code> naming the repo, the folder and the branch, and opens a pull request that merges itself once CI passes.</span></li>
-      <li><b>The box notices changes</b><span>Each sync fetches the repo and compares the folder's git tree with what's deployed. Commits elsewhere in the repo don't trigger anything.</span></li>
-      <li><b>It builds to the side</b><span>The new version is built in its own directory, in a sandbox, while the current version keeps serving.</span></li>
-      <li><b>It swaps and checks</b><span>Only after a good build does the new release start. If it doesn't pass its health check, the previous release goes back.</span></li>
-      <li><b>It serves it</b><span>Caddy routes <code>name.yourdomain</code> to it over HTTPS, behind a password unless the box's config makes it public.</span></li>
+    <ol class="flow">
+      <li class="flow-loop" aria-hidden="true"><span>every 10 minutes</span></li>
+      <li><i>1</i><b>Add it once</b><span><code>launch add</code> puts an entry in the box's <code>host.toml</code> naming the repo, the folder and the branch, and opens a pull request that merges itself once CI passes.</span></li>
+      <li><i>2</i><b>The box notices changes</b><span>Each sync fetches the repo and compares the folder's git tree with what's deployed. Commits elsewhere in the repo don't trigger anything.</span></li>
+      <li><i>3</i><b>It builds to the side</b><span>The new version is built in its own directory, in a sandbox, while the current version keeps serving.</span></li>
+      <li><i>4</i><b>It swaps and checks</b><span>Only after a good build does the new release start. If it doesn't pass its health check, the previous release goes back.</span></li>
+      <li><i>5</i><b>It serves it</b><span>Caddy routes <code>name.yourdomain</code> to it over HTTPS, behind a password unless the box's config makes it public.</span></li>
     </ol>
     <p class="note"><b>When something goes wrong,</b> whatever was running keeps running, and launch opens a GitHub issue that names the experiment and the problem. The issue closes itself once a later sync succeeds.</p>
   </div>
@@ -174,5 +182,6 @@ sudo launch rollback weather</pre></div>
     <span>Made by <a href="https://jasondsouza.org/">Jason Dsouza</a></span>
   </div>
 </footer>
+<script src="/motion.js" defer></script>
 </body>
 </html>

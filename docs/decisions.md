@@ -2042,3 +2042,28 @@ path that just proved slower than the alternative. Rebuild plus `launch
 restore` took about an hour and needed no console timing. The README's
 recovery table now says so.
 
+
+### D84. The site gets pictures: four animations and a diagram, in one small script
+
+The site (D76) was all text and cards. Shaped with Jason over several
+previews (2026-12-17), each page now has pictures of what it describes:
+
+- **Overview:** a diagram of the two tracks (Fedora → Actions → GHCR →
+  the box; you → the experiment repo → the box → Caddy; the box → Issues
+  → you), with pulses moving along them.
+- **launch:** the liftoff, a small 3D scene drawn into SVG each frame.
+  From straight above it is the mark; the view tilts to show the ring as
+  the top of a launch tower, the bar as its arm and the dot as the nose
+  of a rocket, which lifts off. The lifecycle is now one row of steps
+  with a loop from step 5 back to 2, lit in turn.
+- **Built in:** a 24-hour dial of the checks (with the example
+  `host.toml`'s times), and the backup cycle: nightly archives into the
+  bucket, then a restore through the laptop. The sections are reordered
+  (checks first) and alternate sides.
+
+This deviates from D76's "the one script on each page sets the footer's
+year". The animations live in `public/motion.js`: plain JavaScript, no
+library, no build step, loaded with `defer`. Without it, or with reduced
+motion, every picture is still and complete, so the script adds motion
+and never content. The diagram's pulses are SVG animations the script
+only pauses.

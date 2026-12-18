@@ -87,6 +87,69 @@ public = false</pre>
     <div class="eyebrow">How</div>
     <h2>Two tracks that keep themselves current</h2>
     <p class="intro">Changes reach the box along one of two paths. The OS updates itself from upstream, so security fixes arrive without anyone lifting a finger. Experiments update whenever you push, so the box works like a hosting platform you deploy to with <code>git push</code>, except that it's yours.</p>
+    <figure class="tracks-figure">
+<svg class="tracks-fig wide" viewBox="0 0 960 420" role="img" aria-labelledby="tf-w">
+<title id="tf-w">The OS track: Fedora updates go to GitHub Actions, which builds, tests and signs the image daily and publishes it to GHCR; the box fetches it in its nightly window. The experiment track: you push to an experiment repo and the box picks it up within 10 minutes, builds it in a sandbox and Caddy serves it over HTTPS. When something breaks, the box opens a GitHub issue, which emails you.</title>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ahd"/></marker></defs>
+<path class="ln" d="M160 92H206" marker-end="url(#ah)"/>
+<path class="ln" d="M400 92H476" marker-end="url(#ah)"/>
+<path class="ln" d="M630 92H736" marker-end="url(#ah)"/>
+<path class="ln" d="M160 220H206" marker-end="url(#ah)"/>
+<path class="ln" d="M400 220H736" marker-end="url(#ah)"/>
+<path class="ln dash" d="M720 364H404" marker-end="url(#ah)"/>
+<path class="ln dash" d="M210 348H100Q80 348 80 328V256" marker-end="url(#ah)"/>
+<path class="ln" d="M840 252V312" marker-end="url(#ah)"/>
+<text x="438" y="82" class="lbl" text-anchor="middle" style="font-size:12px">if changed</text>
+<text x="683" y="82" class="lbl" text-anchor="middle" style="font-size:12px">nightly</text>
+<text x="568" y="210" class="lbl" text-anchor="middle" style="font-size:12px">within 10 minutes</text>
+<text x="562" y="354" class="lbl" text-anchor="middle" style="font-size:12px">when something breaks</text>
+<text x="183" y="210" class="lbl" text-anchor="middle" style="font-size:12px">push</text>
+<circle r="5" class="p"><animateMotion dur="5s" begin="0s" repeatCount="indefinite" path="M160 92H740" /></circle>
+<circle r="5" class="p"><animateMotion dur="2.6s" begin="0s" repeatCount="indefinite" path="M160 220H740" /></circle>
+<circle r="5" class="p"><animateMotion dur="2.6s" begin="1.3s" repeatCount="indefinite" path="M160 220H740" /></circle>
+<circle r="5" class="p alert"><animateMotion dur="7s" begin="0s" repeatCount="indefinite" path="M720 364H210" keyPoints="0;0;1;1" keyTimes="0;0.55;0.9;1" calcMode="linear"/></circle>
+<g class="box"><rect x="720" y="16" width="240" height="388" rx="14"/><text x="840" y="44" class="t" style="font-size:15px">The box</text></g>
+<g class="node"><rect x="0" y="60" width="160" height="64" rx="10"/><text x="80.0" y="89.0" class="t" style="font-size:15px">Fedora</text><text x="80.0" y="107.0" class="s" style="font-size:12.5px">base image + packages</text></g>
+<g class="node"><rect x="210" y="60" width="190" height="64" rx="10"/><text x="305.0" y="89.0" class="t" style="font-size:15px">GitHub Actions</text><text x="305.0" y="107.0" class="s" style="font-size:12.5px">build · test · sign, daily</text></g>
+<g class="node"><rect x="480" y="60" width="150" height="64" rx="10"/><text x="555.0" y="89.0" class="t" style="font-size:15px">GHCR</text><text x="555.0" y="107.0" class="s" style="font-size:12.5px">the signed image</text></g>
+<g class="node"><rect x="0" y="188" width="160" height="64" rx="10"/><text x="80.0" y="217.0" class="t" style="font-size:15px">You</text><text x="80.0" y="235.0" class="s" style="font-size:12.5px">git push</text></g>
+<g class="node"><rect x="210" y="188" width="190" height="64" rx="10"/><text x="305.0" y="217.0" class="t" style="font-size:15px">Experiment repo</text><text x="305.0" y="235.0" class="s" style="font-size:12.5px">a folder + launch.toml</text></g>
+<g class="node"><rect x="210" y="316" width="190" height="64" rx="10"/><text x="305.0" y="345.0" class="t" style="font-size:15px">GitHub Issues</text><text x="305.0" y="363.0" class="s" style="font-size:12.5px">emails you, closes itself</text></g>
+<g class="node in"><rect x="740" y="60" width="200" height="64" rx="10"/><text x="840.0" y="89.0" class="t" style="font-size:15px">OS image</text><text x="840.0" y="107.0" class="s" style="font-size:12.5px">staged, then reboots</text></g>
+<g class="node in"><rect x="740" y="188" width="200" height="64" rx="10"/><text x="840.0" y="217.0" class="t" style="font-size:15px">Experiments</text><text x="840.0" y="235.0" class="s" style="font-size:12.5px">built in a sandbox</text></g>
+<g class="node in"><rect x="740" y="316" width="200" height="64" rx="10"/><text x="840.0" y="345.0" class="t" style="font-size:15px">Caddy</text><text x="840.0" y="363.0" class="s" style="font-size:12.5px">name.yourdomain, HTTPS</text></g>
+</svg>
+<svg class="tracks-fig tall" viewBox="0 0 360 730" role="img" aria-labelledby="tf-t">
+<title id="tf-t">The OS track: Fedora updates go to GitHub Actions, which builds, tests and signs the image daily and publishes it to GHCR; the box fetches it in its nightly window. The experiment track: you push to an experiment repo and the box picks it up within 10 minutes, builds it in a sandbox and Caddy serves it over HTTPS. When something breaks, the box opens a GitHub issue, which emails you.</title>
+<defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ahd"/></marker></defs>
+<path class="ln" d="M86 70V106" marker-end="url(#ah2)"/>
+<path class="ln" d="M86 170V206" marker-end="url(#ah2)"/>
+<path class="ln" d="M86 270V348" marker-end="url(#ah2)"/>
+<path class="ln" d="M262 70V106" marker-end="url(#ah2)"/>
+<path class="ln" d="M262 170V348" marker-end="url(#ah2)"/>
+<path class="ln" d="M180 486V516" marker-end="url(#ah2)"/>
+<path class="ln dash" d="M180 590V636" marker-end="url(#ah2)"/>
+<path class="ln dash" d="M260 670H350V40H338" marker-end="url(#ah2)"/>
+<text x="94" y="297" class="lbl" text-anchor="start" style="font-size:11.5px">nightly</text>
+<text x="254" y="250" class="lbl" text-anchor="end" style="font-size:11.5px">within</text>
+<text x="254" y="264" class="lbl" text-anchor="end" style="font-size:11.5px">10 min</text>
+<text x="188" y="618" class="lbl" text-anchor="start" style="font-size:11.5px">when something breaks</text>
+<circle r="5" class="p"><animateMotion dur="5s" begin="0s" repeatCount="indefinite" path="M86 70V352" /></circle>
+<circle r="5" class="p"><animateMotion dur="2.6s" begin="0s" repeatCount="indefinite" path="M262 70V352" /></circle>
+<circle r="5" class="p"><animateMotion dur="2.6s" begin="1.3s" repeatCount="indefinite" path="M262 70V352" /></circle>
+<circle r="5" class="p alert"><animateMotion dur="7s" begin="0s" repeatCount="indefinite" path="M180 590V640" keyPoints="0;0;1;1" keyTimes="0;0.55;0.9;1" calcMode="linear"/></circle>
+<g class="box"><rect x="10" y="310" width="330" height="280" rx="14"/><text x="175" y="336" class="t" style="font-size:14px">The box</text></g>
+<g class="node"><rect x="12" y="10" width="148" height="60" rx="10"/><text x="86.0" y="37.0" class="t" style="font-size:14px">Fedora</text><text x="86.0" y="55.0" class="s" style="font-size:11.5px">base image + packages</text></g>
+<g class="node"><rect x="12" y="110" width="148" height="60" rx="10"/><text x="86.0" y="137.0" class="t" style="font-size:14px">GitHub Actions</text><text x="86.0" y="155.0" class="s" style="font-size:11.5px">build · test · sign</text></g>
+<g class="node"><rect x="12" y="210" width="148" height="60" rx="10"/><text x="86.0" y="237.0" class="t" style="font-size:14px">GHCR</text><text x="86.0" y="255.0" class="s" style="font-size:11.5px">the signed image</text></g>
+<g class="node"><rect x="190" y="10" width="144" height="60" rx="10"/><text x="262.0" y="37.0" class="t" style="font-size:14px">You</text><text x="262.0" y="55.0" class="s" style="font-size:11.5px">git push</text></g>
+<g class="node"><rect x="190" y="110" width="144" height="60" rx="10"/><text x="262.0" y="137.0" class="t" style="font-size:14px">Experiment repo</text><text x="262.0" y="155.0" class="s" style="font-size:11.5px">folder + launch.toml</text></g>
+<g class="node in"><rect x="22" y="352" width="144" height="64" rx="10"/><text x="94.0" y="381.0" class="t" style="font-size:14px">OS image</text><text x="94.0" y="399.0" class="s" style="font-size:11.5px">staged, then reboots</text></g>
+<g class="node in"><rect x="186" y="352" width="144" height="64" rx="10"/><text x="258.0" y="381.0" class="t" style="font-size:14px">Experiments</text><text x="258.0" y="399.0" class="s" style="font-size:11.5px">built in a sandbox</text></g>
+<g class="node in"><rect x="90" y="520" width="180" height="56" rx="10"/><text x="180.0" y="545.0" class="t" style="font-size:14px">Caddy</text><text x="180.0" y="563.0" class="s" style="font-size:11.5px">name.yourdomain, HTTPS</text></g>
+<g class="node"><rect x="100" y="640" width="160" height="60" rx="10"/><text x="180.0" y="667.0" class="t" style="font-size:14px">GitHub Issues</text><text x="180.0" y="685.0" class="s" style="font-size:11.5px">emails you</text></g>
+</svg>
+</figure>
     <div class="tracks">
       <div class="track">
         <h3>The OS</h3>
@@ -170,8 +233,8 @@ public = false</pre>
 <section>
   <div class="wrap">
     <div class="eyebrow">Who</div>
-    <h2>Made by Jason Dsouza</h2>
-    <p class="intro who">Designed by <a href="https://jasondsouza.org/">Jason Dsouza</a>, and built by <a href="https://claude.com/">Claude</a>.</p>
+    <h2>Made by <a href="https://jasondsouza.org/">Jason Dsouza</a></h2>
+    <p class="intro who">Built by <a href="https://claude.com/">Claude</a>.</p>
   </div>
 </section>
 </main>
@@ -183,5 +246,6 @@ public = false</pre>
     <span>Made by <a href="https://jasondsouza.org/">Jason Dsouza</a></span>
   </div>
 </footer>
+<script src="/motion.js" defer></script>
 </body>
 </html>
