@@ -7,7 +7,10 @@ as files.
 
 - `public/index.html`, `public/launch/index.html`, `public/built-in/index.html`:
   the three pages, hand-written HTML sharing `public/style.css`. No build
-  step, no framework. The only script sets the footer's year.
+  step, no framework. Each page sets the footer's year inline, and
+  `public/motion.js` runs the animations (D84): the overview's track
+  diagram, the launch liftoff and lifecycle, the built-in dial and backup
+  cycle. Without it, or with reduced motion, each picture is still.
 - **Brand:** the colours and type follow `brand/README.md`. The favicons are
   copies of `brand/`, and the font is the status page's copy of Space
   Grotesk (OFL, `public/fonts/OFL.txt`). A launch build sees only this
@@ -43,6 +46,10 @@ that changes one of these updates the page in the same PR (CLAUDE.md,
 | Alerts: one issue per failure with a link to its logs (no log lines), a comment at most hourly, the offline queue, self-closing | Built in | `launch/internal/alert/`, D43, D51, D80 |
 | Backups: age, write-only credentials, 30 days and a year, restores tested, GCS today; `launch restore` is one command, decrypts on the laptop, streams over SSH | Built in, launch | D62, D63, D71, D82, `docs/acceptance.md` criteria 14 and 17 |
 | The checks and their cadence: updates nightly (alert after 7 days), heartbeat daily, drift nightly, bots daily and weekly, cleanup monthly | Built in | the timers in `files/`, `.github/workflows/`, `host.toml`, D35, D68 |
+| The tracks diagram: what flows from Fedora and from your push to the box, and alerts back to you | Overview | the same sources as the two tracks, D43 |
+| The lifecycle loop: step 1 once, steps 2 to 5 every sync | launch | `host.toml` `[launch] sync_interval`, D50 |
+| The day dial's times: checks in the midnight hour (random within it), backup 03:30, image build ~04:20, reboot window 5 to 7am, toolchain check ~05:45, heartbeat watch every 6 hours, sync every 10 minutes | Built in | `host.toml` (`reboot_window`, `[backup] schedule`, `[drift] schedule`), the timers in `files/usr/lib/systemd/system/`, the crons in `.github/workflows/` |
+| The backup picture: archives locked on the box, write-only bucket, kept 30 days, restored through the laptop over SSH | Built in | D62, D63, D71, D82 |
 | Caddy's error page | Built in | `files/usr/share/gantry/www/error.html`, D72 |
 | The log viewer: journal filters, links to a line, follow, only Caddy can reach the journal | Built in, launch | `files/usr/share/gantry/logs/`, `render/services.go` (the `logs.` site), D79 |
 
