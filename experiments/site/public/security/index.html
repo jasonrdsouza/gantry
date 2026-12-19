@@ -209,7 +209,7 @@
     <div class="text">
       <div class="eyebrow">Posture checks</div>
       <h2>A guard against new threats</h2>
-      <p>Defaults that were safe at install don't stay safe for ever. An algorithm weakens, a certificate authority loses trust, a release reaches its end of life. None of that changes anything on the box, so no update or drift check would notice. The posture check does.</p>
+      <p>Defaults that were safe at install don't stay safe for ever. A vulnerability is found in a library, an algorithm weakens, a certificate authority loses trust, a release reaches its end of life. None of that changes anything on the box, so no update or drift check would notice. The posture check does.</p>
       <ul class="facts">
         <li><b>Failures open an issue,</b> like any other failure on the box, and the next clean run closes it.</li>
         <li><b>Warnings come with a deadline.</b> They show on the status page and fail on their date, or 90 days after they first appear, so none can be ignored for ever.</li>
@@ -230,7 +230,7 @@ posture: 13 checks, 8 passing, 11 warnings, 0 failures</pre>
       <p class="caption">From a gantry box in December 2026, shortened.</p>
         <div class="even2 vs">
           <div class="box"><h3>Drift check</h3><p class="when">Has the box changed?</p><p>Compares the box with what git declares, every night. Anything that differs is reported.</p></div>
-          <div class="box"><h3>Posture check</h3><p class="when">Has the world changed?</p><p>Checks the box against what's known today, every day: its cryptography, who it trusts, and how old its software is.</p></div>
+          <div class="box"><h3>Posture check</h3><p class="when">Has the world changed?</p><p>Checks the box against what's known today, every day: known vulnerabilities in what it runs, its cryptography, who it trusts, and how old its software is.</p></div>
         </div>
     </div>
   </div>

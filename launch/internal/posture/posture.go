@@ -13,7 +13,7 @@
 //     becomes a failure) or `[waiting: <what>]` (nothing to do until that
 //     happens, so no clock runs). Other output is ignored; stderr goes to
 //     the journal.
-//   - It exits 0. A non-zero exit, a timeout, or no finding at all is a
+//   - It exits 0. A non-zero exit, a timeout (Timeout), or no finding at all is a
 //     failure of the check itself.
 //   - It reads the inventory ($GANTRY_INVENTORY) and host.toml
 //     ($GANTRY_HOST_CONFIG), or probes the box read-only.
@@ -51,8 +51,9 @@ const (
 	SeenFile      = "seen.json"
 	// Grace is how long a warning without a date stays a warning.
 	Grace = 90 * 24 * time.Hour
-	// Timeout bounds one check.
-	Timeout = 2 * time.Minute
+	// Timeout bounds one check. The vulnerability checks call out to the
+	// network once per lockfile or program (D90).
+	Timeout = 5 * time.Minute
 )
 
 // Levels in the report. Checks print FAIL in capitals, like the drift

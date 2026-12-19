@@ -137,8 +137,11 @@ Once a day, `gantry-posture` works out the box's inventory (packages,
 toolchains, what `launch` and each experiment are built from) into
 `/var/lib/gantry/posture/inventory.json`, then runs each check in
 `/usr/lib/gantry/posture.d` (D85). The status page's Security posture
-card lists what they found. Drift asks whether the box has diverged
-from its declared config; posture asks whether what counts as safe has
+card lists what they found, and `/posture` on the status page shows every
+check and the inventory. Among the checks, `npm-audit` and `govulncheck`
+match experiments' npm lockfiles and every Go program against the known
+advisory databases (D90). Drift asks whether the box has diverged from
+its declared config; posture asks whether what counts as safe has
 changed, with nothing on the box changing. A warning becomes a failure on its date, or
 90 days after it first appeared, unless it's waiting on something outside
 the box; a failure opens an alert issue. To add a check, add an

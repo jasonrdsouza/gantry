@@ -53,6 +53,7 @@ WORKDIR /src/launch
 RUN go vet ./... && go test ./... \
  && go build -trimpath -ldflags "-s -w -X main.version=${IMAGE_VERSION}" -o /out/launch . \
  && go build -trimpath -ldflags "-s -w" -o /out/gantry-alert ./cmd/gantry-alert \
+ && go build -trimpath -ldflags "-s -w" -o /out/govulncheck golang.org/x/vuln/cmd/govulncheck \
  && /out/launch validate /src/host.toml \
  && /out/launch host-config /src/host.toml > /out/host.toml \
  && /out/launch render-image /src/host.toml /out/rootfs
@@ -102,6 +103,9 @@ COPY files/ /
 COPY --from=launch /out/launch /usr/bin/launch
 # Alerts are Go, with tests against a fake GitHub (D39); same path the units use.
 COPY --from=launch /out/gantry-alert /usr/libexec/gantry/alert
+# The posture check's Go vulnerability scanner, a tool dependency in
+# launch/go.mod so Dependabot moves it (D90).
+COPY --from=launch /out/govulncheck /usr/libexec/gantry/govulncheck
 COPY --from=launch /out/host.toml /usr/share/gantry/host.toml
 # Config rendered from host.toml: hostname, timezone, admin user, sshd,
 # sudo. See launch/internal/render/testdata/image/ for what it looks like.
