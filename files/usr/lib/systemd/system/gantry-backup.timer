@@ -1,5 +1,5 @@
-# Starts backup.service nightly. The time comes from host.toml ([backup]
-# schedule), in a rendered drop-in (backup.timer.d/gantry-schedule.conf),
+# Starts gantry-backup.service nightly. The time comes from host.toml ([backup]
+# schedule), in a rendered drop-in (gantry-backup.timer.d/gantry-schedule.conf),
 # in the box's local time zone. Persistent: a night the box was off runs
 # at the next boot.
 [Unit]

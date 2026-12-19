@@ -1,0 +1,25 @@
+#!/bin/bash
+# title: Fedora is still supported
+# ref: https://docs.fedoraproject.org/en-US/releases/eol/
+# A Fedora release gets updates for about 13 months; after that the
+# daily image rebuild keeps rebuilding the same unpatched packages.
+# fedora-version-check opens the bump PR when a new release is out; this
+# warns 90 days before the base image's end of life (SUPPORT_END in
+# os-release) and fails from that date if the bump hasn't been merged.
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+osr() { awk -F= -v k="$1" '$1 == k { gsub(/"/, "", $2); print $2 }' /usr/lib/os-release; }
+ver=$(osr VERSION_ID) end=$(osr SUPPORT_END)
+if [ -z "$end" ] || ! e=$(date -d "$end" +%s 2>/dev/null); then
+  warn "os-release gives no end-of-life date (SUPPORT_END) for Fedora $ver"
+  exit 0
+fi
+left=$(( (e - $(date +%s)) / 86400 ))
+if [ "$left" -le 0 ]; then
+  bad "Fedora $ver reached end of life on $end; merge fedora-version-check's bump PR"
+elif [ "$left" -le 90 ]; then
+  warn "Fedora $ver reaches end of life on $end; merge fedora-version-check's bump PR [by $end]"
+else
+  ok "Fedora $ver is supported until $end"
+fi
+exit 0

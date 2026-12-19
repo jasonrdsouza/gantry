@@ -36,6 +36,29 @@ func TestValid(t *testing.T) {
 	}
 }
 
+// Post-quantum keys are accepted (D85): an ML-DSA admin key (OpenSSH
+// 10.6) and a hybrid ML-KEM age recipient (age-keygen -pq).
+func TestPostQuantumKeys(t *testing.T) {
+	base := load(t)
+	pub, err := os.ReadFile("testdata/mldsa44.pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ed := `"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJmOTMA9nBu8bPJFNN8u5QYs5C8Ue2xxVsm6BXSH8TYf test@example"`
+	pq := "age1pq1" + strings.Repeat("q", 1952)
+	toml := strings.Replace(base, ed, `"`+strings.TrimSpace(string(pub))+`"`, 1)
+	toml = strings.Replace(toml, `age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p`, pq, 1)
+	if toml == base || !strings.Contains(toml, "ssh-mldsa44-ed25519") || !strings.Contains(toml, pq) {
+		t.Fatal("test setup: keys not substituted")
+	}
+	if _, err := Parse([]byte(toml)); err != nil {
+		t.Fatalf("post-quantum keys rejected:\n%v", err)
+	}
+	if _, err := Parse([]byte(strings.Replace(base, `age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p`, "age1pq1short", 1))); err == nil {
+		t.Fatal("a truncated post-quantum recipient was accepted")
+	}
+}
+
 func TestInvalid(t *testing.T) {
 	cases := []struct {
 		name, old, new, want string

@@ -11,8 +11,8 @@
 Description=launch: sync experiments with host.toml on main
 Wants=network-online.target
 After=network-online.target caddy.service
-OnFailure=alert@%n.service
-OnSuccess=recover@%n.service
+OnFailure=gantry-alert@%n.service
+OnSuccess=gantry-recover@%n.service
 
 [Service]
 Type=oneshot

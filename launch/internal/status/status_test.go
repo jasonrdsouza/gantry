@@ -1,6 +1,7 @@
 package status
 
 import (
+	"github.com/jasonrdsouza/gantry/launch/internal/posture"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -134,5 +135,31 @@ func TestWriteMotd(t *testing.T) {
 	}
 	if st, _ := os.Stat(path); st.Mode().Perm() != 0o644 {
 		t.Errorf("mode %v", st.Mode())
+	}
+}
+
+func TestReadPosture(t *testing.T) {
+	dir := t.TempDir()
+	if readPosture(filepath.Join(dir, "report.json")) != nil {
+		t.Fatal("no report should mean no posture")
+	}
+	by := time.Date(2027, 3, 15, 0, 0, 0, 0, time.UTC)
+	r := posture.Report{Generated: by.Add(-24 * time.Hour), OK: 1, Warn: 1, Fail: 1, Checks: []posture.Check{
+		{ID: "a", Title: "A", Findings: []posture.Finding{{Level: posture.OK, Text: "fine"}}},
+		{ID: "b", Title: "B", Ref: "https://example.org", Findings: []posture.Finding{{Level: posture.Warn, Text: "soon", By: by}}},
+		{ID: "c", Title: "C", Error: "timed out after 2m0s"},
+	}}
+	if err := posture.WriteJSON(filepath.Join(dir, "report.json"), r); err != nil {
+		t.Fatal(err)
+	}
+	p := readPosture(filepath.Join(dir, "report.json"))
+	if p == nil || p.Checks != 3 || p.OK != 1 || p.Warn != 1 || p.Fail != 1 || len(p.Findings) != 2 {
+		t.Fatalf("summary: %+v", p)
+	}
+	if f := p.Findings[0]; f.Check != "b" || f.Level != "warn" || !f.By.Equal(by) || f.Ref != "https://example.org" {
+		t.Errorf("warning: %+v", f)
+	}
+	if f := p.Findings[1]; f.Check != "c" || f.Level != "fail" || f.Text != "the check timed out after 2m0s" {
+		t.Errorf("a broken check: %+v", f)
 	}
 }

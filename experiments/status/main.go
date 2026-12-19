@@ -15,16 +15,18 @@ import (
 	"html/template"
 	"io/fs"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 )
 
-//go:embed page.html
+//go:embed page.html posture.html style.html
 var files embed.FS
 
 // static is the brand kit's icons (copies of brand/, checked by
@@ -33,14 +35,19 @@ var files embed.FS
 //go:embed static
 var staticFiles embed.FS
 
-var page = template.Must(template.New("page.html").Funcs(template.FuncMap{
+var funcs = template.FuncMap{
 	"ago":    ago,
 	"bytes":  humanBytes,
 	"kernel": kernelVersion,
 	"short":  func(s string) string { return s[:min(len(s), 7)] },
 	"logs":   logsLink,
 	"isUnit": func(key string) bool { return strings.HasSuffix(key, ".service") },
-}).ParseFS(files, "page.html"))
+}
+
+var (
+	page      = template.Must(template.New("page.html").Funcs(funcs).ParseFS(files, "page.html", "style.html"))
+	posturePg = template.Must(template.New("posture.html").Funcs(funcs).ParseFS(files, "posture.html", "style.html"))
+)
 
 // logsLink is the log viewer (D79) filtered to one unit; empty without a
 // viewer in the status file.
@@ -81,6 +88,28 @@ type Status struct {
 	Alerts      []Alert      `json:"alerts"`
 	Activity    []Event      `json:"activity"`
 	History     *History     `json:"history"`
+	Posture     *Posture     `json:"posture"`
+}
+
+// Posture is the security posture check's summary (D85).
+type Posture struct {
+	Checked  time.Time        `json:"checked"`
+	Checks   int              `json:"checks"`
+	OK       int              `json:"ok"`
+	Warn     int              `json:"warn"`
+	Fail     int              `json:"fail"`
+	Findings []PostureFinding `json:"findings"`
+}
+
+type PostureFinding struct {
+	Check   string    `json:"check"`
+	Title   string    `json:"title"`
+	Ref     string    `json:"ref"`
+	Level   string    `json:"level"` // warn or fail
+	Text    string    `json:"text"`
+	By      time.Time `json:"by"`
+	Waiting string    `json:"waiting"`
+	Since   time.Time `json:"since"`
 }
 
 type Experiment struct {
@@ -189,7 +218,31 @@ type View struct {
 	Activity    []EventView
 	Stale       bool
 	Net         *NetView
+	Posture     *PostureView
 }
+
+// PostureView is the Security posture card: failures first, then
+// warnings soonest-due first, each saying when (or whether) it fails.
+type PostureView struct {
+	Posture
+	Items []PostureItem
+}
+
+type PostureItem struct {
+	PostureFinding
+	Level string // warn or bad
+	When  string // "fails in 12 days", "waiting: ...", "failing"
+}
+
+// PostureSoon is when a warning's coming failure reaches the verdict.
+const PostureSoon = 14 * 24 * time.Hour
+
+// PostureStale is how old a report can be before the page says so: the
+// check runs daily.
+const PostureStale = 3 * 24 * time.Hour
+
+// PostureUnit is the posture check's unit: its alert belongs to the card.
+const PostureUnit = "gantry-posture.service"
 
 // add puts a problem under the verdict and raises the page's level.
 func (v *View) add(level, anchor, format string, a ...any) {
@@ -305,6 +358,10 @@ func view(st Status, err error, now time.Time) View {
 		}
 		v.Experiments = append(v.Experiments, ev)
 	}
+	if st.Posture != nil {
+		v.posture(*st.Posture, now)
+		owned[PostureUnit] = true
+	}
 	for _, a := range v.Alerts {
 		if !owned[a.Key] {
 			v.add(Bad, "alerts", "open alert: %s", a.Key)
@@ -326,6 +383,54 @@ func view(st Status, err error, now time.Time) View {
 
 	v.Verdict = verdict(v.Problems)
 	return v
+}
+
+// posture fills the Security posture card and puts on the verdict what
+// needs a person now: failures, warnings due within PostureSoon, and a
+// report that's stopped updating. Other warnings stay on the card.
+func (v *View) posture(p Posture, now time.Time) {
+	pv := &PostureView{Posture: p}
+	for _, f := range p.Findings {
+		it := PostureItem{PostureFinding: f, Level: Warn}
+		switch {
+		case f.Level == "fail":
+			it.Level, it.When = Bad, "failing"
+			v.add(Bad, "posture", "security posture: %s", f.Text)
+		case f.Waiting != "":
+			it.When = "waiting: " + f.Waiting
+		case !f.By.IsZero():
+			left := f.By.Sub(now)
+			it.When = "fails in " + days(left)
+			if left <= PostureSoon {
+				v.add(Warn, "posture", "security posture: %s (fails in %s)", f.Text, days(left))
+			}
+		}
+		pv.Items = append(pv.Items, it)
+	}
+	sort.SliceStable(pv.Items, func(i, j int) bool {
+		a, b := pv.Items[i], pv.Items[j]
+		if a.Level != b.Level {
+			return a.Level == Bad
+		}
+		if (a.Waiting == "") != (b.Waiting == "") {
+			return a.Waiting == ""
+		}
+		return a.By.Before(b.By)
+	})
+	if age := now.Sub(p.Checked); age > PostureStale {
+		v.add(Warn, "posture", "security posture last checked %s ago", ago(now, p.Checked))
+	}
+	v.Posture = pv
+}
+
+// days is a duration in whole days, rounded up, at least one: "1 day",
+// "90 days".
+func days(d time.Duration) string {
+	n := max(1, int(math.Ceil(d.Hours()/24)))
+	if n == 1 {
+		return "1 day"
+	}
+	return fmt.Sprintf("%d days", n)
 }
 
 // verdict counts problems (red) and warnings (amber) separately:
@@ -397,10 +502,14 @@ func main() {
 	}
 	addr := net.JoinHostPort(os.Getenv("HOST"), os.Getenv("PORT"))
 	log.Printf("status: listening on %s, reading %s", addr, file)
-	log.Fatal(http.ListenAndServe(addr, handler(file, time.Now)))
+	dir := os.Getenv("POSTURE_DIR")
+	if dir == "" {
+		dir = PostureDir
+	}
+	log.Fatal(http.ListenAndServe(addr, handler(file, dir, time.Now)))
 }
 
-func handler(file string, now func() time.Time) http.Handler {
+func handler(file, postureDir string, now func() time.Time) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok\n"))
@@ -408,6 +517,23 @@ func handler(file string, now func() time.Time) http.Handler {
 	mux.HandleFunc("GET /status.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		http.ServeFile(w, r, file)
+	})
+	// The posture check's files (D87), for jq and agents; seen.json isn't
+	// served (see PostureDir).
+	for route, name := range map[string]string{"/posture.json": "report.json", "/inventory.json": "inventory.json"} {
+		mux.HandleFunc("GET "+route, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			http.ServeFile(w, r, filepath.Join(postureDir, name))
+		})
+	}
+	mux.HandleFunc("GET /posture", func(w http.ResponseWriter, r *http.Request) {
+		var st Status
+		readJSON(file, &st)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		if err := posturePg.Execute(w, posturePage(postureDir, st, now())); err != nil {
+			log.Printf("render posture: %v", err)
+		}
 	})
 	// Icons, manifest and font: fixed for a release, so browsers may keep
 	// them for a day.

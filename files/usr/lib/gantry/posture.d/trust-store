@@ -1,0 +1,52 @@
+#!/bin/bash
+# title: The box trusts no distrusted CA
+# ref: https://www.keytos.io/blog/pki/emudhra-ca-key-compromise/
+# What the box itself trusts when it fetches from GitHub, GHCR and the
+# module registries (curl, git, Go and Node all read Fedora's bundle).
+#
+# 1. Distrust dates. When Mozilla distrusts a root it often sets a date
+#    after which the root's new certificates aren't trusted, and Fedora
+#    carries the date (nss-server-distrust-after). Only NSS honors it:
+#    OpenSSL, curl and Go read the plain bundle and keep trusting the root
+#    fully until Fedora drops it. That's fine while certificates issued
+#    before the date can still be valid; 398 days after it (the longest a
+#    certificate could last), trusting it only helps an attacker. Then
+#    the fix, if Fedora still hasn't, is to add the root to the image's
+#    blocklist (/usr/share/pki/ca-trust-source/blocklist/).
+#
+# 2. Canaries: public test sites with certificates the box must refuse.
+#    Each is added after an incident. A site that can't be reached isn't
+#    tested; one the box accepts is a failure.
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+bundle=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
+now=$(date +%s)
+late=0
+while IFS=$'\t' read -r when label; do
+  [ -n "$label" ] || continue
+  grep -qxF "# $label" "$bundle" || continue
+  # YYMMDDhhmmssZ
+  day="20${when:0:2}-${when:2:2}-${when:4:2}"
+  d=$(date -u -d "$day" +%s 2>/dev/null) || continue
+  [ "$d" -lt "$now" ] || continue
+  late=1
+  warn "OpenSSL, curl and Go still fully trust $label, which Mozilla stopped trusting for certificates issued after $day [by $(date -u -d "$day + 398 days" +%F)]"
+done <<< "$(trust dump --filter=ca-anchors 2>/dev/null | awk '
+  /^\[p11-kit-object-v1\]/ { label = "" }
+  /^label: / { label = substr($0, 8); gsub(/"/, "", label) }
+  /^nss-server-distrust-after: "[0-9]+Z"/ { w = $2; gsub(/"/, "", w); print w "\t" label }' | sort -u)"
+[ "$late" = 0 ] && ok "the TLS bundle has no root past a Mozilla distrust date"
+
+# host<TAB>what it is
+canaries="untrusted-root.badssl.com	a root no trust store includes
+dv-g3b-emudhra.we-have-a-problem.com	a compromised eMudhra intermediate (2026-10)
+dv-g3b-aaa-emudhra.we-have-a-problem.com	a compromised eMudhra intermediate through Sectigo's AAA cross-sign (2026-10)"
+while IFS=$'\t' read -r host what; do
+  curl -sS -o /dev/null --max-time 15 "https://$host/" 2>/dev/null
+  case $? in
+    0) bad "the box trusts $host, signed by $what" ;;
+    35|51|58|60) ok "the box refuses $host ($what)" ;;
+    *) ok "$host not tested: unreachable" ;;
+  esac
+done <<< "$canaries"
+exit 0

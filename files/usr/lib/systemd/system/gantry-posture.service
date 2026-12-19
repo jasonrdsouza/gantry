@@ -1,0 +1,22 @@
+# The daily security posture check (D85): `launch posture --run` works out
+# the box's inventory, runs every check in /usr/lib/gantry/posture.d and
+# writes /var/lib/gantry/posture/. Warnings show on the status page; a
+# failure (including a warning past its date) fails the unit, so the usual
+# alert path opens an issue, and the next clean run closes it. Run it now
+# with `sudo launch posture`.
+[Unit]
+Description=gantry security posture check
+After=network-online.target caddy.service sshd.service
+OnFailure=gantry-alert@%n.service
+OnSuccess=gantry-recover@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/launch posture --run
+# Checks only read and probe: root for sshd -T, the rest read-only, with
+# one writable directory for the results.
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/gantry/posture
+PrivateTmp=yes
+NoNewPrivileges=yes

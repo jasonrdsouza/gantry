@@ -114,6 +114,7 @@ sudo launch rebuild weather       # rebuild even though nothing changed
 sudo launch rollback weather      # previous release, pinned until the folder changes
 sudo launch rollback --clear weather
 sudo launch backup                # run tonight's backup now
+sudo launch posture               # run the security posture checks now
 ```
 
 The status page, `https://status.lab.dsouza.io` (private), shows the same
@@ -130,6 +131,20 @@ search the entries shown. Click a line for all its fields; any value
 filters by it, and "Copy link to this line" gives a URL that opens there.
 On the box, `launch logs <name>` and `journalctl` read the same journal.
 
+### Security posture
+
+Once a day, `gantry-posture` works out the box's inventory (packages,
+toolchains, what `launch` and each experiment are built from) into
+`/var/lib/gantry/posture/inventory.json`, then runs each check in
+`/usr/lib/gantry/posture.d` (D85). The status page's Security posture
+card lists what they found. Drift asks whether the box has diverged
+from its declared config; posture asks whether what counts as safe has
+changed, with nothing on the box changing. A warning becomes a failure on its date, or
+90 days after it first appeared, unless it's waiting on something outside
+the box; a failure opens an alert issue. To add a check, add an
+executable to `files/usr/lib/gantry/posture.d/` that prints `ok`, `warn`
+or `FAIL` lines (the contract is in `launch/internal/posture`).
+
 ### The OS
 
 Change the repo through a PR. When it merges, `build.yml` publishes
@@ -143,7 +158,8 @@ run `ssh dsouza-lab sudo bash -s < scripts/verify-host.sh`.
 | Issue | Meaning | Usually |
 | --- | --- | --- |
 | `[dsouza-lab] <unit> failed` (`alert`) | A unit on the box failed; the issue links to its logs in the log viewer, at the failing line (D80) | Fix the cause; the next success closes it |
-| `[dsouza-lab] drift-check.service failed` | Something on the box differs from the image | Undo it, or put it in git. Never allowlist on the box |
+| `[dsouza-lab] gantry-drift-check.service failed` | Something on the box differs from the image | Undo it, or put it in git. Never allowlist on the box |
+| `[dsouza-lab] gantry-posture.service failed` | A security posture check failed, or a warning reached its date | `sudo launch posture` shows which; fix it in git, or the next run's pass closes it |
 | `[dsouza-lab] gantry-update-check.service failed` | A newer `:stable` has gone unapplied for over 7 days (`max_image_age_days`, D35), or the box runs a local build | See why updates aren't landing (`journalctl -u bootc-fetch-apply-updates`), or switch back to `:stable` |
 | `[dsouza-lab] heartbeat missing` (`alert`) | No heartbeat for 26 h: box down, unreachable, or an update didn't boot. Opened by GitHub's `heartbeat-check`, since the box can't report itself. | Check the box (serial console if SSH is down) |
 | `build failed on main` (`build-failed`) | `main` didn't build; nothing was published | Fix and merge; the box keeps its current image |
@@ -166,8 +182,8 @@ ssh -t dsouza-lab 'sudo sh -c "umask 077; cat > /etc/gantry/secrets/<file>"'
 | File | What | Read by |
 | --- | --- | --- |
 | `caddy.env` | `PRIVATE_AUTH_HASH='<bcrypt>'` from `caddy hash-password`: the private experiments' basic-auth password | Caddy |
-| `alert-token` | Fine-grained GitHub token, this repo only: Issues, Variables, Actions read/write. Expires 2027-03-03; the heartbeat opens an issue 30 days before. | alert@, recover@, heartbeat, alert-flush |
-| `gcs-backup.json` | Key for the `gantry-backup` service account: create objects in the backup bucket, nothing else. No expiry; to rotate or revoke, see `install/secrets.example` | backup.service |
+| `alert-token` | Fine-grained GitHub token, this repo only: Issues, Variables, Actions read/write. Expires 2027-03-03; the heartbeat opens an issue 30 days before. | gantry-alert@, gantry-recover@, heartbeat, alert-flush |
+| `gcs-backup.json` | Key for the `gantry-backup` service account: create objects in the backup bucket, nothing else. No expiry; to rotate or revoke, see `install/secrets.example` | gantry-backup.service |
 | `launch-repo-token` | Fine-grained token, Contents read-only on private experiment repos | launch-sync's git |
 | `<experiment>/<secret>` | Whatever an experiment's `secrets` lists | that experiment |
 
@@ -180,7 +196,7 @@ offline copy. Formats and details: `install/secrets.example`.
 
 ## Backups
 
-Nightly at 03:30, `backup.service` uploads two age-encrypted archives to
+Nightly at 03:30, `gantry-backup.service` uploads two age-encrypted archives to
 `gs://dsouza-lab-backups` as the `gantry-backup` service account, with its
 key `gcs-backup.json` (D71). That account can create objects but never read
 or delete them:

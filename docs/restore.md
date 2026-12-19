@@ -1,6 +1,6 @@
 # Restoring from a backup
 
-Each night `backup.service` uploads two archives to the `[backup]` bucket
+Each night `gantry-backup.service` uploads two archives to the `[backup]` bucket
 (spec: Backups, D62):
 
 | Object | What's in it | Kept |

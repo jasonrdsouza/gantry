@@ -196,17 +196,20 @@ func (h *Host) HostConfig() ([]byte, error) {
 }
 
 var (
-	reHostname   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	reUser       = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
-	reImage      = regexp.MustCompile(`^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+:[A-Za-z0-9._-]{1,128}$`)
-	reClock      = `([01][0-9]|2[0-3]):[0-5][0-9]`
-	reTime       = regexp.MustCompile(`^` + reClock + `$`)
-	reWindow     = regexp.MustCompile(`^` + reClock + `-` + reClock + `$`)
-	reDomain     = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
-	reSize       = regexp.MustCompile(`^[0-9]+[KMGT]?$`)
-	reTimespan   = regexp.MustCompile(`^[0-9]+(us|ms|s|sec|m|min|h|hr|d|day|w|week|M|month|y|year)?$`)
-	reBucket     = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$`)
-	reAge        = regexp.MustCompile(`^age1[02-9ac-hj-np-z]{58}$`)
+	reHostname = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	reUser     = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	reImage    = regexp.MustCompile(`^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+:[A-Za-z0-9._-]{1,128}$`)
+	reClock    = `([01][0-9]|2[0-3]):[0-5][0-9]`
+	reTime     = regexp.MustCompile(`^` + reClock + `$`)
+	reWindow   = regexp.MustCompile(`^` + reClock + `-` + reClock + `$`)
+	reDomain   = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
+	reSize     = regexp.MustCompile(`^[0-9]+[KMGT]?$`)
+	reTimespan = regexp.MustCompile(`^[0-9]+(us|ms|s|sec|m|min|h|hr|d|day|w|week|M|month|y|year)?$`)
+	reBucket   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$`)
+	reAge      = regexp.MustCompile(`^age1[02-9ac-hj-np-z]{58}$`)
+	// A post-quantum hybrid (ML-KEM-768 + X25519) recipient, from
+	// `age-keygen -pq` (age 1.3): about 1,950 characters (D85).
+	reAgePQ      = regexp.MustCompile(`^age1pq1[02-9ac-hj-np-z]{1000,}$`)
 	reRepo       = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 	reGitRepo    = regexp.MustCompile(`^[a-z0-9.-]+\.[a-z]+/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
 	reBranch     = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
@@ -329,7 +332,7 @@ func (h *Host) validate() []string {
 	}
 	if strings.HasPrefix(h.Backup.AgeRecipient, "AGE-SECRET-KEY") {
 		add("backup.age_recipient", "this is an age private key; only the public recipient belongs here")
-	} else if !reAge.MatchString(h.Backup.AgeRecipient) {
+	} else if !reAge.MatchString(h.Backup.AgeRecipient) && !reAgePQ.MatchString(h.Backup.AgeRecipient) {
 		add("backup.age_recipient", "%q is not an age public key (age1...)", h.Backup.AgeRecipient)
 	}
 	for i, p := range h.Backup.Paths {

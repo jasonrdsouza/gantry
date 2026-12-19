@@ -1,0 +1,32 @@
+#!/bin/bash
+# title: Go programs are built with the image's Go
+# ref: https://go.dev/doc/devel/release
+# Go fixes vulnerabilities in its standard library in point releases, and
+# a program keeps the standard library it was built with. A toolchain
+# change rebuilds every experiment (the release name includes the
+# toolchains), so any Go program older than the image's Go was left
+# behind: a build that failed after a bump, or a pinned release. Node
+# programs run on the image's Node, so they're always current. Newer is
+# fine (go.mod can ask for a newer toolchain).
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+inv=${GANTRY_INVENTORY:-/var/lib/gantry/posture/inventory.json}
+img=$(jq -r '.toolchains.go // empty' "$inv" 2>/dev/null)
+if [ -z "$img" ]; then
+  bad "couldn't read the image's Go version from the inventory"
+  exit 0
+fi
+older() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" = "$1" ]; }
+n=0 stale=0
+while IFS=$'\t' read -r owner path gov; do
+  [ -n "$path" ] || continue
+  n=$((n + 1))
+  v=${gov#go}; v=${v%% *}
+  if older "$v" "$img"; then
+    stale=1
+    warn "$owner: $path was built with go$v, older than the image's Go"
+  fi
+done <<< "$(jq -r '(.binaries[]? | ["gantry", .path, .go]),
+  (.experiments[]? | .name as $n | .binaries[]? | [$n, .path, .go]) | @tsv' "$inv")"
+[ "$stale" = 0 ] && ok "all $n Go programs were built with go$img or newer"
+exit 0

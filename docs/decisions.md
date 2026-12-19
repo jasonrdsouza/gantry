@@ -2067,3 +2067,189 @@ library, no build step, loaded with `defer`. Without it, or with reduced
 motion, every picture is still and complete, so the script adds motion
 and never content. The diagram's pulses are SVG animations the script
 only pauses.
+
+### D85. Security posture: an inventory and a folder of checks
+
+Jason asked for something that knows the box's supply chain and checks
+it for problems that need attention, and that makes it easy to add a
+check when a new advisory appears (the NSA's post-quantum advisory of
+2026-12-01, and Chrome's plan to stop trusting ECDSA P-256 CAs on
+2027-03-15, were the prompts). Shaped with Jason on 2026-12-17/18:
+
+- **Separate from the drift check.** Drift asks whether the box matches
+  its image; its answer only changes when something on the box does.
+  Posture asks whether the box is safe given what's known today, which
+  changes with no change on the box.
+- **The inventory is worked out on the box**, each run, with tools the
+  image already has, and written to `/var/lib/gantry/posture/`
+  (`inventory.json`). It covers what an image SBOM can't: experiments
+  built on the box, and the box's live settings. A standard SBOM
+  (CycloneDX/SPDX from CI) is deferred until a scanner needs one.
+- **Checks are executables in a `.d` folder**, the old Unix drop-in
+  convention, each printing `ok`/`warn`/`FAIL` lines like the drift
+  checks. A tiny runner (`launch posture --run`, in Go because it also
+  builds the inventory and keeps first-seen dates) runs them, writes the
+  report and judges the warnings.
+- **Not OpenSCAP.** It's Fedora's native compliance scanner, with a large
+  upstream rule set, but custom checks are XCCDF and OVAL XML built with
+  its own toolchain, OVAL can't probe what a TLS or SSH handshake
+  actually negotiates, and its profiles assume a mutable, traditional
+  server, so many rules would fail by design on bootc. It can become one
+  check in the folder later.
+- **Warnings show on the status page; failures open issues.** So that
+  warnings can't be ignored for ever, each fails on the check's own date
+  (`[by 2027-03-15]`) or 90 days after it was first seen, unless the
+  check says it's waiting on something outside the box
+  (`[waiting: ...]`); the clock starts when that changes. The card puts
+  a warning on the verdict 14 days before it fails. First-seen dates are
+  in `seen.json`, not backed up: losing them only restarts the clocks.
+- **One alert for the unit**, like the drift check: gantry-posture.service
+  fails, its issue links to the log, and the next clean run closes it.
+- **Names.** "audit" is taken on Linux (auditd, `/etc/audit/rules.d`),
+  and "sre" names a role and suggests uptime, so it's kept for a later
+  agent that proposes new checks. New units gantry ships are `gantry-*`;
+  launch's are `launch-*`. Renaming the older bare units (`backup`,
+  `drift-check`, `alert@`, `recover@`) is a separate change.
+- **Post-quantum keys are accepted in host.toml:** an ML-DSA admin key
+  (`ssh-mldsa44-ed25519`, OpenSSH 10.6) and a hybrid age recipient
+  (`age1pq1...`, `age-keygen -pq`, age 1.3), so acting on the checks'
+  advice is a host.toml change. Neither is switched here.
+- **What the first run found (2026-12-18, on the box):** Caddy negotiates
+  X25519MLKEM768, its CAs are P-384, TLS 1.0/1.1 are refused, sshd
+  prefers mlkem768x25519-sha256 and offers no SHA-1, and the crypto
+  policy is DEFAULT and in force. Warnings: the certificate's own key is
+  P-256 (Caddy can issue P-384), backups are encrypted to a classical
+  X25519 age key (the biggest real exposure: archives kept up to a year
+  are what someone would record now to decrypt later), and two waiting
+  on Fedora's DEFAULT crypto policy, which doesn't yet allow
+  ssh-mldsa44-ed25519 for sshd (only the experimental TEST-PQ module
+  does): the admin key and an ML-DSA host key. `update-crypto-policies
+  --is-applied` isn't used: it compares `state/current` with the whole
+  config file, comments included, so it reports "NOT applied" on a stock
+  box; `--check` regenerates the policy and compares the real files.
+- **Next:** govulncheck and `npm audit` as checks over the inventory
+  (Jason chose the two ecosystem tools over osv-scanner); RPMs aren't
+  matched, since the image is rebuilt daily and a stale one alerts.
+
+### D86. Five more posture checks, and the TLS checks cover every site
+
+The line between the two daily checks, as Jason put it on 2026-12-18:
+drift is for whether the box has diverged from its declared config;
+posture is for whether the world, and what counts as safe, has changed.
+These checks were chosen by that test, with recent news as the prompt:
+eMudhra's eight intermediate CA keys turned out to be recoverable from
+their public certificates (2026-10), Chrome will stop trusting P-256 CAs
+on 2027-03-15, and Let's Encrypt is shortening certificates to 64 days
+(2027-02) and then 45 (2028).
+
+- **certificate-renewal:** warns when a site's certificate has less than
+  a quarter of its lifetime left and fails under an eighth. Caddy renews
+  at about a third, so either means renewal is failing. It's measured
+  against each certificate's own lifetime, not a number of days, so it
+  keeps working as lifetimes shrink.
+- **fedora-release:** warns 90 days before the base image's end of life
+  and fails from that date. The date is `SUPPORT_END` in os-release, so
+  there's no table to maintain. fedora-version-check already opens the
+  bump PR; this makes sure it's merged in time.
+- **stale-builds:** warns for any Go program (launch, the experiments'
+  binaries, from the inventory) built with an older Go than the image's.
+  A toolchain change already rebuilds every experiment, so this catches
+  the ones left behind: a build that failed after a bump, or a pinned
+  release. Newer is fine, since go.mod can ask for a newer toolchain.
+  The text doesn't name the image's version, so a toolchain bump doesn't
+  restart the warning's clock.
+- **tls-chain-issuer:** fails if a site's certificate doesn't verify
+  against the box's trust store, and warns if its chain goes through
+  any CA other than Let's Encrypt (ISRG). Caddy falls back to ZeroSSL
+  when Let's Encrypt fails, and ZeroSSL's ECC CA is one of those Chrome's
+  P-256 distrust catches. The expected CA is a line in the check, not a
+  host.toml setting: changing CA is rare enough that a PR is the right
+  amount of ceremony.
+- **trust-store:** what the box itself trusts for its outbound fetches.
+  - *Distrust dates.* Mozilla sets `nss-server-distrust-after` on a root
+    it distrusts, and Fedora carries it, but only NSS honors it. OpenSSL,
+    curl and Go read the plain bundle and trust the root fully until
+    Fedora drops it, which can take a year or more. (Entrust's roots,
+    distrusted after 2024-11-30, are out of the bundle now.) The check
+    warns for each root past its date and fails 398 days after it, when
+    no certificate issued before the date can still be valid. The fix
+    then is to add the root to the image's blocklist in
+    `/usr/share/pki/ca-trust-source/blocklist/`.
+  - *Canaries.* Public test sites the box must refuse:
+    `untrusted-root.badssl.com` and the two eMudhra test sites. Each new
+    incident with a public test site adds a line. A site that can't be
+    reached isn't tested.
+  - *On the box on 2026-12-18*, four roots are past their dates and
+    still in the bundle: Izenpe.com, Firmaprofesional, DigiCert Trusted
+    Root G4 and emSign Root CA - G1. They fail from 2027-05-18 to
+    2027-12-19. The canaries all pass: Fedora's bundle has neither
+    emSign ECC Root CA - G3 nor AAA Certificate Services, so the
+    compromised eMudhra intermediates and their Sectigo cross-signs
+    don't verify. That was tested before it was assumed. OpenSSL and Go
+    don't check revocation, so without that, the cross-signs would have
+    been trusted.
+- **The TLS checks cover every site:** key exchange, versions and
+  certificate keys now probe each HTTPS name Caddy serves: ping.<domain>,
+  each experiment's URL and the log viewer, all from the status file.
+- **Not added:** HSTS headers (a policy choice, and hard to undo for a
+  domain) and CAA records (an outside DNS lookup), both deferred. Pinning
+  GitHub Actions is already done: every `uses:` is pinned to a commit and
+  Dependabot updates them. That belongs to CI, not the box, so it's not
+  a posture check. Recent npm worm waves move `npm audit` ahead of
+  govulncheck in phase 2: GitHub's advisory database flags known-
+  malicious versions, and Go has no install-time hooks.
+
+### D87. The status app serves the posture report and inventory, and a page for them
+
+Jason asked to read the inventory without SSH, and for a version that
+works on a phone. The status app now serves three things, all behind
+the status page's login like `status.json`:
+
+- **`/posture.json` and `/inventory.json`**: `report.json` and
+  `inventory.json` from `/var/lib/gantry/posture`, as is, for `jq`, the
+  later agent, or a scanner. `seen.json` isn't served: it's the runner's
+  memory of first-seen dates, and the report already carries them.
+- **`/posture`**: a page in the status page's style. It shows every check,
+  worst first, with all its findings, and the passing checks are folded
+  into one row each. Then comes the inventory: the OS and toolchains,
+  gantry's Go programs and their modules, each experiment's commit
+  (linked), lockfiles and programs (any built with an older Go than the
+  image's in amber, as stale-builds warns), and every package with a
+  filter. The filter is the only script on the page, and the list works
+  without it. The Security posture card links the page.
+- **No new access.** The status experiment's sandbox could already read
+  the folder: its files are world-readable, and the sandbox doesn't hide
+  it. The inventory lists every package version, which is useful to an
+  attacker, so these routes must stay private if the status page ever
+  becomes public. They share the status page's basic auth.
+- The two pages share one stylesheet (`style.html`), so they can't drift
+  apart.
+
+### D88. Every unit gantry ships is gantry-* or launch-*
+
+D85 set the rule for new units (launch's are `launch-*`, everything else
+gantry ships is `gantry-*`) and left the four older bare names for a
+separate change. This is that change: `backup` → `gantry-backup`,
+`drift-check` → `gantry-drift-check` (like `gantry-update-check` and
+`gantry-secrets-check`), `alert@` → `gantry-alert@`, `recover@` →
+`gantry-recover@`. With that, `systemctl list-units 'gantry-*' 'launch*'`
+shows everything gantry added to the box, and nothing gantry ships can be
+confused with a unit a package might bring.
+
+- **Done while no alert was open** (2026-12-18). Alert issues are keyed
+  by unit name, so an open `backup.service` issue would never have
+  closed after the rename. Closed issues keep their old titles; that's
+  history.
+- **Enabling follows D28.** The renamed timers are in the preset file,
+  so the image's `/etc` carries the new enable symlinks and drops the
+  old ones. The `/etc` merge replays only local changes onto the new
+  image's defaults, so on the box the old symlinks go and the new ones
+  arrive. The timers' `Persistent=` stamps don't carry over, so each
+  renamed timer first runs at its next scheduled time.
+- **Unchanged:** the scripts in `/usr/libexec/gantry/` (`drift-check`,
+  `checks.sh`) keep their names, since that folder already says gantry,
+  and the drift unit's runtime folder follows the unit name.
+- **No aliases for the old names.** The log viewer's unit list files
+  units under "gantry" by prefix only, so entries left in the journal
+  from the old units show under "System" until the journal rotates them
+  out. They're still readable there.

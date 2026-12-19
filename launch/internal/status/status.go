@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/jasonrdsouza/gantry/launch/internal/history"
+	"github.com/jasonrdsouza/gantry/launch/internal/posture"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -44,6 +45,52 @@ type Status struct {
 	// LogsURL is the log viewer, https://logs.<domain> (D79), for links
 	// to a unit's logs.
 	LogsURL string `json:"logs_url,omitempty"`
+	// Posture is the last security posture run's summary (D85), if any.
+	Posture *Posture `json:"posture,omitempty"`
+}
+
+// Posture summarizes gantry-posture's report: the counts, and each
+// warning and failure with its date.
+type Posture struct {
+	Checked  time.Time        `json:"checked"`
+	Checks   int              `json:"checks"`
+	OK       int              `json:"ok"`
+	Warn     int              `json:"warn"`
+	Fail     int              `json:"fail"`
+	Findings []PostureFinding `json:"findings"`
+}
+
+type PostureFinding struct {
+	Check   string    `json:"check"`
+	Title   string    `json:"title"`
+	Ref     string    `json:"ref,omitempty"`
+	Level   string    `json:"level"` // warn or fail
+	Text    string    `json:"text"`
+	By      time.Time `json:"by,omitzero"`
+	Waiting string    `json:"waiting,omitempty"`
+	Since   time.Time `json:"since,omitzero"`
+}
+
+// readPosture summarizes report.json; nil if there isn't one yet.
+func readPosture(path string) *Posture {
+	r, err := posture.ReadReport(path)
+	if err != nil {
+		return nil
+	}
+	p := &Posture{Checked: r.Generated, Checks: len(r.Checks), OK: r.OK, Warn: r.Warn, Fail: r.Fail, Findings: []PostureFinding{}}
+	for _, c := range r.Checks {
+		if c.Error != "" {
+			p.Findings = append(p.Findings, PostureFinding{Check: c.ID, Title: c.Title, Ref: c.Ref, Level: posture.Fail, Text: "the check " + c.Error})
+		}
+		for _, f := range c.Findings {
+			if f.Level == posture.OK {
+				continue
+			}
+			p.Findings = append(p.Findings, PostureFinding{Check: c.ID, Title: c.Title, Ref: c.Ref,
+				Level: f.Level, Text: f.Text, By: f.By, Waiting: f.Waiting, Since: f.Since})
+		}
+	}
+	return p
 }
 
 // Host is a snapshot of the machine, refreshed every minute (D61).
@@ -172,6 +219,7 @@ func (s *Status) Fill(root string, p Probe, now time.Time) {
 	}
 	s.fillHost(root, osr, p)
 	s.Alerts = readAlerts(filepath.Join(root, AlertsDir), p.AlertsRepo)
+	s.Posture = readPosture(filepath.Join(root, posture.StateDir, posture.ReportFile))
 	caddy := p.Caddy()
 	for i := range s.Experiments {
 		e := &s.Experiments[i]

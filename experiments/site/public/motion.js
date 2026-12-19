@@ -1,7 +1,8 @@
-// The site's three animations: the overview's track diagram (its pulses
-// are SVG animations, paused here for reduced motion), the launch page's
-// liftoff, and the built-in page's day dial. Without this script, or with
-// reduced motion, each one shows a still picture.
+// The site's animations: the overview's track diagram (its pulses are SVG
+// animations, paused here for reduced motion), the launch page's liftoff
+// and lifecycle, and the built-in page's day dial and backup cycle.
+// Without this script, or with reduced motion, each one shows a still
+// picture.
 "use strict";
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 

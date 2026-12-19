@@ -2,13 +2,13 @@
 # checks in checks.sh (spec: Drift, D59) with read-only commands. Findings
 # go to the journal and fail the unit, so one alert issue lists them all;
 # the next clean run closes it. Run it now with
-# `sudo systemctl start drift-check` (or verify-host, which runs the same
+# `sudo systemctl start gantry-drift-check` (or verify-host, which runs the same
 # checks plus its own).
 [Unit]
 Description=gantry drift check
 After=network-online.target firewalld.service
-OnFailure=alert@%n.service
-OnSuccess=recover@%n.service
+OnFailure=gantry-alert@%n.service
+OnSuccess=gantry-recover@%n.service
 
 [Service]
 Type=oneshot
@@ -20,5 +20,5 @@ ExecStart=/usr/libexec/gantry/drift-check
 ProtectSystem=strict
 ProtectHome=read-only
 NoNewPrivileges=yes
-RuntimeDirectory=drift-check
-Environment=TMPDIR=/run/drift-check
+RuntimeDirectory=gantry-drift-check
+Environment=TMPDIR=/run/gantry-drift-check

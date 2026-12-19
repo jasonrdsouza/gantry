@@ -161,7 +161,7 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
   const PAGE = 2000;       // entries per fetch: ~2 MB of JSON, ~250 KB compressed
   const AROUND = 40;       // entries either side of a linked line
   const PRI = ["emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"];
-  const GANTRY = /^(launch|backup|drift-check|gantry-|bootc-|caddy|alert@|recover@)/;
+  const GANTRY = /^(launch|gantry-|bootc-|caddy)/;
   const $ = id => document.getElementById(id);
 
   // ---- the view lives in the URL ----

@@ -20,9 +20,23 @@ Mobile first, one server-rendered page that refreshes itself every minute
    age, any update staged for the next boot, the rollback image, Fedora
    and the kernel.
 3. **Alerts:** the GitHub issues the box has open.
-4. **Experiments:** health, access, deployed commit and when, restarts,
+4. **Security posture (D85):** how many posture checks pass, and each
+   warning or failure with when it fails (or what it's waiting for) and a
+   link to why. Failures, warnings due within 14 days and a report over 3
+   days old reach the verdict; the posture unit's alert counts with them,
+   not separately. It links the posture page.
+
+`GET /posture` is the posture page (D87): every check, worst first, with
+all its findings (passing ones folded away), then the inventory: the OS
+and toolchains, gantry's Go programs and their modules, each experiment's
+commit, lockfiles and programs (any built with an older Go than the
+image's marked), and every package, with a filter. `GET /posture.json`
+and `GET /inventory.json` return `report.json` and `inventory.json` from
+`/var/lib/gantry/posture` (`POSTURE_DIR`) as is; `seen.json` isn't served,
+since the report carries each finding's first-seen date.
+5. **Experiments:** health, access, deployed commit and when, restarts,
    memory against its limit, and the problem with the command to run.
-5. **Activity:** deploys, rollbacks, failed builds, removals, boots and
+6. **Activity:** deploys, rollbacks, failed builds, removals, boots and
    image updates, newest first.
 
 The judgement (thresholds, what counts as a problem) is in `view()` in
@@ -35,7 +49,7 @@ warns at 1 per CPU and is a problem at 2; the image is a problem past
 
 Against a sample with problems, or one where all is well:
 
-    STATUS_FILE=testdata/status.json PORT=8080 go run .
+    STATUS_FILE=testdata/status.json POSTURE_DIR=testdata/posture PORT=8080 go run .
     STATUS_FILE=testdata/ok.json PORT=8080 go run .
 
 To render both samples to HTML (for screenshots):

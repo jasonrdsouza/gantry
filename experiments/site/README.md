@@ -5,8 +5,8 @@ it's built the way it is, the launch tool, and what's built in (D76). It's
 a static experiment, so launch builds nothing and Caddy serves `public/`
 as files.
 
-- `public/index.html`, `public/launch/index.html`, `public/built-in/index.html`:
-  the three pages, hand-written HTML sharing `public/style.css`. No build
+- `public/index.html`, `public/launch/index.html`, `public/built-in/index.html`,
+  `public/security/index.html`: the four pages, hand-written HTML sharing `public/style.css`. No build
   step, no framework. Each page sets the footer's year inline, and
   `public/motion.js` runs the animations (D84): the overview's track
   diagram, the launch liftoff and lifecycle, the built-in dial and backup
@@ -48,9 +48,14 @@ that changes one of these updates the page in the same PR (CLAUDE.md,
 | The checks and their cadence: updates nightly (alert after 7 days), heartbeat daily, drift nightly, bots daily and weekly, cleanup monthly | Built in | the timers in `files/`, `.github/workflows/`, `host.toml`, D35, D68 |
 | The tracks diagram: what flows from Fedora and from your push to the box, and alerts back to you | Overview | the same sources as the two tracks, D43 |
 | The lifecycle loop: step 1 once, steps 2 to 5 every sync | launch | `host.toml` `[launch] sync_interval`, D50 |
-| The day dial's times: checks in the midnight hour (random within it), backup 03:30, image build ~04:20, reboot window 5 to 7am, toolchain check ~05:45, heartbeat watch every 6 hours, sync every 10 minutes | Built in | `host.toml` (`reboot_window`, `[backup] schedule`, `[drift] schedule`), the timers in `files/usr/lib/systemd/system/`, the crons in `.github/workflows/` |
+| The day dial's times: heartbeat, update, drift and posture checks in the midnight hour (random within it), backup 03:30, image build ~04:20, reboot window 5 to 7am, toolchain check ~05:45, heartbeat watch every 6 hours, sync every 10 minutes | Built in | `host.toml` (`reboot_window`, `[backup] schedule`, `[drift] schedule`), the timers in `files/usr/lib/systemd/system/`, the crons in `.github/workflows/` |
 | The backup picture: archives locked on the box, write-only bucket, kept 30 days, restored through the laptop over SSH | Built in | D62, D63, D71, D82 |
-| Caddy's error page | Built in | `files/usr/share/gantry/www/error.html`, D72 |
+| The supply chain: signed image refused otherwise, toolchains in the image with a bump bot, experiments built on the box from lockfiles, the inventory | Security | spec → Host updates, Security posture; D40, D85; `toolchain-bump.yml` |
+| Posture checks: one executable per check, ok/warn/FAIL, failures open issues, warnings fail on their date or after 90 days, waiting warnings; a page beside the status page with every check and the full inventory | Security, Built in | spec → Security posture, D85, D87, `launch/internal/posture/`, `experiments/status/posture.go` |
+| Where post-quantum stands (TLS and SSH key exchange, CA and leaf keys, backups, SSH keys waiting on Fedora) and the sample `launch posture` output | Security | D85's first run (2026-12-18); rerun `sudo launch posture` before changing these |
+| Trust and age (eMudhra, renewal against the certificate's lifetime, the issuing CA, distrusted roots only NSS honors, canary sites, Fedora's end of life, old Go builds) and the sample's counts | Security | D86, its run on the box (2026-12-18); `files/usr/lib/gantry/posture.d/` |
+| Defense in depth: three ports, SSH from `ssh_from` only, the sandbox, root-only secrets and the secrets check, read-only OS and the drift check | Security | spec → Networking, State and secrets, Drift; D50 |
+| Caddy's error page (in the Alerts section) | Built in | `files/usr/share/gantry/www/error.html`, D72 |
 | The log viewer: journal filters, links to a line, follow, only Caddy can reach the journal | Built in, launch | `files/usr/share/gantry/logs/`, `render/services.go` (the `logs.` site), D79 |
 
 Claims to keep honest: the whole fresh-box restore is described as done
