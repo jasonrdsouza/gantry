@@ -173,7 +173,7 @@ public = false</pre>
         </ol>
       </div>
     </div>
-    <p class="note"><b>One step waits for you:</b> a new Fedora major version (45 to 46, say). gantry opens an issue and a pull request for it, and the box upgrades once you merge.</p>
+    <p class="note"><b>Major versions wait for you:</b> a new Fedora release (45 to 46, say) arrives as an issue and a pull request, and the box upgrades once you merge. A Node line nearing its end of life gets a reminder issue.</p>
     <dl class="stack">
       <div><dt>Fedora bootc</dt><dd>The operating system is built as a container image. The system files are read-only, and each update replaces them all at once.</dd></div>
       <div><dt>A GitHub repository</dt><dd>One repo describes the whole server: the image recipe, the host's settings, and which experiments it runs.</dd></div>
@@ -182,7 +182,7 @@ public = false</pre>
       <div><dt>launch</dt><dd>A small tool that runs each experiment as its own sandboxed systemd service, with logs in the system journal.</dd></div>
       <div><dt>Caddy</dt><dd>A web server that gives every experiment its own HTTPS address. Experiments are private behind a password unless you make them public.</dd></div>
       <div><dt>Rollbacks</dt><dd>A bad experiment release is replaced by the previous one automatically. A bad OS update is undone with one command and a reboot.</dd></div>
-      <div><dt>Backups</dt><dd>Each night, experiment data and secrets are encrypted and uploaded to cloud storage. The OS and the apps can be rebuilt from git, so they don't need backing up.</dd></div>
+      <div><dt>Backups</dt><dd>Each night, experiment data, secrets and logs are encrypted and uploaded to cloud storage. The OS and the apps can be rebuilt from git, so they don't need backing up.</dd></div>
     </dl>
   </div>
 </section>
@@ -213,7 +213,7 @@ public = false</pre>
     <div class="whys">
       <div class="why"><h3>An immutable OS</h3><div><p>A server you can patch by hand is a server that drifts. With the OS as a signed image, every box running a version is the same box, an update is one atomic switch, and a bad one is a reboot away from undone. A nightly drift check catches anything changed outside the image.</p></div></div>
       <div class="why"><h3>Config, not commands</h3><div><p>The box's desired state is <code>host.toml</code> on <code>main</code>. The box converges on it, so the repo is always the true description of what's running, and a review of a PR is a review of the server.</p></div></div>
-      <div class="why"><h3>Back up only what can't be rebuilt</h3><div><p>The OS comes from the image, and experiments rebuild from their repos, so the nightly archive is just experiment data and secrets, encrypted with age. Small archives are cheap to keep and quick to restore.</p></div></div>
+      <div class="why"><h3>Back up only what can't be rebuilt</h3><div><p>The OS comes from the image, and experiments rebuild from their repos, so the nightly archives hold just experiment data, secrets and logs, encrypted with age. Small archives are cheap to keep and quick to restore.</p></div></div>
       <div class="why"><h3>Hands-off maintenance</h3><div><p>Bots bump dependencies, and a heartbeat proves the box is alive. Routine work needs no person; anything that does arrives as an issue.</p></div></div>
       <div class="why"><h3>Build experiments on the box</h3><div><p>No per-app CI, no registry: the box builds each experiment with the toolchains in its own image. When an OS update brings a new toolchain, every experiment rebuilds with it within one sync, so security fixes reach the apps too. It also means the whole software supply chain is known: the image's package list, plus each experiment's lockfile at the commit it was built from. If a package turns out to be insecure or compromised, you can tell exactly what on the box used it.</p></div></div>
     </div>

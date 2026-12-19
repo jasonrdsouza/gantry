@@ -101,7 +101,7 @@
     <p class="intro">Most servers fall behind because updating depends on someone remembering to run a command. gantry doesn't depend on that. Every update has a mechanism behind it: some apply themselves, and the rest arrive as a pull request or an issue waiting for a decision.</p>
     <ol class="night" aria-label="One night on the box">
       <li><span class="tm">Midnight hour</span><b>Check</b><span>The drift and posture checks run, and anything wrong opens an issue.</span></li>
-      <li><span class="tm">03:30</span><b>Back up</b><span>Experiment data and secrets are encrypted and sent off the box.</span></li>
+      <li><span class="tm">03:30</span><b>Back up</b><span>Experiment data, secrets and logs are encrypted and sent off the box.</span></li>
       <li><span class="tm">About 04:20</span><b>Build and sign</b><span>CI rebuilds the image with the day's Fedora updates, tests it and signs it.</span></li>
       <li><span class="tm">05:00 to 07:00</span><b>Apply</b><span>The box checks the signature, stages the new image and reboots into it.</span></li>
     </ol>
@@ -118,7 +118,7 @@
       <div class="box">
         <h3>Waits for a review</h3>
         <ul class="facts">
-          <li><b>Major versions.</b> A new Fedora release or Node line arrives as a pull request with a checklist, because it can change how things behave.</li>
+          <li><b>Major versions.</b> A new Fedora release arrives as a pull request with a checklist, and a Node line nearing its end of life as a reminder issue, because either can change how things behave.</li>
           <li><b>Dependencies.</b> gantry's own and each experiment's arrive as weekly pull requests, because each is a change to the supply chain.</li>
           <li><b>Pins no bot can move.</b> These come up as reminder issues, as do tokens that are about to expire.</li>
           <li><b>Anything that loosens a default.</b> This is always a pull request, as above.</li>

@@ -2297,6 +2297,20 @@ Jason, 2026-12-18:
   - one night on the box: checks, backup, build, apply;
   - an isolation diagram: one door, loopback, no path between
     experiments.
+- **The tenets in the spec and CLAUDE.md take the site's titles.** Each
+  keeps its fuller statement under the new title. Jason reviews through
+  the site, so it's the blueprint: where it and the spec or code
+  disagree, that's a bug to fix.
+- **An audit of the site against the spec and code** (2026-12-18)
+  fixed:
+  - backups described without logs (homepage card and decision,
+    Security timeline);
+  - "One step waits for you" (major versions wait, not just Fedora);
+  - the Built-in page's bots, which said toolchain PRs wait (they merge
+    themselves);
+  - its posture card's post-quantum emphasis;
+  - a claim that a Node line arrives as a PR (it's a reminder issue;
+    `NODE_MAJOR` moves by hand).
 - **No automatic OS rollback is claimed.** The spec has none (Host
   updates: no greenboot). A failed update opens an issue, and rolling
   back is `bootc rollback`. Only experiments roll back on their own,
