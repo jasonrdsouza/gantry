@@ -13,32 +13,83 @@ set -u
 . /usr/libexec/gantry/posture-lib.sh
 inv=${GANTRY_INVENTORY:-/var/lib/gantry/posture/inventory.json}
 npm=$(command -v npm || echo /usr/local/bin/npm)
+
+# npm writes a cache and config under HOME; keep them in a throwaway
+# directory rather than root's home, and skip its update and funding nags.
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HOME=$work npm_config_cache=$work/cache npm_config_update_notifier=false npm_config_fund=false
-n=0 audited=0 listed=0 minor=0
+
+# lockfiles: every npm lockfile in the inventory, one per line as
+#   experiment <TAB> its release directory <TAB> lockfile path
+# The inventory lists every kind of lockfile; keep npm's two.
+lockfiles() {
+  jq -r '
+    .experiments[]? | .name as $n | .dir as $d
+    | .lockfiles[]? | select(test("/(package-lock|npm-shrinkwrap)\\.json$"))
+    | [$n, $d, .] | @tsv' "$inv" 2>/dev/null
+}
+
+# audit LOCKFILE: npm audit's JSON report on one lockfile, run from its
+# directory. npm audit exits 1 whenever it finds something, so its exit
+# status means nothing; instead the report counts only if it has a
+# "vulnerabilities" object (empty when clean). Without one (registry
+# unreachable, a lockfile npm can't read), this fails. Its stdin is
+# /dev/null so it can't eat the list of lockfiles being looped over.
+audit() {
+  local out
+  out=$(cd "$(dirname "$1")" && timeout 90 "$npm" audit --json --package-lock-only </dev/null 2>/dev/null)
+  jq -e '.vulnerabilities | type == "object"' >/dev/null 2>&1 <<< "$out" || return 1
+  printf '%s\n' "$out"
+}
+
+# advisories: reads a report on stdin and prints one line per advisory:
+#   severity <TAB> package <TAB> GHSA id <TAB> title
+# The report has an entry per vulnerable package. Its "via" list mixes
+# advisories (objects) with names of other vulnerable packages it depends
+# on (strings, which have entries of their own); keep the advisories. The
+# GHSA id is the last part of the advisory's URL. One advisory can reach a
+# package more than one way, so drop repeats.
+advisories() {
+  jq -r '
+    [.vulnerabilities | to_entries[] | .key as $pkg
+     | .value.via[] | objects
+     | [.severity, $pkg, (.url | sub(".*/"; "")), .title]]
+    | unique[] | @tsv'
+}
+
+n=0        # npm lockfiles in the inventory
+audited=0  # ones npm audit finished on
+listed=0   # critical and high advisories (failed or warned)
+minor=0    # moderate and low ones (counted)
+
 while IFS=$'\t' read -r name dir lock; do
   [ -n "$lock" ] || continue
   n=$((n + 1))
-  rel=${lock#"$dir"/}
-  out=$(cd "$(dirname "$lock")" && timeout 90 "$npm" audit --json --package-lock-only 2>/dev/null)
-  # npm audit exits 1 when it finds something, so judge by its report.
-  if ! jq -e '.vulnerabilities | type == "object"' >/dev/null 2>&1 <<< "$out"; then
+  rel=${lock#"$dir"/}  # the lockfile's path within the experiment
+  if ! report=$(audit "$lock"); then
     warn "$name: couldn't run npm audit on $rel (registry unreachable, or a lockfile npm can't read)"
     continue
   fi
   audited=$((audited + 1))
+
   while IFS=$'\t' read -r sev pkg id title; do
     [ -n "$sev" ] || continue
     case "$sev" in
-      critical) listed=$((listed + 1)); bad "$name: $pkg has a critical advisory, $id: $title ($rel)" ;;
-      high) listed=$((listed + 1)); warn "$name: $pkg has a high advisory, $id: $title ($rel)" ;;
-      *) minor=$((minor + 1)) ;;
+      critical)
+        listed=$((listed + 1))
+        bad "$name: $pkg has a critical advisory, $id: $title ($rel)" ;;
+      high)
+        listed=$((listed + 1))
+        warn "$name: $pkg has a high advisory, $id: $title ($rel)" ;;
+      *)
+        minor=$((minor + 1)) ;;
     esac
-  done <<< "$(jq -r '[.vulnerabilities | to_entries[] | .key as $p | .value.via[] | objects
-      | [.severity, $p, (.url | sub(".*/"; "")), .title]] | unique[] | @tsv' <<< "$out")"
-done <<< "$(jq -r '.experiments[]? | .name as $n | .dir as $d | .lockfiles[]?
-    | select(test("/(package-lock|npm-shrinkwrap)\\.json$")) | [$n, $d, .] | @tsv' "$inv" 2>/dev/null)"
+  done < <(advisories <<< "$report")
+done < <(lockfiles)
+
+# The summary. A clean line only when something was actually audited, so
+# a run where every audit failed shows just the warnings.
 if [ "$n" = 0 ]; then
   ok "no experiment has an npm lockfile"
 elif [ "$listed" = 0 ] && [ "$audited" -gt 0 ]; then
