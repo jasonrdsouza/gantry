@@ -1695,8 +1695,12 @@ Considered alongside, and also not done:
   privacy matters. The status page's public-IP check already uses
   DNS-over-HTTPS for the one answer it has to trust (D73).
 
-The NTS work stays on the `nts` branch, ready to revive if the box moves
-to a network it trusts less.
+The NTS work was kept on an `nts` branch, ready to revive, until
+2026-12-18, when Jason had it deleted (last commit `bbf4959`). Reviving
+it means rebuilding it from this entry: a forked `chrony.conf` in `/usr`
+with four NTS servers and authenticated sources only, a chronyd drop-in,
+and a drift check that the selected source is NTS. Worth doing if the
+box moves to a network it trusts less.
 
 ### D75. History every minute, including during a sync
 
