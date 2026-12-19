@@ -2248,6 +2248,8 @@ confused with a unit a package might bring.
   renamed timer first runs at its next scheduled time.
 - **Unchanged:** the scripts in `/usr/libexec/gantry/` (`drift-check`,
   `checks.sh`) keep their names, since that folder already says gantry,
-  and the drift unit's runtime folder follows the unit name. The log
-  viewer still counts the old names as gantry's, so journal entries
-  from before the rename stay grouped.
+  and the drift unit's runtime folder follows the unit name.
+- **No aliases for the old names.** The log viewer's unit list files
+  units under "gantry" by prefix only, so entries left in the journal
+  from the old units show under "System" until the journal rotates them
+  out. They're still readable there.
