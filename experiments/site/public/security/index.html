@@ -29,13 +29,25 @@
   </div>
 </header>
 
-<div class="hero short">
+<div class="hero">
   <div class="wrap">
     <div>
       <div class="eyebrow">Security</div>
-      <h1>Locked down by default, and kept that way.</h1>
+      <h1>Secure defaults, automated updates, proactive remediation.</h1>
       <p class="lede">A gantry box starts from secure defaults. Loosening any of them is a reviewed change in git, never a command on the box. It keeps itself updated without anyone having to remember, and keeps each experiment in its own sandbox. On top of that, it checks itself every day for threats that appear after it was set up.</p>
     </div>
+    <svg class="layers" viewBox="0 0 440 412" role="img" aria-labelledby="ly-t" data-cx="210" data-cy="200" data-dot="198.9">
+      <title id="ly-t">The gantry mark drawn three times, one inside the other: the firewall, the signed read-only OS and the experiment's sandbox. Traffic from most directions stops at the outer ring; requests come in only along the bar, through Caddy, to the experiment at the centre.</title>
+      <path class="ring r1" d="M330.2 79.8A170 170 0 1 0 380 200H332"/>
+      <path class="ring r2" d="M296.3 113.7A122 122 0 1 0 332 200H284"/>
+      <path class="ring r3" d="M262.3 147.7A74 74 0 1 0 284 200H239.6"/>
+      <circle class="core" cx="198.9" cy="200" r="18.5"/>
+      <g class="fx"></g>
+      <text class="lbl" x="210" y="398">firewall</text>
+      <text class="lbl" x="210" y="350">signed, read-only OS</text>
+      <text class="lbl sm" x="210" y="302">sandbox</text>
+      <text class="lbl end" x="422" y="184">HTTPS</text>
+    </svg>
   </div>
 </div>
 
@@ -47,7 +59,7 @@
     <p class="intro">A new box needs no hardening pass: it already runs with the settings a careful admin would choose.</p>
     <div class="cols even3">
       <div><h3>Signed images only</h3><p>The box runs only OS images that gantry's CI built and signed. An unsigned or altered image is refused, at install and on every update.</p></div>
-      <div><h3>Three open ports</h3><p>HTTP and HTTPS are open to anyone, and SSH only to the addresses you list. Nothing else listens beyond the box itself.</p></div>
+      <div><h3>Guarded ports</h3><p>The firewall denies everything by default and opens only what the box needs: SSH, from the addresses you list, and the web ports, where Caddy serves every site over HTTPS and passes requests on to the experiments.</p></div>
       <div><h3>Keys, not passwords</h3><p>SSH accepts only public keys, only for the one admin user, and only keys from the config in git. Password and root logins are off.</p></div>
       <div><h3>A read-only OS</h3><p>The operating system is the image, mounted read-only, with SELinux enforcing. There's no package manager to install something on the side.</p></div>
       <div><h3>Modern cryptography</h3><p>Fedora's system-wide crypto policy rules out weak algorithms. Web and SSH traffic use TLS 1.2 or later and post-quantum key exchange when the other side supports it.</p></div>
@@ -88,6 +100,12 @@
     <div class="eyebrow">Updates by mechanism</div>
     <h2>Kept current without anyone remembering</h2>
     <p class="intro">Most servers fall behind because updating depends on someone remembering to run a command. gantry doesn't depend on that. Every update has a mechanism behind it: some apply themselves, and the rest arrive as a pull request or an issue waiting for a decision.</p>
+    <ol class="night" aria-label="One night on the box">
+      <li><span class="tm">Midnight hour</span><b>Check</b><span>The drift and posture checks run, and anything wrong opens an issue.</span></li>
+      <li><span class="tm">03:30</span><b>Back up</b><span>Experiment data and secrets are encrypted and sent off the box.</span></li>
+      <li><span class="tm">About 04:20</span><b>Build and sign</b><span>CI rebuilds the image with the day's Fedora updates, tests it and signs it.</span></li>
+      <li><span class="tm">05:00 to 07:00</span><b>Apply</b><span>The box checks the signature, stages the new image and reboots into it.</span></li>
+    </ol>
     <div class="even2">
       <div class="box">
         <h3>Happens on its own</h3>
@@ -117,6 +135,65 @@
     <div class="eyebrow">Isolated experiments</div>
     <h2>Each experiment in its own box</h2>
     <p class="intro">Experiments are the code most likely to have a bug, so each runs in a systemd sandbox that assumes it might. A broken or compromised experiment can't reach the others or the box. <a href="/launch/">More on the launch page.</a></p>
+    <figure class="tracks-figure iso-figure">
+<svg class="tracks-fig wide iso" viewBox="0 0 960 330" role="img" aria-labelledby="iso-w">
+<title id="iso-w">Requests from the internet reach the box only on the web ports, where Caddy serves them over HTTPS and passes each one to its experiment on loopback. Other ports, and SSH from unlisted addresses, are refused at the firewall. Each experiment runs in its own sandbox, with its own user and one folder, and has no path to the others.</title>
+<defs><marker id="ahi" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ahd"/></marker></defs>
+<g class="box"><rect x="200" y="10" width="760" height="310" rx="14"/><text x="580" y="38" class="t" style="font-size:15px">The box</text></g>
+<path class="ln dash" d="M75 133V80H192"/><path class="x" d="M194 74L206 86M206 74L194 86"/>
+<path class="ln dash" d="M75 197V250H192"/><path class="x" d="M194 244L206 256M206 244L194 256"/>
+<text x="80" y="72" class="lbl" style="font-size:12px">other ports</text>
+<text x="80" y="268" class="lbl" style="font-size:12px">SSH from elsewhere</text>
+<path class="ln" d="M150 165H226" marker-end="url(#ahi)"/>
+<text x="175" y="157" class="lbl" text-anchor="middle" style="font-size:11.5px">80, 443</text>
+<path class="ln" d="M400 165C500 165 510 84 616 84" marker-end="url(#ahi)"/>
+<path class="ln" d="M400 165H616" marker-end="url(#ahi)"/>
+<path class="ln" d="M400 165C500 165 510 244 616 244" marker-end="url(#ahi)"/>
+<text x="508" y="157" class="lbl" text-anchor="middle" style="font-size:12px">loopback</text>
+<path class="ln dash" d="M904 92Q938 124 904 156"/><path class="x" d="M920 118L932 130M932 118L920 130"/>
+<path class="ln dash" d="M904 172Q938 204 904 236"/><path class="x" d="M920 198L932 210M932 198L920 210"/>
+<text x="760" y="302" class="lbl" text-anchor="middle" style="font-size:12px">each in its own sandbox, with no path to the others</text>
+<circle r="5" class="p"><animateMotion dur="3s" begin="0s" repeatCount="indefinite" path="M150 165H400C500 165 510 84 620 84"/></circle>
+<circle r="5" class="p"><animateMotion dur="3s" begin="1s" repeatCount="indefinite" path="M150 165H620"/></circle>
+<circle r="5" class="p"><animateMotion dur="3s" begin="2s" repeatCount="indefinite" path="M150 165H400C500 165 510 244 620 244"/></circle>
+<circle r="4" class="p deny"><animateMotion dur="3.4s" begin="0.4s" repeatCount="indefinite" path="M75 133V80H194" keyPoints="0;1;1" keyTimes="0;0.6;1" calcMode="linear"/></circle>
+<circle r="4" class="p deny"><animateMotion dur="3.4s" begin="2.1s" repeatCount="indefinite" path="M75 197V250H194" keyPoints="0;1;1" keyTimes="0;0.6;1" calcMode="linear"/></circle>
+<g class="node"><rect x="0" y="133" width="150" height="64" rx="10"/><text x="75.0" y="162.0" class="t" style="font-size:15px">Internet</text><text x="75.0" y="180.0" class="s" style="font-size:12.5px">anyone</text></g>
+<g class="node in"><rect x="230" y="133" width="170" height="64" rx="10"/><text x="315.0" y="162.0" class="t" style="font-size:15px">Caddy</text><text x="315.0" y="180.0" class="s" style="font-size:12.5px">HTTPS, the one door</text></g>
+<g class="node"><rect x="620" y="52" width="280" height="64" rx="10"/><text x="760.0" y="81.0" class="t" style="font-size:15px">notes</text><text x="760.0" y="99.0" class="s" style="font-size:12.5px">own user · one folder</text></g>
+<g class="node"><rect x="620" y="132" width="280" height="64" rx="10"/><text x="760.0" y="161.0" class="t" style="font-size:15px">weather</text><text x="760.0" y="179.0" class="s" style="font-size:12.5px">own user · one folder</text></g>
+<g class="node"><rect x="620" y="212" width="280" height="64" rx="10"/><text x="760.0" y="241.0" class="t" style="font-size:15px">status</text><text x="760.0" y="259.0" class="s" style="font-size:12.5px">own user · one folder</text></g>
+</svg>
+<svg class="tracks-fig tall iso" viewBox="0 0 360 520" role="img" aria-labelledby="iso-t">
+<title id="iso-t">Requests from the internet reach the box only on the web ports, where Caddy serves them over HTTPS and passes each one to its experiment on loopback. Other ports, and SSH from unlisted addresses, are refused at the firewall. Each experiment runs in its own sandbox, with its own user and one folder, and has no path to the others.</title>
+<defs><marker id="ahi2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ahd"/></marker></defs>
+<g class="box"><rect x="10" y="110" width="340" height="400" rx="14"/><text x="180" y="494" class="t" style="font-size:14px">The box</text></g>
+<path class="ln dash" d="M112 66V102"/><path class="x" d="M106 104L118 116M118 104L106 116"/>
+<path class="ln dash" d="M248 66V102"/><path class="x" d="M242 104L254 116M254 104L242 116"/>
+<text x="104" y="90" class="lbl" text-anchor="end" style="font-size:11.5px">other ports</text>
+<text x="256" y="84" class="lbl" text-anchor="start" style="font-size:11.5px">SSH from</text>
+<text x="256" y="98" class="lbl" text-anchor="start" style="font-size:11.5px">elsewhere</text>
+<path class="ln" d="M180 66V146" marker-end="url(#ahi2)"/>
+<text x="188" y="92" class="lbl" text-anchor="start" style="font-size:11.5px">80, 443</text>
+<path class="ln" d="M180 206C180 250 70 250 70 292" marker-end="url(#ahi2)"/>
+<path class="ln" d="M180 206V292" marker-end="url(#ahi2)"/>
+<path class="ln" d="M180 206C180 250 290 250 290 292" marker-end="url(#ahi2)"/>
+<text x="250" y="232" class="lbl" text-anchor="start" style="font-size:11.5px">loopback</text>
+<path class="ln dash" d="M78 384Q125 420 172 384"/><path class="x" d="M119 396L131 408M131 396L119 408"/>
+<path class="ln dash" d="M188 384Q235 420 282 384"/><path class="x" d="M229 396L241 408M241 396L229 408"/>
+<text x="180" y="448" class="lbl" text-anchor="middle" style="font-size:11.5px">each in its own sandbox,</text>
+<text x="180" y="463" class="lbl" text-anchor="middle" style="font-size:11.5px">with no path to the others</text>
+<circle r="5" class="p"><animateMotion dur="3s" begin="0s" repeatCount="indefinite" path="M180 66V206C180 250 70 250 70 296"/></circle>
+<circle r="5" class="p"><animateMotion dur="3s" begin="1s" repeatCount="indefinite" path="M180 66V296"/></circle>
+<circle r="5" class="p"><animateMotion dur="3s" begin="2s" repeatCount="indefinite" path="M180 66V206C180 250 290 250 290 296"/></circle>
+<circle r="4" class="p deny"><animateMotion dur="3.4s" begin="0.4s" repeatCount="indefinite" path="M112 40V104" keyPoints="0;1;1" keyTimes="0;0.6;1" calcMode="linear"/></circle>
+<g class="node"><rect x="100" y="10" width="160" height="56" rx="10"/><text x="180.0" y="35.0" class="t" style="font-size:14px">Internet</text><text x="180.0" y="53.0" class="s" style="font-size:11.5px">anyone</text></g>
+<g class="node in"><rect x="90" y="150" width="180" height="56" rx="10"/><text x="180.0" y="175.0" class="t" style="font-size:14px">Caddy</text><text x="180.0" y="193.0" class="s" style="font-size:11.5px">HTTPS, the one door</text></g>
+<g class="node"><rect x="22" y="296" width="96" height="84" rx="10"/><text x="70" y="326" class="t" style="font-size:14px">notes</text><text x="70" y="346" class="s" style="font-size:11px">own user</text><text x="70" y="362" class="s" style="font-size:11px">one folder</text></g>
+<g class="node"><rect x="132" y="296" width="96" height="84" rx="10"/><text x="180" y="326" class="t" style="font-size:14px">weather</text><text x="180" y="346" class="s" style="font-size:11px">own user</text><text x="180" y="362" class="s" style="font-size:11px">one folder</text></g>
+<g class="node"><rect x="242" y="296" width="96" height="84" rx="10"/><text x="290" y="326" class="t" style="font-size:14px">status</text><text x="290" y="346" class="s" style="font-size:11px">own user</text><text x="290" y="362" class="s" style="font-size:11px">one folder</text></g>
+</svg>
+    </figure>
     <div class="cols even3">
       <div><h3>Its own user</h3><p>systemd creates a fresh user for each experiment, never shared and never reused.</p></div>
       <div><h3>One writable folder</h3><p>An experiment can write only to its own data folder. Everything else is read-only, and home directories aren't there at all.</p></div>

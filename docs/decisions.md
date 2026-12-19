@@ -2268,6 +2268,12 @@ Jason, 2026-12-18:
   It's in the spec (Tenets), CLAUDE.md's summary, and the homepage,
   which now shows eight of the nine. Tenet 8 is about building gantry
   rather than using it.
+- **The homepage's tenet titles are sharper** (Jason's wording): "Don't
+  reinvent the wheel", "Minimize dependencies", "Unix philosophy",
+  "Cattle, not pets", "Declarative over imperative", "Contained state",
+  "Fail loudly, recover quietly", "Mechanism, not good intentions". The
+  spec keeps its fuller statements; the site README maps each title to
+  its tenet.
 - **The Security page explains how gantry works, not what was built
   last.** The earlier page leaned on specifics: where post-quantum
   stood, the eMudhra-prompted checks, the supply chain piece by piece.
@@ -2283,7 +2289,14 @@ Jason, 2026-12-18:
     changed?").
 
   The specifics stay where they're maintained: D85 and D86, the checks
-  themselves, and the box's `/posture` page.
+  themselves, and the box's `/posture` page. The headline is "Secure
+  defaults, automated updates, proactive remediation". Three pictures
+  break up the text, drawn in the site's existing style:
+  - the hero is the mark three times over, as the firewall, the signed
+    OS and the sandbox, with requests riding the bar in through Caddy;
+  - one night on the box: checks, backup, build, apply;
+  - an isolation diagram: one door, loopback, no path between
+    experiments.
 - **No automatic OS rollback is claimed.** The spec has none (Host
   updates: no greenboot). A failed update opens an issue, and rolling
   back is `bootc rollback`. Only experiments roll back on their own,
