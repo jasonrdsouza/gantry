@@ -1,0 +1,317 @@
+{
+  "generated": "2026-12-08T19:30:00Z",
+  "checks": [
+    {
+      "id": "backup-encryption",
+      "title": "Backups are encrypted post-quantum",
+      "ref": "https://github.com/FiloSottile/age",
+      "findings": [
+        {
+          "level": "warn",
+          "text": "backups are encrypted to a classical X25519 age key; make a hybrid one (age-keygen -pq) and put its recipient in host.toml",
+          "by": "2027-03-19T01:02:34Z",
+          "since": "2026-12-08T19:30:00Z"
+        }
+      ]
+    },
+    {
+      "id": "certificate-renewal",
+      "title": "Certificates renew on time",
+      "ref": "https://letsencrypt.org/docs/cert-lifetimes/",
+      "findings": [
+        {
+          "level": "ok",
+          "text": "the certificate for ping.lab.dsouza.io is current (expires 2027-03-16, 89-day lifetime)"
+        },
+        {
+          "level": "ok",
+          "text": "the certificate for gantry.lab.dsouza.io is current (expires 2027-03-16, 89-day lifetime)"
+        },
+        {
+          "level": "ok",
+          "text": "the certificate for status.lab.dsouza.io is current (expires 2027-03-16, 89-day lifetime)"
+        },
+        {
+          "level": "ok",
+          "text": "the certificate for logs.lab.dsouza.io is current (expires 2027-03-16, 89-day lifetime)"
+        }
+      ]
+    },
+    {
+      "id": "crypto-policy",
+      "title": "System crypto policy",
+      "ref": "https://docs.fedoraproject.org/en-US/quick-docs/crypto-policies/",
+      "findings": [
+        {
+          "level": "ok",
+          "text": "the system crypto policy is DEFAULT"
+        },
+        {
+          "level": "ok",
+          "text": "the files programs read match the policy"
+        }
+      ]
+    },
+    {
+      "id": "fedora-release",
+      "title": "Fedora is still supported",
+      "ref": "https://docs.fedoraproject.org/en-US/releases/eol/",
+      "findings": [
+        {
+          "level": "ok",
+          "text": "Fedora 45 is supported until 2027-12-08"
+        }
+      ]
+    },
+    {
+      "id": "ssh-admin-keys",
+      "title": "Admin SSH keys are post-quantum",
+      "ref": "https://words.filippo.io/nsa-advisory/",
+      "findings": [
+        {
+          "level": "warn",
+          "text": "admin keys are classical (ssh-ed25519)",
+          "waiting": "Fedora's crypto policy allowing ssh-mldsa44-ed25519 keys",
+          "since": "2026-12-08T19:30:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ssh-host-keys",
+      "title": "SSH host keys",
+      "ref": "https://words.filippo.io/nsa-advisory/",
+      "findings": [
+        {
+          "level": "ok",
+          "text": "every classical host key sshd is configured with exists"
+        },
+        {
+          "level": "warn",
+          "text": "sshd can't use an ML-DSA host key yet",
+          "waiting": "Fedora's crypto policy allowing ssh-mldsa44-ed25519 host keys",
+          "since": "2026-12-08T19:30:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ssh-key-exchange",
+      "title": "SSH key exchange is post-quantum",
+      "ref": "https://words.filippo.io/nsa-advisory/",
+      "findings": [
+        {
+          "level": "ok",
+          "text": "sshd prefers mlkem768x25519-sha256"
+        },
+        {
+          "level": "ok",
+          "text": "sshd offers no SHA-1 key exchange"
+        }
+      ]
+    },
+    {
+      "id": "stale-builds",
+      "title": "Go programs are built with the image's Go",
+      "ref": "https://go.dev/doc/devel/release",
+      "findings": [
+        {
+          "level": "ok",
+          "text": "all 2 Go programs were built with go1.27.5 or newer"
+        }
+      ]
+    },
+    {
+      "id": "tls-certificates",
+      "title": "Certificate keys are strong enough",
+      "ref": "https://ismywebsitepostquantum.vercel.app/methodology",
+      "findings": [
+        {
+          "level": "warn",
+          "text": "the certificate for ping.lab.dsouza.io has a P-256 key; Caddy can issue P-384 (key_type p384)",
+          "by": "2027-03-19T01:02:34Z",
+          "since": "2026-12-08T19:30:00Z"
+        },
+        {
+          "level": "ok",
+          "text": "the CAs in the chain for ping.lab.dsouza.io use P-384 keys"
+        },
+        {
+          "level": "warn",
+          "text": "the certificate for gantry.lab.dsouza.io has a P-256 key; Caddy can issue P-384 (key_type p384)",
+          "by": "2027-03-19T01:02:34Z",
+          "since": "2026-12-08T19:30:00Z"
+        },
+        {
+          "level": "ok",
+          "text": "the CAs in the chain for gantry.lab.dsouza.io use P-384 keys"
+        },
+        {
+          "level": "warn",
+          "text": "the certificate for status.lab.dsouza.io has a P-256 key; Caddy can issue P-384 (key_type p384)",
+          "by": "2027-03-19T01:02:34Z",
+          "since": "2026-12-08T19:30:00Z"
+        },
+        {
+          "level": "ok",
+          "text": "the CAs in the chain for status.lab.dsouza.io use P-384 keys"
+        },
+        {
+          "level": "warn",
+          "text": "the certificate for logs.lab.dsouza.io has a P-256 key; Caddy can issue P-384 (key_type p384)",
+          "by": "2027-03-19T01:02:34Z",
+          "since": "2026-12-08T19:30:00Z"
+        },
+        {
+          "level": "ok",
+          "text": "the CAs in the chain for logs.lab.dsouza.io use P-384 keys"
+        }
+      ]
+    },
+    {
+      "id": "tls-chain-issuer",
+      "title": "Certificates come from the expected CA",
+      "ref": "https://www.keytos.io/blog/pki/emudhra-ca-key-compromise/",
+      "findings": [
+        {
+          "level": "ok",
+          "text": "the certificate for ping.lab.dsouza.io verifies and chains to Let's Encrypt"
+        },
+        {
+          "level": "ok",
+          "text": "the certificate for gantry.lab.dsouza.io verifies and chains to Let's Encrypt"
+        },
+        {
+          "level": "ok",
+          "text": "the certificate for status.lab.dsouza.io verifies and chains to Let's Encrypt"
+        },
+        {
+          "level": "ok",
+          "text": "the certificate for logs.lab.dsouza.io verifies and chains to Let's Encrypt"
+        }
+      ]
+    },
+    {
+      "id": "tls-key-exchange",
+      "title": "TLS key exchange is post-quantum",
+      "ref": "https://words.filippo.io/nsa-advisory/",
+      "findings": [
+        {
+          "level": "ok",
+          "text": "Caddy accepts X25519MLKEM768 for ping.lab.dsouza.io"
+        },
+        {
+          "level": "ok",
+          "text": "Caddy accepts X25519MLKEM768 for gantry.lab.dsouza.io"
+        },
+        {
+          "level": "ok",
+          "text": "Caddy accepts X25519MLKEM768 for status.lab.dsouza.io"
+        },
+        {
+          "level": "ok",
+          "text": "Caddy accepts X25519MLKEM768 for logs.lab.dsouza.io"
+        }
+      ]
+    },
+    {
+      "id": "tls-versions",
+      "title": "Only TLS 1.2 and 1.3",
+      "ref": "https://ismywebsitepostquantum.vercel.app/methodology",
+      "findings": [
+        {
+          "level": "ok",
+          "text": "Caddy refuses TLS 1.0 for ping.lab.dsouza.io"
+        },
+        {
+          "level": "ok",
+          "text": "Caddy refuses TLS 1.1 for ping.lab.dsouza.io"
+        },
+        {
+          "level": "ok",
+          "text": "Caddy offers TLS 1.3 for ping.lab.dsouza.io"
+        },
+        {
+          "level": "ok",
+          "text": "Caddy refuses TLS 1.0 for gantry.lab.dsouza.io"
+        },
+        {
+          "level": "ok",
+          "text": "Caddy refuses TLS 1.1 for gantry.lab.dsouza.io"
+        },
+        {
+          "level": "ok",
+          "text": "Caddy offers TLS 1.3 for gantry.lab.dsouza.io"
+        },
+        {
+          "level": "ok",
+          "text": "Caddy refuses TLS 1.0 for status.lab.dsouza.io"
+        },
+        {
+          "level": "ok",
+          "text": "Caddy refuses TLS 1.1 for status.lab.dsouza.io"
+        },
+        {
+          "level": "ok",
+          "text": "Caddy offers TLS 1.3 for status.lab.dsouza.io"
+        },
+        {
+          "level": "ok",
+          "text": "Caddy refuses TLS 1.0 for logs.lab.dsouza.io"
+        },
+        {
+          "level": "ok",
+          "text": "Caddy refuses TLS 1.1 for logs.lab.dsouza.io"
+        },
+        {
+          "level": "ok",
+          "text": "Caddy offers TLS 1.3 for logs.lab.dsouza.io"
+        }
+      ]
+    },
+    {
+      "id": "trust-store",
+      "title": "The box trusts no distrusted CA",
+      "ref": "https://www.keytos.io/blog/pki/emudhra-ca-key-compromise/",
+      "findings": [
+        {
+          "level": "warn",
+          "text": "OpenSSL, curl and Go still fully trust Izenpe.com, which Mozilla stopped trusting for certificates issued after 2026-04-15",
+          "by": "2027-05-18T00:00:00Z",
+          "since": "2026-12-08T19:30:00Z"
+        },
+        {
+          "level": "warn",
+          "text": "OpenSSL, curl and Go still fully trust Autoridad de Certificacion Firmaprofesional CIF A62634068, which Mozilla stopped trusting for certificates issued after 2026-08-06",
+          "by": "2027-09-08T00:00:00Z",
+          "since": "2026-12-08T19:30:00Z"
+        },
+        {
+          "level": "warn",
+          "text": "OpenSSL, curl and Go still fully trust DigiCert Trusted Root G4, which Mozilla stopped trusting for certificates issued after 2026-09-14",
+          "by": "2027-10-17T00:00:00Z",
+          "since": "2026-12-08T19:30:00Z"
+        },
+        {
+          "level": "warn",
+          "text": "OpenSSL, curl and Go still fully trust emSign Root CA - G1, which Mozilla stopped trusting for certificates issued after 2026-11-16",
+          "by": "2027-12-19T00:00:00Z",
+          "since": "2026-12-08T19:30:00Z"
+        },
+        {
+          "level": "ok",
+          "text": "the box refuses untrusted-root.badssl.com (a root no trust store includes)"
+        },
+        {
+          "level": "ok",
+          "text": "the box refuses dv-g3b-emudhra.we-have-a-problem.com (a compromised eMudhra intermediate (2026-10))"
+        },
+        {
+          "level": "ok",
+          "text": "the box refuses dv-g3b-aaa-emudhra.we-have-a-problem.com (a compromised eMudhra intermediate through Sectigo's AAA cross-sign (2026-10))"
+        }
+      ]
+    }
+  ],
+  "ok": 8,
+  "warn": 11,
+  "fail": 0
+}

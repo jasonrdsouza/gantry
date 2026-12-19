@@ -1,0 +1,145 @@
+{
+  "generated": "2026-12-08T19:30:00Z",
+  "hostname": "dsouza-lab",
+  "image": "20261218.3bfb4cf",
+  "fedora": "45",
+  "kernel": "7.3.9-300.fc45.x86_64",
+  "toolchains": {
+    "go": "1.27.5",
+    "node": "26.15.1"
+  },
+  "packages": [
+    {
+      "name": "age",
+      "version": "1.3.2-1.fc45",
+      "arch": "x86_64"
+    },
+    {
+      "name": "bootc",
+      "version": "1.17.1-1.fc45",
+      "arch": "x86_64"
+    },
+    {
+      "name": "ca-certificates",
+      "version": "2026.2.94_v10.0.405-1.fc45",
+      "arch": "noarch"
+    },
+    {
+      "name": "caddy",
+      "version": "2.11.9-1.fc45",
+      "arch": "x86_64"
+    },
+    {
+      "name": "curl",
+      "version": "8.21.0-13.fc45",
+      "arch": "x86_64"
+    },
+    {
+      "name": "git-core",
+      "version": "2.56.1-1.fc45",
+      "arch": "x86_64"
+    },
+    {
+      "name": "glibc",
+      "version": "2.44-3.fc45",
+      "arch": "x86_64"
+    },
+    {
+      "name": "kernel",
+      "version": "7.3.9-300.fc45",
+      "arch": "x86_64"
+    },
+    {
+      "name": "openssh-server",
+      "version": "10.6p1-1.fc45",
+      "arch": "x86_64"
+    },
+    {
+      "name": "openssl",
+      "version": "4.0.4-1.fc45",
+      "arch": "x86_64"
+    },
+    {
+      "name": "podman",
+      "version": "6.2.1-1.fc45",
+      "arch": "x86_64"
+    },
+    {
+      "name": "systemd",
+      "version": "262.2-1.fc45",
+      "arch": "x86_64"
+    }
+  ],
+  "binaries": [
+    {
+      "path": "/usr/bin/launch",
+      "go": "go1.27.5",
+      "main": "github.com/jasonrdsouza/gantry/launch",
+      "modules": [
+        {
+          "path": "github.com/BurntSushi/toml",
+          "version": "v1.6.0"
+        },
+        {
+          "path": "golang.org/x/crypto",
+          "version": "v0.60.0"
+        }
+      ]
+    }
+  ],
+  "experiments": [
+    {
+      "name": "gantry",
+      "source": "github.com/jasonrdsouza/gantry/experiments/site@main",
+      "commit": "7a1fcb59059ddf51aad142499f36bc98ab646479",
+      "release": "30d602ef59a4-0bfe6c5f",
+      "dir": "/var/cache/launch/releases/gantry/30d602ef59a4-0bfe6c5f",
+      "lockfiles": []
+    },
+    {
+      "name": "status",
+      "source": "github.com/jasonrdsouza/gantry/experiments/status@main",
+      "commit": "7a1fcb59059ddf51aad142499f36bc98ab646479",
+      "release": "3f7f77574abb-0bfe6c5f",
+      "dir": "/var/cache/launch/releases/status/3f7f77574abb-0bfe6c5f",
+      "lockfiles": [
+        "/var/cache/launch/releases/status/3f7f77574abb-0bfe6c5f/go.mod"
+      ],
+      "binaries": [
+        {
+          "path": "/var/cache/launch/releases/status/3f7f77574abb-0bfe6c5f/bin/status",
+          "go": "go1.27.5",
+          "main": "github.com/jasonrdsouza/gantry/experiments/status"
+        }
+      ]
+    },
+    {
+      "name": "notes",
+      "source": "github.com/jasonrdsouza/moonshots/notes@main",
+      "commit": "c0ffee1234567890c0ffee1234567890c0ffee12",
+      "release": "aa11bb22cc33-0bfe6c5f",
+      "dir": "/var/cache/launch/releases/notes/aa11bb22cc33-0bfe6c5f",
+      "lockfiles": [
+        "/var/cache/launch/releases/notes/aa11bb22cc33-0bfe6c5f/go.sum",
+        "/var/cache/launch/releases/notes/aa11bb22cc33-0bfe6c5f/web/package-lock.json"
+      ],
+      "binaries": [
+        {
+          "path": "/var/cache/launch/releases/notes/aa11bb22cc33-0bfe6c5f/bin/notes",
+          "go": "go1.26.3",
+          "main": "github.com/jasonrdsouza/moonshots/notes",
+          "modules": [
+            {
+              "path": "github.com/mattn/go-sqlite3",
+              "version": "v1.14.40"
+            },
+            {
+              "path": "golang.org/x/crypto",
+              "version": "v0.60.0"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -38,7 +38,7 @@ func TestBrandCopies(t *testing.T) {
 
 func TestAssetsServed(t *testing.T) {
 	now := func() time.Time { return time.Date(2026, 12, 8, 20, 0, 0, 0, time.UTC) }
-	h := handler("testdata/ok.json", now)
+	h := handler("testdata/ok.json", "testdata/posture", now)
 	for path, ctype := range map[string]string{
 		"/favicon.svg":              "image/svg+xml",
 		"/apple-touch-icon.png":     "image/png",

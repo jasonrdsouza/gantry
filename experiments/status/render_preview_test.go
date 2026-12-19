@@ -17,7 +17,10 @@ func TestWritePreview(t *testing.T) {
 	now := func() time.Time { return time.Date(2026, 12, 8, 20, 0, 0, 0, time.UTC) }
 	for _, name := range []string{"status", "ok"} {
 		rec := httptest.NewRecorder()
-		handler("testdata/"+name+".json", now).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+		handler("testdata/"+name+".json", "testdata/posture", now).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
 		os.WriteFile(dir+"/"+name+".html", rec.Body.Bytes(), 0o644)
 	}
+	rec := httptest.NewRecorder()
+	handler("testdata/status.json", "testdata/posture", now).ServeHTTP(rec, httptest.NewRequest("GET", "/posture", nil))
+	os.WriteFile(dir+"/posture.html", rec.Body.Bytes(), 0o644)
 }

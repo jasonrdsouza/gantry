@@ -20,12 +20,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 )
 
-//go:embed page.html
+//go:embed page.html posture.html style.html
 var files embed.FS
 
 // static is the brand kit's icons (copies of brand/, checked by
@@ -34,14 +35,19 @@ var files embed.FS
 //go:embed static
 var staticFiles embed.FS
 
-var page = template.Must(template.New("page.html").Funcs(template.FuncMap{
+var funcs = template.FuncMap{
 	"ago":    ago,
 	"bytes":  humanBytes,
 	"kernel": kernelVersion,
 	"short":  func(s string) string { return s[:min(len(s), 7)] },
 	"logs":   logsLink,
 	"isUnit": func(key string) bool { return strings.HasSuffix(key, ".service") },
-}).ParseFS(files, "page.html"))
+}
+
+var (
+	page      = template.Must(template.New("page.html").Funcs(funcs).ParseFS(files, "page.html", "style.html"))
+	posturePg = template.Must(template.New("posture.html").Funcs(funcs).ParseFS(files, "posture.html", "style.html"))
+)
 
 // logsLink is the log viewer (D79) filtered to one unit; empty without a
 // viewer in the status file.
@@ -496,10 +502,14 @@ func main() {
 	}
 	addr := net.JoinHostPort(os.Getenv("HOST"), os.Getenv("PORT"))
 	log.Printf("status: listening on %s, reading %s", addr, file)
-	log.Fatal(http.ListenAndServe(addr, handler(file, time.Now)))
+	dir := os.Getenv("POSTURE_DIR")
+	if dir == "" {
+		dir = PostureDir
+	}
+	log.Fatal(http.ListenAndServe(addr, handler(file, dir, time.Now)))
 }
 
-func handler(file string, now func() time.Time) http.Handler {
+func handler(file, postureDir string, now func() time.Time) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok\n"))
@@ -507,6 +517,23 @@ func handler(file string, now func() time.Time) http.Handler {
 	mux.HandleFunc("GET /status.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		http.ServeFile(w, r, file)
+	})
+	// The posture check's files (D87), for jq and agents; seen.json isn't
+	// served (see PostureDir).
+	for route, name := range map[string]string{"/posture.json": "report.json", "/inventory.json": "inventory.json"} {
+		mux.HandleFunc("GET "+route, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			http.ServeFile(w, r, filepath.Join(postureDir, name))
+		})
+	}
+	mux.HandleFunc("GET /posture", func(w http.ResponseWriter, r *http.Request) {
+		var st Status
+		readJSON(file, &st)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		if err := posturePg.Execute(w, posturePage(postureDir, st, now())); err != nil {
+			log.Printf("render posture: %v", err)
+		}
 	})
 	// Icons, manifest and font: fixed for a release, so browsers may keep
 	// them for a day.
