@@ -1,0 +1,36 @@
+#!/bin/bash
+# title: Certificates renew on time
+# ref: https://letsencrypt.org/docs/cert-lifetimes/
+# Caddy renews a certificate when about a third of its lifetime is left,
+# so one that gets much closer to expiry than that means renewal is
+# failing (DNS, a rate limit, a blocked port) and browsers will soon
+# refuse the site. Measured against each certificate's own lifetime, so
+# it keeps working as Let's Encrypt shortens them (64 days from February
+# 2027, 45 by 2028): a warning under a quarter left, a failure under an
+# eighth.
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+now=$(date +%s)
+for host in $(tls_hosts); do
+  # s_client prints the leaf certificate; x509 reads the first PEM block.
+  dates=$(tls_probe "$host" | openssl x509 -noout -startdate -enddate 2>/dev/null)
+  start=$(sed -n 's/^notBefore=//p' <<< "$dates")
+  end=$(sed -n 's/^notAfter=//p' <<< "$dates")
+  if [ -z "$start" ] || [ -z "$end" ]; then
+    bad "couldn't read the certificate Caddy serves for $host"
+    continue
+  fi
+  s=$(date -d "$start" +%s) e=$(date -d "$end" +%s)
+  day=$(date -u -d "$end" +%F)
+  life=$((e - s)) left=$((e - now))
+  if [ "$left" -le 0 ]; then
+    bad "the certificate for $host expired on $day"
+  elif [ $((left * 8)) -lt "$life" ]; then
+    bad "the certificate for $host hasn't renewed and expires on $day"
+  elif [ $((left * 4)) -lt "$life" ]; then
+    warn "the certificate for $host hasn't renewed and expires on $day; Caddy renews with a third of the lifetime left, so check its logs"
+  else
+    ok "the certificate for $host is current (expires $day, $((life / 86400))-day lifetime)"
+  fi
+done
+exit 0

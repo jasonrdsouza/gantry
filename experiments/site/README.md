@@ -53,6 +53,7 @@ that changes one of these updates the page in the same PR (CLAUDE.md,
 | The supply chain: signed image refused otherwise, toolchains in the image with a bump bot, experiments built on the box from lockfiles, the inventory | Security | spec → Host updates, Security posture; D40, D85; `toolchain-bump.yml` |
 | Posture checks: one executable per check, ok/warn/FAIL, failures open issues, warnings fail on their date or after 90 days, waiting warnings | Security, Built in | spec → Security posture, D85, `launch/internal/posture/` |
 | Where post-quantum stands (TLS and SSH key exchange, CA and leaf keys, backups, SSH keys waiting on Fedora) and the sample `launch posture` output | Security | D85's first run (2026-12-18); rerun `sudo launch posture` before changing these |
+| Trust and age (eMudhra, renewal against the certificate's lifetime, the issuing CA, distrusted roots only NSS honors, canary sites, Fedora's end of life, old Go builds) and the sample's counts | Security | D86, its run on the box (2026-12-18); `files/usr/lib/gantry/posture.d/` |
 | Defense in depth: three ports, SSH from `ssh_from` only, the sandbox, root-only secrets and the secrets check, read-only OS and the drift check | Security | spec → Networking, State and secrets, Drift; D50 |
 | Caddy's error page (in the Alerts section) | Built in | `files/usr/share/gantry/www/error.html`, D72 |
 | The log viewer: journal filters, links to a line, follow, only Caddy can reach the journal | Built in, launch | `files/usr/share/gantry/logs/`, `render/services.go` (the `logs.` site), D79 |

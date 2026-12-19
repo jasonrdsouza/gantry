@@ -75,10 +75,11 @@ warn backup-encryption: backups are encrypted to a
 warn ssh-admin-keys: admin keys are classical
   (waiting: Fedora's crypto policy allowing
   ssh-mldsa44-ed25519 keys)
-warn tls-certificates: the certificate for
-  ping.yourdomain has a P-256 key
-  (fails from 2027-03-18)
-posture: 8 checks, 4 passing, 4 warnings, 0 failures</pre>
+warn trust-store: OpenSSL, curl and Go still
+  fully trust emSign Root CA - G1, which Mozilla
+  stopped trusting for certificates issued after
+  2026-11-16 (fails from 2027-12-19)
+posture: 13 checks, 8 passing, 11 warnings, 0 failures</pre>
       </div>
       <p class="caption">From a gantry box on 2026-12-18, shortened.</p>
     </div>
@@ -97,6 +98,22 @@ posture: 8 checks, 4 passing, 4 warnings, 0 failures</pre>
       <div class="box"><h3>The certificate's own key</h3><p class="when">Warning</p><p>Caddy issues P-256 keys by default. P-384 is one setting away.</p></div>
       <div class="box"><h3>Backups</h3><p class="when">Warning, until you switch</p><p>Archives sit in the bucket for up to a year, which is exactly what someone would record now to decrypt later. age makes hybrid post-quantum keys, and gantry accepts one in place of the classical key.</p></div>
       <div class="box"><h3>SSH keys</h3><p class="when pq-wait">Waiting on Fedora</p><p>OpenSSH 10.6 supports ML-DSA keys, but Fedora's default crypto policy doesn't allow them for the server yet. The checks start their clocks when it does.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Trust and age</div>
+    <h2>Trust can disappear overnight</h2>
+    <p class="intro">In October 2026, eight of a certificate authority's keys turned out to be recoverable from its public certificates, and browsers blocked them within hours. Command-line tools don't get those fixes the same day, and nothing on a server tells you. So the box also checks who it trusts, and what's getting old.</p>
+    <div class="grid3">
+      <div class="box"><h3>Renewal</h3><p class="when pq-ok">On time</p><p>Each site's certificate should renew with a third of its lifetime left. The check measures against the certificate's own lifetime, so it keeps working as Let's Encrypt moves to 45-day certificates.</p></div>
+      <div class="box"><h3>The issuing CA</h3><p class="when pq-ok">Let's Encrypt</p><p>Every site's chain should verify and end at Let's Encrypt. Caddy can quietly fall back to another CA, and a change of CA should be a decision, not a surprise.</p></div>
+      <div class="box"><h3>Distrusted roots</h3><p class="when">Warning, with a date</p><p>When Mozilla distrusts a root, only Firefox's library honors the date; OpenSSL, curl and Go keep trusting it until Fedora drops it. The check warns, and fails once no certificate from before the date can still be valid.</p></div>
+      <div class="box"><h3>Sites it must refuse</h3><p class="when pq-ok">Refused</p><p>Public test sites signed by compromised or untrusted CAs, one added after each incident. The box failing to connect is the passing result.</p></div>
+      <div class="box"><h3>The Fedora release</h3><p class="when pq-ok">Supported</p><p>A warning 90 days before the base image's end of life, and a failure on the day. The date comes from the release itself.</p></div>
+      <div class="box"><h3>Old builds</h3><p class="when pq-ok">Current</p><p>A Go program keeps the standard library it was built with. Any program older than the image's Go was left behind, by a failed build or a pinned release.</p></div>
     </div>
   </div>
 </section>

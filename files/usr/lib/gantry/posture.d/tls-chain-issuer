@@ -1,0 +1,35 @@
+#!/bin/bash
+# title: Certificates come from the expected CA
+# ref: https://www.keytos.io/blog/pki/emudhra-ca-key-compromise/
+# Every site's certificate should verify against the box's trust store
+# and chain to Let's Encrypt (ISRG). Caddy falls back to ZeroSSL when
+# Let's Encrypt fails, and trust in a CA can vanish overnight (eMudhra,
+# 2026-10; Chrome's P-256 CA distrust catches ZeroSSL's ECC CA), so a
+# change of CA should be a decision, not a surprise. If gantry moves to
+# another CA on purpose, change `expected` here.
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+expected="Let's Encrypt|ISRG|Internet Security Research Group"
+for host in $(tls_hosts); do
+  out=$(tls_probe "$host" -showcerts -verify_hostname "$host")
+  code=$(sed -n 's/^Verify return code: //p' <<< "$out" | head -1)
+  if [ -z "$code" ]; then
+    bad "couldn't read the certificate chain Caddy serves for $host"
+    continue
+  fi
+  if [ "${code%% *}" != 0 ]; then
+    bad "the certificate for $host doesn't verify against the box's trust store: $code"
+    continue
+  fi
+  # The organizations of every CA in the chain: each certificate's issuer,
+  # and the subject of each one above the leaf.
+  orgs=$(awk '/^ *[0-9]+ s:/ { if ($1 > 0) print } /^ *i:/ { print }' <<< "$out" |
+    sed -nE 's/.*[:, ]O ?= ?([^,]+).*/\1/p' | sort -u)
+  other=$(grep -vxE "$expected" <<< "$orgs" | paste -sd, -)
+  if [ -n "$other" ]; then
+    warn "the certificate for $host chains through $other, not Let's Encrypt"
+  else
+    ok "the certificate for $host verifies and chains to Let's Encrypt"
+  fi
+done
+exit 0
