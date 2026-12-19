@@ -6,6 +6,7 @@
 # with `sudo launch posture`.
 [Unit]
 Description=gantry security posture check
+Wants=network-online.target
 After=network-online.target caddy.service sshd.service
 OnFailure=gantry-alert@%n.service
 OnSuccess=gantry-recover@%n.service

@@ -1,0 +1,48 @@
+#!/bin/bash
+# title: npm dependencies have no known vulnerabilities
+# ref: https://docs.npmjs.com/cli/commands/npm-audit
+# Each experiment's package-lock.json (or npm-shrinkwrap.json), found by
+# the inventory, checked with `npm audit` against GitHub's advisory
+# database, which also lists known-malicious versions (rated critical).
+# A critical advisory fails at once; a high one warns, and fails 90 days
+# after it first appears; moderate and low ones are counted, not listed.
+# The fix is in the experiment's repo (Dependabot there), and reaches the
+# box with the next push. --package-lock-only reads just the lockfile: no
+# node_modules, no install scripts. yarn and pnpm lockfiles aren't checked.
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+inv=${GANTRY_INVENTORY:-/var/lib/gantry/posture/inventory.json}
+npm=$(command -v npm || echo /usr/local/bin/npm)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export HOME=$work npm_config_cache=$work/cache npm_config_update_notifier=false npm_config_fund=false
+n=0 audited=0 listed=0 minor=0
+while IFS=$'\t' read -r name dir lock; do
+  [ -n "$lock" ] || continue
+  n=$((n + 1))
+  rel=${lock#"$dir"/}
+  out=$(cd "$(dirname "$lock")" && timeout 90 "$npm" audit --json --package-lock-only 2>/dev/null)
+  # npm audit exits 1 when it finds something, so judge by its report.
+  if ! jq -e '.vulnerabilities | type == "object"' >/dev/null 2>&1 <<< "$out"; then
+    warn "$name: couldn't run npm audit on $rel (registry unreachable, or a lockfile npm can't read)"
+    continue
+  fi
+  audited=$((audited + 1))
+  while IFS=$'\t' read -r sev pkg id title; do
+    [ -n "$sev" ] || continue
+    case "$sev" in
+      critical) listed=$((listed + 1)); bad "$name: $pkg has a critical advisory, $id: $title ($rel)" ;;
+      high) listed=$((listed + 1)); warn "$name: $pkg has a high advisory, $id: $title ($rel)" ;;
+      *) minor=$((minor + 1)) ;;
+    esac
+  done <<< "$(jq -r '[.vulnerabilities | to_entries[] | .key as $p | .value.via[] | objects
+      | [.severity, $p, (.url | sub(".*/"; "")), .title]] | unique[] | @tsv' <<< "$out")"
+done <<< "$(jq -r '.experiments[]? | .name as $n | .dir as $d | .lockfiles[]?
+    | select(test("/(package-lock|npm-shrinkwrap)\\.json$")) | [$n, $d, .] | @tsv' "$inv" 2>/dev/null)"
+if [ "$n" = 0 ]; then
+  ok "no experiment has an npm lockfile"
+elif [ "$listed" = 0 ] && [ "$audited" -gt 0 ]; then
+  ok "no critical or high advisories in $audited npm lockfile$( [ "$audited" = 1 ] || echo s)"
+fi
+[ "$minor" = 0 ] || ok "$minor moderate or low advisories, not listed (npm audit shows them)"
+exit 0
