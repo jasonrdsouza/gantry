@@ -109,6 +109,13 @@ r=$(systemctl show -p Result --value drift-check.service)
 last=$(systemctl show -p ExecMainExitTimestamp --value drift-check.service)
 if [ -z "$last" ]; then ok "drift-check: not run yet this boot"; elif [ "$r" = success ]; then ok "drift-check: last run succeeded"; else bad "drift-check: last run $r"; fi
 
+echo "== security posture"
+check "gantry-posture.timer active" systemctl is-active --quiet gantry-posture.timer
+check "posture checks installed" bash -c 'ls /usr/lib/gantry/posture.d/* >/dev/null'
+r=$(systemctl show -p Result --value gantry-posture.service)
+last=$(systemctl show -p ExecMainExitTimestamp --value gantry-posture.service)
+if [ -z "$last" ]; then ok "gantry-posture: not run yet this boot"; elif [ "$r" = success ]; then ok "gantry-posture: last run succeeded"; else bad "gantry-posture: last run $r (sudo launch posture shows why)"; fi
+
 echo "== backup"
 check "backup.timer active" systemctl is-active --quiet backup.timer
 check "backup schedule from host.toml" bash -c 'grep -qx "OnCalendar=\*-\*-\* $(sed -n "s/^[[:space:]]*schedule = \"\([0-9:]*\)\".*/\1/p" /usr/share/gantry/host.toml | head -1):00" /usr/lib/systemd/system/backup.timer.d/gantry-schedule.conf'

@@ -1,0 +1,22 @@
+#!/bin/bash
+# title: Admin SSH keys are post-quantum
+# ref: https://words.filippo.io/nsa-advisory/
+# The admin keys in host.toml should be ML-DSA hybrids
+# (ssh-mldsa44-ed25519) once sshd accepts them.
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+cfgfile=${GANTRY_HOST_CONFIG:-/usr/share/gantry/host.toml}
+types=$(grep -oE '"(ssh-[a-z0-9-]+|ecdsa-sha2-[a-z0-9]+|sk-[a-z0-9@.-]+) AAAA' "$cfgfile" | sed 's/^"//; s/ AAAA$//' | sort | uniq -c | awk '{ print $2 (($1 > 1) ? " x" $1 : "") }' | paste -sd, -)
+if [ -z "$types" ]; then
+  bad "couldn't read the admin keys from host.toml"
+  exit 0
+fi
+classical=$(tr ',' '\n' <<< "$types" | grep -v '^ssh-mldsa' | paste -sd, -)
+if [ -z "$classical" ]; then
+  ok "every admin key is ML-DSA ($types)"
+elif ! grep -q 'ssh-mldsa44-ed25519' <<< "$(sshd_opt pubkeyacceptedalgorithms)"; then
+  warn "admin keys are classical ($classical) [waiting: Fedora's crypto policy allowing ssh-mldsa44-ed25519 keys]"
+else
+  warn "admin keys are classical ($classical); sshd now accepts ssh-mldsa44-ed25519, so make one (ssh-keygen -t mldsa44-ed25519, OpenSSH 10.6+) and put it in host.toml"
+fi
+exit 0

@@ -23,6 +23,7 @@
       <a href="/">Overview</a>
       <a href="/launch/" aria-current="page">launch</a>
       <a href="/built-in/">Built in</a>
+      <a href="/security/">Security</a>
       <a href="https://github.com/jasonrdsouza/gantry">GitHub</a>
     </nav>
   </div>
@@ -98,7 +99,7 @@ secrets = ["api-key"]</pre>
     <div class="eyebrow">Building on the box</div>
     <h2>No registry, no per-app CI</h2>
     <p class="intro">launch builds every experiment on the box itself, with the toolchains that ship in the gantry image. That one choice does a lot of work.</p>
-    <div class="cols">
+    <div class="cols four">
       <div><h3>Toolchain updates reach every app</h3><p>Each release records the toolchain versions it was built with. When an OS update brings a new toolchain, every experiment that uses it rebuilds within one sync, so a security fix in a compiler or runtime reaches the running apps too.</p></div>
       <div><h3>The supply chain is known</h3><p>What's running is the image's package list plus each experiment's lockfile at the commit it was built from. If a package turns out to be insecure or compromised, you can tell exactly what on the box used it.</p></div>
       <div><h3>Nothing extra to maintain</h3><p>There's no container registry to run, no image per experiment, and no build pipeline to set up in each repo. A repo with a <code>launch.toml</code> is enough.</p></div>
@@ -112,7 +113,7 @@ secrets = ["api-key"]</pre>
     <div class="eyebrow">Isolation</div>
     <h2>Every experiment runs in its own sandbox</h2>
     <p class="intro">Experiments are often written quickly, sometimes by a coding agent. The box assumes they might misbehave and limits what each one can touch.</p>
-    <div class="cols">
+    <div class="cols four">
       <div><h3>Its own user, never root</h3><p>Each experiment runs as a systemd service with a user created just for it. Builds run as that user too.</p></div>
       <div><h3>Read-only code</h3><p>A built release belongs to root and can't be written to, so a running experiment can't change its own code.</p></div>
       <div><h3>One place to write</h3><p>The only writable path is the experiment's own data directory. The rest of the system is read-only to it, and home directories are hidden.</p></div>
@@ -169,6 +170,7 @@ sudo launch rollback weather</pre></div>
     <div class="more">
       <a href="/"><b>Overview</b><span>What gantry is, why it exists, and the tenets behind it.</span></a>
       <a href="/built-in/"><b>Built in</b><span>The status page, the log viewer, alerts, backups and the checks that run by themselves.</span></a>
+      <a href="/security/"><b>Security</b><span>The supply chain, the daily posture checks, and where post-quantum stands.</span></a>
       <a href="https://github.com/jasonrdsouza/gantry/tree/main/launch"><b>The source</b><span>launch is a small Go program in the gantry repo.</span></a>
     </div>
   </div>

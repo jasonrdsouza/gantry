@@ -2597,5 +2597,50 @@
       ]
     }
   },
-  "logs_url": "https://logs.lab.dsouza.io"
+  "logs_url": "https://logs.lab.dsouza.io",
+  "posture": {
+    "checked": "2026-12-08T05:30:00Z",
+    "checks": 8,
+    "ok": 4,
+    "warn": 4,
+    "fail": 0,
+    "findings": [
+      {
+        "check": "backup-encryption",
+        "title": "Backups are encrypted post-quantum",
+        "ref": "https://github.com/FiloSottile/age",
+        "level": "warn",
+        "text": "backups are encrypted to a classical X25519 age key; make a hybrid one (age-keygen -pq) and put its recipient in host.toml",
+        "since": "2026-12-08T05:30:00Z",
+        "by": "2027-03-08T05:30:00Z"
+      },
+      {
+        "check": "ssh-admin-keys",
+        "title": "Admin SSH keys are post-quantum",
+        "ref": "https://words.filippo.io/nsa-advisory/",
+        "level": "warn",
+        "text": "admin keys are classical (ssh-ed25519)",
+        "since": "2026-12-08T05:30:00Z",
+        "waiting": "Fedora's crypto policy allowing ssh-mldsa44-ed25519 keys"
+      },
+      {
+        "check": "ssh-host-keys",
+        "title": "SSH host keys",
+        "ref": "https://words.filippo.io/nsa-advisory/",
+        "level": "warn",
+        "text": "sshd can't use an ML-DSA host key yet",
+        "since": "2026-12-08T05:30:00Z",
+        "waiting": "Fedora's crypto policy allowing ssh-mldsa44-ed25519 host keys"
+      },
+      {
+        "check": "tls-certificates",
+        "title": "Certificate keys are strong enough",
+        "ref": "https://ismywebsitepostquantum.vercel.app/methodology",
+        "level": "warn",
+        "text": "the certificate for ping.lab.dsouza.io has a P-256 key; Caddy can issue P-384 (key_type p384)",
+        "since": "2026-12-08T05:30:00Z",
+        "by": "2027-03-08T05:30:00Z"
+      }
+    ]
+  }
 }

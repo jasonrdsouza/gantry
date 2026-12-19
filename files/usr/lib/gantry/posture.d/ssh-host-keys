@@ -1,0 +1,24 @@
+#!/bin/bash
+# title: SSH host keys
+# ref: https://words.filippo.io/nsa-advisory/
+# Every host key sshd is configured with exists, and the box has an
+# ML-DSA (ssh-mldsa44-ed25519) host key once sshd may use one.
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+algs=$(sshd_opt hostkeyalgorithms)
+missing=""
+mldsa=""
+while read -r f; do
+  [ -n "$f" ] || continue
+  case "$f" in *mldsa*) mldsa=$f; continue ;; esac
+  [ -s "$f" ] || missing="$missing ${f##*/}"
+done <<< "$(sshd_opt hostkey)"
+if [ -n "$missing" ]; then warn "sshd is configured with host keys that don't exist:$missing"; else ok "every classical host key sshd is configured with exists"; fi
+if ! grep -q 'ssh-mldsa44-ed25519' <<< "$algs"; then
+  warn "sshd can't use an ML-DSA host key yet [waiting: Fedora's crypto policy allowing ssh-mldsa44-ed25519 host keys]"
+elif [ -n "$mldsa" ] && [ -s "$mldsa" ]; then
+  ok "the box has an ML-DSA host key (${mldsa##*/})"
+else
+  warn "sshd accepts ML-DSA host keys but the box has none: ssh-keygen -t mldsa44-ed25519 -f /etc/ssh/ssh_host_mldsa44_ed25519_key"
+fi
+exit 0

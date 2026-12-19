@@ -1,0 +1,14 @@
+# Starts gantry-posture.service daily, and 20 minutes after boot so a new
+# image's posture shows soon after an update. Persistent: a missed run
+# happens at the next boot.
+[Unit]
+Description=gantry security posture check
+
+[Timer]
+OnBootSec=20min
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

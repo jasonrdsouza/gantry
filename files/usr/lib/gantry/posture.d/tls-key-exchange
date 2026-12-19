@@ -1,0 +1,21 @@
+#!/bin/bash
+# title: TLS key exchange is post-quantum
+# ref: https://words.filippo.io/nsa-advisory/
+# Caddy should accept the hybrid X25519MLKEM768 group and pick it when a
+# client offers it alongside classical X25519: traffic recorded today
+# can't then be decrypted later by a quantum computer.
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+host=$(tls_host)
+group() { sed -n 's/^Negotiated TLS1.3 group: //p' | head -1; }
+only=$(tls_probe -groups X25519MLKEM768 | group)
+both=$(tls_probe -groups X25519MLKEM768:X25519 | group)
+case "$only" in
+  X25519MLKEM768) ok "Caddy accepts X25519MLKEM768 for $host" ;;
+  "") bad "no TLS 1.3 handshake with Caddy for $host offering only X25519MLKEM768" ;;
+  *) warn "Caddy negotiated $only, not X25519MLKEM768, for $host" ;;
+esac
+if [ -n "$only" ] && [ "$both" != X25519MLKEM768 ]; then
+  warn "offered X25519MLKEM768 and X25519, Caddy picks ${both:-nothing} for $host"
+fi
+exit 0

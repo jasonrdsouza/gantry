@@ -58,7 +58,7 @@ func TestPageWithProblems(t *testing.T) {
 
 func TestVerdict(t *testing.T) {
 	v := view(load(t, "testdata/status.json"), nil, sampleNow)
-	if v.Level != Bad || v.Verdict != "1 problem · 3 warnings" {
+	if v.Level != Bad || v.Verdict != "2 problems · 4 warnings" {
 		t.Errorf("verdict %q (%s): %+v", v.Verdict, v.Level, v.Problems)
 	}
 	var texts []string
@@ -170,5 +170,61 @@ func TestHumanBytes(t *testing.T) {
 		if got := humanBytes(n); got != want {
 			t.Errorf("humanBytes(%d) = %q, want %q", n, got, want)
 		}
+	}
+}
+
+// The Security posture card (D85): failures and warnings due soon reach
+// the verdict; other warnings stay on the card; the posture unit's alert
+// belongs to the card, not the list of unowned alerts.
+func TestPosture(t *testing.T) {
+	ok := view(load(t, "testdata/ok.json"), nil, sampleNow)
+	if ok.Level != OK || ok.Posture == nil || len(ok.Posture.Items) != 4 {
+		t.Fatalf("far-off warnings shouldn't touch the verdict: level %s, %+v", ok.Level, ok.Posture)
+	}
+	if first := ok.Posture.Items[0]; first.Waiting != "" || first.When != "fails in 90 days" {
+		t.Errorf("dated warnings sort before waiting ones: %+v", first)
+	}
+	if last := ok.Posture.Items[3]; !strings.HasPrefix(last.When, "waiting: Fedora") {
+		t.Errorf("waiting warning: %+v", last)
+	}
+
+	st := load(t, "testdata/status.json")
+	st.Alerts = append(st.Alerts, Alert{Key: PostureUnit, Issue: 99, Since: sampleNow})
+	v := view(st, nil, sampleNow)
+	var posture []string
+	for _, p := range v.Problems {
+		if p.Anchor == "posture" {
+			posture = append(posture, p.Level+": "+p.Text)
+		}
+		if strings.Contains(p.Text, "open alert: "+PostureUnit) {
+			t.Errorf("the posture alert is listed separately: %v", p)
+		}
+	}
+	want := []string{
+		"bad: security posture: Caddy accepts TLS 1.0 for ping.lab.dsouza.io",
+		"warn: security posture: a CA in the chain for ping.lab.dsouza.io has a P-256 key, which Chrome stops trusting (fails in 7 days)",
+	}
+	if strings.Join(posture, "\n") != strings.Join(want, "\n") {
+		t.Errorf("posture problems:\n%s\nwant:\n%s", strings.Join(posture, "\n"), strings.Join(want, "\n"))
+	}
+	if v.Posture.Items[0].Level != Bad || v.Posture.Items[0].When != "failing" {
+		t.Errorf("failures first: %+v", v.Posture.Items[0])
+	}
+
+	stale := view(load(t, "testdata/ok.json"), nil, sampleNow.Add(4*24*time.Hour))
+	if stale.Level != Warn || !strings.Contains(stale.Problems[len(stale.Problems)-1].Text, "last checked 4d") {
+		t.Errorf("a stale report should warn: %+v", stale.Problems)
+	}
+
+	page := render(t, "testdata/ok.json")
+	for _, w := range []string{`id="posture"`, "4 of 8 checks pass", "fails in 90 days", "waiting: Fedora", `href="https://words.filippo.io/nsa-advisory/">why</a>`} {
+		if !strings.Contains(page, w) {
+			t.Errorf("page lacks %q", w)
+		}
+	}
+	none := load(t, "testdata/ok.json")
+	none.Posture = nil
+	if v := view(none, nil, sampleNow); v.Posture != nil {
+		t.Error("no report, no card data")
 	}
 }
