@@ -200,6 +200,7 @@ public = false</pre>
       <li><div><b>Declare the state; the box reconciles</b><span>What should be running is written down in git, and the box converges on it. Commands report and operate, but never hold state of their own.</span></div></li>
       <li><div><b>Keep state small and backed up</b><span>Only what can't be rebuilt is backed up: experiment data and secrets.</span></div></li>
       <li><div><b>Fail loudly, recover quietly</b><span>Every failure opens an issue, and recovery closes it. Rolling back beats repairing in place.</span></div></li>
+      <li><div><b>Mechanism, not good intentions</b><span>Upkeep happens because something runs it, not because someone remembers to. Updates apply themselves, and anything that needs a person arrives as an issue or a pull request.</span></div></li>
     </ol>
   </div>
 </section>
@@ -226,7 +227,7 @@ public = false</pre>
     <div class="more">
       <a href="/launch/"><b>launch</b><span>The experiment tool: the manifest, the sandbox, builds on the box, rollbacks.</span></a>
       <a href="/built-in/"><b>Built in</b><span>The status page, the log viewer, alerts, backups and the checks that run by themselves.</span></a>
-      <a href="/security/"><b>Security</b><span>The supply chain, the daily posture checks, and where post-quantum stands.</span></a>
+      <a href="/security/"><b>Security</b><span>Secure defaults, changes only through code, updates by mechanism, sandboxed experiments and daily checks.</span></a>
       <a href="https://github.com/jasonrdsouza/gantry"><b>The repo</b><span>The spec, every decision, and the runbooks for install and restore.</span></a>
     </div>
   </div>

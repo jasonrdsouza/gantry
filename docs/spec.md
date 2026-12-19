@@ -42,6 +42,7 @@ These decide anything this spec doesn't cover. Going against one needs a compell
 6. **Keep state small, explicit and backed up.** Only experiment data, secrets and logs (kept for analysis) are backed up. Everything else can be rebuilt, so it isn't.
 7. **Fail loudly, recover quietly.** Every failure becomes a GitHub issue, recovery closes it, and rolling back beats repairing in place.
 8. **Question the assumption before adding machinery.** When a requirement forces extra hoops (a custom build, a private CA, a workaround on top of a workaround), first ask whether the requirement is real. Example: "LAN-only" would have meant a custom Caddy build or an internal CA; serving 80 and 443 publicly from day one removed both.
+9. **Mechanism, not good intentions.** Upkeep happens because something runs it, not because someone remembers to. The image rebuilds daily and the box applies it in its window, bots move versions, and checks turn neglect into issues. When something needs a person, it arrives as an issue or a pull request, ideally with a deadline, never as a habit to keep up or a command to remember (D89).
 
 ## Mental model
 

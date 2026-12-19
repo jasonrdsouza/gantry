@@ -25,6 +25,8 @@ signs and publishes `ghcr.io/jasonrdsouza/gantry`.
   7. Fail loudly (a GitHub issue), recover quietly (it closes itself);
      roll back rather than repair in place.
   8. Question the requirement before adding machinery.
+  9. Mechanism, not good intentions: upkeep runs itself; what needs a
+     person arrives as an issue or a PR, never a command to remember.
 
 ## bootc rules that are easy to get wrong
 

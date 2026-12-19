@@ -2253,3 +2253,38 @@ confused with a unit a package might bring.
   units under "gantry" by prefix only, so entries left in the journal
   from the old units show under "System" until the journal rotates them
   out. They're still readable there.
+
+### D89. A ninth tenet, and a Security page about principles
+
+Jason, 2026-12-18:
+
+- **Tenet 9, "Mechanism, not good intentions."** Upkeep happens because
+  something runs it, not because someone remembers to. gantry already
+  worked this way: the daily image build, updates applied in the reboot
+  window, toolchain-bump, Dependabot, pins-check, fedora-version-check,
+  and the posture deadlines. Writing it down makes it the test for new
+  work: anything that needs a person should arrive as an issue or a PR,
+  ideally with a deadline, never as a command someone has to remember.
+  It's in the spec (Tenets), CLAUDE.md's summary, and the homepage,
+  which now shows eight of the nine. Tenet 8 is about building gantry
+  rather than using it.
+- **The Security page explains how gantry works, not what was built
+  last.** The earlier page leaned on specifics: where post-quantum
+  stood, the eMudhra-prompted checks, the supply chain piece by piece.
+  It now follows five principles:
+  - secure defaults: signed images, three ports, key-only SSH, a
+    read-only OS, the crypto policy, secrets;
+  - loosening a default is a reviewed code change;
+  - updates by mechanism: what applies itself and what waits for
+    review, in general terms;
+  - experiment isolation;
+  - posture checks as the guard against new threats, set against the
+    drift check ("has the box changed?" against "has the world
+    changed?").
+
+  The specifics stay where they're maintained: D85 and D86, the checks
+  themselves, and the box's `/posture` page.
+- **No automatic OS rollback is claimed.** The spec has none (Host
+  updates: no greenboot). A failed update opens an issue, and rolling
+  back is `bootc rollback`. Only experiments roll back on their own,
+  when a health check fails.
