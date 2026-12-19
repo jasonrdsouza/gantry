@@ -104,10 +104,10 @@ for s in gantry-heartbeat gantry-secrets-check gantry-update-check; do
 done
 
 echo "== drift check"
-check "drift-check.timer active" systemctl is-active --quiet drift-check.timer
-r=$(systemctl show -p Result --value drift-check.service)
-last=$(systemctl show -p ExecMainExitTimestamp --value drift-check.service)
-if [ -z "$last" ]; then ok "drift-check: not run yet this boot"; elif [ "$r" = success ]; then ok "drift-check: last run succeeded"; else bad "drift-check: last run $r"; fi
+check "gantry-drift-check.timer active" systemctl is-active --quiet gantry-drift-check.timer
+r=$(systemctl show -p Result --value gantry-drift-check.service)
+last=$(systemctl show -p ExecMainExitTimestamp --value gantry-drift-check.service)
+if [ -z "$last" ]; then ok "gantry-drift-check: not run yet this boot"; elif [ "$r" = success ]; then ok "gantry-drift-check: last run succeeded"; else bad "gantry-drift-check: last run $r"; fi
 
 echo "== security posture"
 check "gantry-posture.timer active" systemctl is-active --quiet gantry-posture.timer
@@ -117,11 +117,11 @@ last=$(systemctl show -p ExecMainExitTimestamp --value gantry-posture.service)
 if [ -z "$last" ]; then ok "gantry-posture: not run yet this boot"; elif [ "$r" = success ]; then ok "gantry-posture: last run succeeded"; else bad "gantry-posture: last run $r (sudo launch posture shows why)"; fi
 
 echo "== backup"
-check "backup.timer active" systemctl is-active --quiet backup.timer
-check "backup schedule from host.toml" bash -c 'grep -qx "OnCalendar=\*-\*-\* $(sed -n "s/^[[:space:]]*schedule = \"\([0-9:]*\)\".*/\1/p" /usr/share/gantry/host.toml | head -1):00" /usr/lib/systemd/system/backup.timer.d/gantry-schedule.conf'
-r=$(systemctl show -p Result --value backup.service)
-last=$(systemctl show -p ExecMainExitTimestamp --value backup.service)
-if [ -z "$last" ]; then ok "backup: not run yet this boot"; elif [ "$r" = success ]; then ok "backup: last run succeeded"; else bad "backup: last run $r"; fi
+check "gantry-backup.timer active" systemctl is-active --quiet gantry-backup.timer
+check "backup schedule from host.toml" bash -c 'grep -qx "OnCalendar=\*-\*-\* $(sed -n "s/^[[:space:]]*schedule = \"\([0-9:]*\)\".*/\1/p" /usr/share/gantry/host.toml | head -1):00" /usr/lib/systemd/system/gantry-backup.timer.d/gantry-schedule.conf'
+r=$(systemctl show -p Result --value gantry-backup.service)
+last=$(systemctl show -p ExecMainExitTimestamp --value gantry-backup.service)
+if [ -z "$last" ]; then ok "gantry-backup: not run yet this boot"; elif [ "$r" = success ]; then ok "gantry-backup: last run succeeded"; else bad "gantry-backup: last run $r"; fi
 # The key's type and account only, never its private part (D71).
 check "backup key is a service-account key" bash -c 'jq -e ".type == \"service_account\" and (.client_email | endswith(\".iam.gserviceaccount.com\"))" "$(sed -n "s/^[[:space:]]*credentials_file = \"\([^\"]*\)\".*/\1/p" /usr/share/gantry/host.toml)" >/dev/null'
 

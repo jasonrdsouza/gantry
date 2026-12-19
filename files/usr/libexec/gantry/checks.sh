@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # gantry's host checks (spec: Drift, D59, D65): one function per check,
 # each printing "ok", "warn" or "FAIL" lines and setting fail=1 on a
-# failure. Sourced, never run: drift-check runs them all daily, and
+# failure. Sourced, never run: gantry-drift-check runs them all daily, and
 # verify-host sources the copy in the booted image, so both always check
 # the box against that image's expectations. Read-only throughout.
 #

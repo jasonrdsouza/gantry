@@ -91,7 +91,7 @@ func (b *Backup) logf(format string, a ...any) { fmt.Fprintf(b.Out, format+"\n",
 
 // Run makes tonight's data archive and, with [backup] logs, the logs
 // archive. A failure in one doesn't skip the other; any failure fails the
-// run, so backup.service fails and alerts.
+// run, so gantry-backup.service fails and alerts.
 func (b *Backup) Run(ctx context.Context) error {
 	stamp := b.Now().UTC().Format("20060102-150405")
 	var errs []error

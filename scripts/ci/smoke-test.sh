@@ -82,15 +82,15 @@ for u in gantry-alert-flush.timer gantry-heartbeat.timer gantry-update-check.tim
 done
 for u in bootc-fetch-apply-updates.service ostree-boot-complete.service gantry-heartbeat.service gantry-update-check.service gantry-secrets-check.service caddy.service; do
   # systemctl show needs a running manager; cat reads the unit and drop-ins.
-  check "$u alerts on failure"     bash -c "systemctl cat $u 2>/dev/null | grep -qx 'OnFailure=alert@%n.service'"
+  check "$u alerts on failure"     bash -c "systemctl cat $u 2>/dev/null | grep -qx 'OnFailure=gantry-alert@%n.service'"
 done
 check "units pass systemd-analyze verify" systemd-analyze verify --man=no \
-  alert@caddy.service.service recover@caddy.service.service gantry-alert-flush.service \
+  gantry-alert@caddy.service.service gantry-recover@caddy.service.service gantry-alert-flush.service \
   gantry-heartbeat.service gantry-update-check.service gantry-secrets-check.service
 for s in alert heartbeat update-check secrets-check; do
   check "/usr/libexec/gantry/$s"   test -x "/usr/libexec/gantry/$s"
 done
-check "alert units pass the raw unit name (%i)" bash -c 'grep -q "alert fail %i$" /usr/lib/systemd/system/alert@.service && grep -q "alert recover %i$" /usr/lib/systemd/system/recover@.service'
+check "alert units pass the raw unit name (%i)" bash -c 'grep -q "alert fail %i$" /usr/lib/systemd/system/gantry-alert@.service && grep -q "alert recover %i$" /usr/lib/systemd/system/gantry-recover@.service'
 check "alert is the Go binary"      bash -c 'head -c4 /usr/libexec/gantry/alert | grep -q ELF && /usr/libexec/gantry/alert 2>&1 | grep -q "^alert: usage:"'
 # Signature policy (milestone 4b).
 pol=/usr/share/containers/policy.json
@@ -108,22 +108,22 @@ check "SELinux module installed"    bash -c 'semodule -l | grep -qx gantry'
 fc=/etc/selinux/targeted/contexts/files/file_contexts
 check "Caddy may read rendered routes" grep -qE '^/var/cache/launch/caddy\(/\.\*\)\?\s.*:httpd_config_t:' $fc
 check "Caddy and systemd may read releases" grep -qE '^/var/cache/launch/releases\(/\.\*\)\?\s.*:usr_t:' $fc
-check "launch@ alerts on failure"   grep -qx 'OnFailure=alert@%n.service' /usr/lib/systemd/system/launch@.service
+check "launch@ alerts on failure"   grep -qx 'OnFailure=gantry-alert@%n.service' /usr/lib/systemd/system/launch@.service
 check "launch@ is sandboxed"        bash -c 'for k in DynamicUser=yes ProtectSystem=strict ProtectHome=yes PrivateTmp=yes NoNewPrivileges=yes CapabilityBoundingSet= "StateDirectory=launch/%i"; do grep -qx "$k" /usr/lib/systemd/system/launch@.service || exit 1; done'
 check "launch-sync.timer enabled (preset)" systemctl is-enabled --quiet launch-sync.timer
-check "launch-sync alerts and recovers" bash -c 'systemctl cat launch-sync.service | grep -qx "OnFailure=alert@%n.service" && systemctl cat launch-sync.service | grep -qx "OnSuccess=recover@%n.service"'
+check "launch-sync alerts and recovers" bash -c 'systemctl cat launch-sync.service | grep -qx "OnFailure=gantry-alert@%n.service" && systemctl cat launch-sync.service | grep -qx "OnSuccess=gantry-recover@%n.service"'
 check "sync interval from host.toml" bash -c 'grep -qx "OnUnitInactiveSec=$(sed -n "s/^[[:space:]]*sync_interval = \"\(.*\)\".*/\1/p" /usr/share/gantry/host.toml)" /usr/lib/systemd/system/launch-sync.timer.d/gantry-interval.conf'
 check "launch-status.timer enabled (preset)" systemctl is-enabled --quiet launch-status.timer
-check "backup.timer enabled (preset)" systemctl is-enabled --quiet backup.timer
-check "backup alerts and recovers" bash -c 'systemctl cat backup.service | grep -qx "OnFailure=alert@%n.service" && systemctl cat backup.service | grep -qx "OnSuccess=recover@%n.service"'
-check "backup units pass systemd-analyze verify" systemd-analyze verify --man=no backup.service backup.timer
-check "drift-check.timer enabled (preset)" systemctl is-enabled --quiet drift-check.timer
-check "drift-check alerts and recovers" bash -c 'systemctl cat drift-check.service | grep -qx "OnFailure=alert@%n.service" && systemctl cat drift-check.service | grep -qx "OnSuccess=recover@%n.service"'
-check "drift units pass systemd-analyze verify" systemd-analyze verify --man=no drift-check.service drift-check.timer
-check "drift schedule from host.toml" grep -q '^OnCalendar=' /usr/lib/systemd/system/drift-check.timer.d/gantry-schedule.conf
+check "gantry-backup.timer enabled (preset)" systemctl is-enabled --quiet gantry-backup.timer
+check "backup alerts and recovers" bash -c 'systemctl cat gantry-backup.service | grep -qx "OnFailure=gantry-alert@%n.service" && systemctl cat gantry-backup.service | grep -qx "OnSuccess=gantry-recover@%n.service"'
+check "backup units pass systemd-analyze verify" systemd-analyze verify --man=no gantry-backup.service gantry-backup.timer
+check "gantry-drift-check.timer enabled (preset)" systemctl is-enabled --quiet gantry-drift-check.timer
+check "drift-check alerts and recovers" bash -c 'systemctl cat gantry-drift-check.service | grep -qx "OnFailure=gantry-alert@%n.service" && systemctl cat gantry-drift-check.service | grep -qx "OnSuccess=gantry-recover@%n.service"'
+check "drift units pass systemd-analyze verify" systemd-analyze verify --man=no gantry-drift-check.service gantry-drift-check.timer
+check "drift schedule from host.toml" grep -q '^OnCalendar=' /usr/lib/systemd/system/gantry-drift-check.timer.d/gantry-schedule.conf
 check "checks library parses and defines all 13 checks" bash -c 'bash -n /usr/libexec/gantry/checks.sh && . /usr/libexec/gantry/checks.sh && for f in check_etc check_deployment check_var check_homes check_units check_kargs check_firewall check_sshd check_accounts check_selinux check_usr check_listeners check_setuid run_checks; do declare -F $f >/dev/null || exit 1; done'
 check "gantry-posture.timer enabled (preset)" systemctl is-enabled --quiet gantry-posture.timer
-check "gantry-posture alerts and recovers" bash -c 'systemctl cat gantry-posture.service | grep -qx "OnFailure=alert@%n.service" && systemctl cat gantry-posture.service | grep -qx "OnSuccess=recover@%n.service"'
+check "gantry-posture alerts and recovers" bash -c 'systemctl cat gantry-posture.service | grep -qx "OnFailure=gantry-alert@%n.service" && systemctl cat gantry-posture.service | grep -qx "OnSuccess=gantry-recover@%n.service"'
 check "posture units pass systemd-analyze verify" systemd-analyze verify --man=no gantry-posture.service gantry-posture.timer
 check "posture directory declared (D85)" bash -c 'systemd-tmpfiles --cat-config | grep -qE "^d /var/lib/gantry/posture "'
 check "posture checks shipped, executable, with titles" bash -c 'n=0; for f in /usr/lib/gantry/posture.d/*; do [ -x "$f" ] && bash -n "$f" && grep -q "^# title: " "$f" || exit 1; n=$((n+1)); done; [ "$n" -ge 13 ]'

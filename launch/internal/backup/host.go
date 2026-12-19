@@ -11,7 +11,7 @@ import (
 )
 
 // Host is the real System: the standard commands, output to Out (the
-// journal, under backup.service).
+// journal, under gantry-backup.service).
 type Host struct {
 	Out io.Writer
 }

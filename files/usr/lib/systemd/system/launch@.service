@@ -11,8 +11,8 @@
 Description=launch experiment %i
 Wants=network-online.target
 After=network-online.target
-OnFailure=alert@%n.service
-# Every failed start triggers alert@, which opens one issue and then adds
+OnFailure=gantry-alert@%n.service
+# Every failed start triggers gantry-alert@, which opens one issue and then adds
 # at most one comment an hour. After 5 failed starts in 10 minutes systemd
 # stops retrying; launch-sync retries on its next run, and closes the issue
 # once the experiment is up and healthy at a sync (D49).

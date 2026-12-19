@@ -179,16 +179,16 @@ func SyncTimer(h *hostcfg.Host) File {
 }
 
 // BackupTimer renders [backup] schedule as a drop-in for the image's
-// backup.timer: the local time the nightly backup starts.
+// gantry-backup.timer: the local time the nightly backup starts.
 func BackupTimer(h *hostcfg.Host) File {
-	return File{Path: "usr/lib/systemd/system/backup.timer.d/gantry-schedule.conf", Mode: 0o644, Content: header +
+	return File{Path: "usr/lib/systemd/system/gantry-backup.timer.d/gantry-schedule.conf", Mode: 0o644, Content: header +
 		"# [backup] schedule (" + h.Timezone + ")\n[Timer]\nOnCalendar=*-*-* " + h.Backup.Schedule + ":00\n"}
 }
 
 // DriftTimer renders [drift] schedule as a drop-in for the image's
-// drift-check.timer.
+// gantry-drift-check.timer.
 func DriftTimer(h *hostcfg.Host) File {
-	return File{Path: "usr/lib/systemd/system/drift-check.timer.d/gantry-schedule.conf", Mode: 0o644, Content: header +
+	return File{Path: "usr/lib/systemd/system/gantry-drift-check.timer.d/gantry-schedule.conf", Mode: 0o644, Content: header +
 		"# [drift] schedule (" + h.Timezone + ")\n[Timer]\nOnCalendar=" + h.Drift.Schedule + "\n"}
 }
 
