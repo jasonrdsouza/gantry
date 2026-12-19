@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5f5f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111213" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/SpaceGrotesk.woff2" as="font" type="font/woff2" crossorigin>
+<title>Security posture{{with .Hostname}} · {{.}}{{end}}</title>
+{{template "style"}}
+<style>
+  [hidden] { display: none !important; }
+  .brand a.host { text-decoration: none; }
+  .brand a.host:hover { color: var(--accent); }
+
+  /* Checks: one row per check, opened to show every finding. */
+  details.check { border-top: 1px solid var(--line); }
+  details.check:first-of-type { border-top: 0; }
+  details.check > summary { list-style: none; display: flex; gap: 10px; align-items: baseline; padding: 11px 0; cursor: pointer; }
+  details.check:first-of-type > summary { padding-top: 0; }
+  details.check > summary::-webkit-details-marker { display: none; }
+  details.check > summary .dot { transform: translateY(1px); }
+  details.check > summary b { font-weight: 600; }
+  .count { font-size: 0.82rem; color: var(--muted); white-space: nowrap; }
+  .count.warn { color: var(--warn); font-weight: 600; } .count.bad { color: var(--bad); font-weight: 600; }
+  .chev { color: var(--muted); transition: transform .15s; }
+  details[open] > summary .chev { transform: rotate(90deg); }
+  ul.findings { list-style: none; margin: 0 0 12px; padding: 0 0 0 20px; display: grid; gap: 9px; font-size: 0.9rem; }
+  ul.findings li { display: flex; gap: 9px; align-items: flex-start; }
+  ul.findings .dot { width: 7px; height: 7px; box-shadow: none; transform: translateY(7px); }
+  ul.findings .dot.ok { background: color-mix(in srgb, var(--ok-bar) 70%, transparent); }
+  .why { margin: -4px 0 12px 20px; font-size: 0.82rem; color: var(--muted); }
+  .check .callout { margin: 0 0 10px 20px; }
+
+  /* Inventory */
+  .prog { padding: 9px 0; border-top: 1px solid var(--line); font-size: 0.9rem; }
+  .prog:first-child { border-top: 0; padding-top: 0; }
+  .prog .path { overflow-wrap: anywhere; }
+  .prog .go.warn { color: var(--warn); font-weight: 600; }
+  details.mods { margin-top: 4px; font-size: 0.82rem; color: var(--muted); }
+  details.mods summary { cursor: pointer; width: fit-content; }
+  details.mods ul { list-style: none; margin: 6px 0 0; padding: 0 0 0 12px; display: grid; gap: 3px; }
+  details.mods li { display: flex; gap: 10px; justify-content: space-between; overflow-wrap: anywhere; }
+  .exps { grid-template-columns: minmax(0, 1fr); }
+  .prog .pf-meta { overflow-wrap: anywhere; }
+  .exp .progs { margin-top: 10px; }
+  .exp .lock { overflow-wrap: anywhere; }
+
+  /* Packages */
+  input.filter { width: 100%; font: inherit; font-size: 16px; padding: 9px 12px; margin: 0 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); }
+  ul.pkgs li { padding: 6px 0; font-size: 0.9rem; gap: 12px; }
+  ul.pkgs .ver { color: var(--muted); text-align: right; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+<header class="brand"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M46.14 17.86A20 20 0 1 0 52 32H40" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="29" cy="32" r="5"/></svg><span class="word">gantry</span><a class="host" href="./">← {{or .Hostname "status"}}</a></header>
+{{$now := .Now}}
+{{with .R}}
+<section class="card hero {{$.Level}}" id="top">
+  <h2>Security posture</h2>
+  <div class="verdict"><span class="dot {{$.Level}}"></span>{{$.Verdict}}</div>
+  <p class="facts"><span>{{.OK}} of {{len .Checks}} checks pass</span> · <span>checked {{ago $now .Generated}} ago</span></p>
+</section>
+
+<section class="card" id="checks">
+  <h2>Checks</h2>
+  {{range $.Checks}}
+  <details class="check" id="{{.ID}}"{{if ne .Level "ok"}} open{{end}}>
+    <summary><span class="dot {{.Level}}"></span><span class="grow"><b>{{.Title}}</b></span><span class="count {{.Level}}">{{.Count}}</span><span class="chev" aria-hidden="true">›</span></summary>
+    {{with .Error}}<div class="callout bad">The check itself failed: {{.}}</div>{{end}}
+    <ul class="findings">
+      {{range .Items}}<li><span class="dot {{.Level}}"></span><span class="grow">{{.Text}}{{if .When}}<span class="pf-meta"><span class="{{.Level}}">{{.When}}</span></span>{{end}}</span></li>{{end}}
+    </ul>
+    <p class="why"><span class="mono">{{.ID}}</span>{{with .Ref}} · <a href="{{.}}">why this check exists</a>{{end}}</p>
+  </details>
+  {{end}}
+</section>
+{{else}}
+<section class="card hero warn" id="top">
+  <h2>Security posture</h2>
+  <div class="verdict"><span class="dot warn"></span>Not checked yet</div>
+  <p class="facts">The posture check runs daily, and 20 minutes after boot.</p>
+</section>
+{{end}}
+
+{{with .Inv}}
+<section class="card" id="inventory">
+  <h2>Inventory</h2>
+  <p class="meter-detail">The box's supply chain, worked out {{ago $now .Generated}} ago · <a href="inventory.json">inventory.json</a></p>
+  <dl class="kv">
+    <div><dt>Image</dt><dd class="mono">{{.Image}}</dd></div>
+    <div><dt>Fedora</dt><dd>{{.Fedora}}</dd></div>
+    <div><dt>Kernel</dt><dd>{{kernel .Kernel}}</dd></div>
+    {{with index .Toolchains "go"}}<div><dt>Go</dt><dd>{{.}}</dd></div>{{end}}
+    {{with index .Toolchains "node"}}<div><dt>Node</dt><dd>{{.}}</dd></div>{{end}}
+    <div><dt>Packages</dt><dd><a href="#packages">{{len .Packages}}</a></dd></div>
+  </dl>
+
+  <h3 class="sub-h">gantry's programs</h3>
+  <div>
+    {{range $.Gantry}}{{template "prog" .}}{{else}}<p class="muted">None found.</p>{{end}}
+  </div>
+
+  <h3 class="sub-h">Experiments</h3>
+  <div class="exps">
+    {{range $.Exps}}
+    <div class="exp">
+      <div class="exp-head"><span class="exp-name">{{.Name}}</span>{{if .CommitURL}}<a class="badge mono" href="{{.CommitURL}}">{{short .Commit}}</a>{{else if .Commit}}<span class="badge mono">{{short .Commit}}</span>{{end}}</div>
+      <div class="exp-meta"><span class="lock">{{.Source}}</span></div>
+      <div class="exp-meta">{{range .Locks}}<span class="mono lock">{{.}}</span>{{else}}<span>no lockfiles</span>{{end}}</div>
+      {{with .Progs}}<div class="progs">{{range .}}{{template "prog" .}}{{end}}</div>{{end}}
+    </div>
+    {{else}}<p class="muted">No experiments deployed.</p>{{end}}
+  </div>
+</section>
+
+<section class="card" id="packages">
+  <h2>Packages · {{len .Packages}}</h2>
+  <input class="filter" type="search" placeholder="Filter by name" aria-label="Filter packages by name" autocomplete="off" hidden>
+  <ul class="list pkgs">
+    {{range .Packages}}<li data-name="{{.Name}}"><span class="grow">{{.Name}}</span><span class="mono ver">{{.Version}}{{if and (ne .Arch "x86_64") (ne .Arch "noarch") (ne .Arch "aarch64")}} · {{.Arch}}{{end}}</span></li>{{end}}
+  </ul>
+  <p class="muted none" hidden>No package matches.</p>
+</section>
+{{end}}
+
+<footer><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M46.14 17.86A20 20 0 1 0 52 32H40" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="29" cy="32" r="5"/></svg><span><a href="posture.json">posture.json</a> · <a href="inventory.json">inventory.json</a>{{with .LogsURL}} · <a href="{{logs . "gantry-posture.service"}}">log</a>{{end}}</span></footer>
+</main>
+<script>
+  // The package filter: the list works without it.
+  const f = document.querySelector(".filter");
+  if (f) {
+    f.hidden = false;
+    const rows = [...document.querySelectorAll(".pkgs li")], none = document.querySelector(".none");
+    f.addEventListener("input", () => {
+      const q = f.value.trim().toLowerCase();
+      let n = 0;
+      for (const li of rows) { const m = li.dataset.name.toLowerCase().includes(q); li.hidden = !m; n += m; }
+      none.hidden = n > 0;
+    });
+  }
+</script>
+</body>
+</html>
+{{define "prog"}}<div class="prog"><div class="mono path">{{.Shown}}</div><div class="pf-meta"><span class="go{{if .Stale}} warn{{end}}">{{.Go}}{{if .Stale}}, older than the image's Go{{end}}</span>{{with .Main}} · {{.}}{{end}}</div>{{with .Modules}}<details class="mods"><summary>{{len .}} module{{if gt (len .) 1}}s{{end}}</summary><ul>{{range .}}<li><span class="mono">{{.Path}}</span><span class="mono">{{.Version}}</span></li>{{end}}</ul></details>{{else}}<div class="pf-meta">standard library only</div>{{end}}</div>{{end}}

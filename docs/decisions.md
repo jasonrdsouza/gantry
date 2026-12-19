@@ -2198,3 +2198,29 @@ on 2027-03-15, and Let's Encrypt is shortening certificates to 64 days
   a posture check. Recent npm worm waves move `npm audit` ahead of
   govulncheck in phase 2: GitHub's advisory database flags known-
   malicious versions, and Go has no install-time hooks.
+
+### D87. The status app serves the posture report and inventory, and a page for them
+
+Jason asked to read the inventory without SSH, and for a version that
+works on a phone. The status app now serves three things, all behind
+the status page's login like `status.json`:
+
+- **`/posture.json` and `/inventory.json`**: `report.json` and
+  `inventory.json` from `/var/lib/gantry/posture`, as is, for `jq`, the
+  later agent, or a scanner. `seen.json` isn't served: it's the runner's
+  memory of first-seen dates, and the report already carries them.
+- **`/posture`**: a page in the status page's style. It shows every check,
+  worst first, with all its findings, and the passing checks are folded
+  into one row each. Then comes the inventory: the OS and toolchains,
+  gantry's Go programs and their modules, each experiment's commit
+  (linked), lockfiles and programs (any built with an older Go than the
+  image's in amber, as stale-builds warns), and every package with a
+  filter. The filter is the only script on the page, and the list works
+  without it. The Security posture card links the page.
+- **No new access.** The status experiment's sandbox could already read
+  the folder: its files are world-readable, and the sandbox doesn't hide
+  it. The inventory lists every package version, which is useful to an
+  attacker, so these routes must stay private if the status page ever
+  becomes public. They share the status page's basic auth.
+- The two pages share one stylesheet (`style.html`), so they can't drift
+  apart.
