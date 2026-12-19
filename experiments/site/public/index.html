@@ -173,7 +173,7 @@ public = false</pre>
         </ol>
       </div>
     </div>
-    <p class="note"><b>One step waits for you:</b> a new Fedora major version (45 to 46, say). gantry opens an issue and a pull request for it, and the box upgrades once you merge.</p>
+    <p class="note"><b>Major versions wait for you:</b> a new Fedora release (45 to 46, say) arrives as an issue and a pull request, and the box upgrades once you merge. A Node line nearing its end of life gets a reminder issue.</p>
     <dl class="stack">
       <div><dt>Fedora bootc</dt><dd>The operating system is built as a container image. The system files are read-only, and each update replaces them all at once.</dd></div>
       <div><dt>A GitHub repository</dt><dd>One repo describes the whole server: the image recipe, the host's settings, and which experiments it runs.</dd></div>
@@ -182,7 +182,7 @@ public = false</pre>
       <div><dt>launch</dt><dd>A small tool that runs each experiment as its own sandboxed systemd service, with logs in the system journal.</dd></div>
       <div><dt>Caddy</dt><dd>A web server that gives every experiment its own HTTPS address. Experiments are private behind a password unless you make them public.</dd></div>
       <div><dt>Rollbacks</dt><dd>A bad experiment release is replaced by the previous one automatically. A bad OS update is undone with one command and a reboot.</dd></div>
-      <div><dt>Backups</dt><dd>Each night, experiment data and secrets are encrypted and uploaded to cloud storage. The OS and the apps can be rebuilt from git, so they don't need backing up.</dd></div>
+      <div><dt>Backups</dt><dd>Each night, experiment data, secrets and logs are encrypted and uploaded to cloud storage. The OS and the apps can be rebuilt from git, so they don't need backing up.</dd></div>
     </dl>
   </div>
 </section>
@@ -193,13 +193,14 @@ public = false</pre>
     <h2>The gantry tenets</h2>
     <p class="intro">The principles that decide what goes into gantry, and what stays out.</p>
     <ol class="tenets">
-      <li><div><b>Use what the OS already has</b><span>systemd, journald, git, ssh and tar already solve most problems, so gantry builds on them rather than adding new services.</span></div></li>
-      <li><div><b>GitHub is the control plane</b><span>Code, configuration, builds, the image registry and alerts all live in GitHub, so there's no extra dashboard or service to run.</span></div></li>
-      <li><div><b>Build new tools only when they earn it</b><span>When gantry does need its own tool, it stays small, and what it produces can be inspected with standard commands.</span></div></li>
+      <li><div><b>Don't reinvent the wheel</b><span>systemd, journald, git, ssh and tar already solve most problems, so gantry builds on them rather than adding services of its own.</span></div></li>
+      <li><div><b>Minimize dependencies</b><span>Every outside service is one more thing to trust, run and keep secure. GitHub already holds the code, so it also runs the builds, hosts the image and carries the alerts.</span></div></li>
+      <li><div><b>Unix philosophy</b><span>When gantry needs a tool of its own, it does one job, stays small, and leaves plain files that standard commands can read.</span></div></li>
       <li><div><b>Cattle, not pets</b><span>The box can always be rebuilt from git plus a backup. A fix made by hand on the box goes back into git, or it doesn't count.</span></div></li>
-      <li><div><b>Declare the state; the box reconciles</b><span>What should be running is written down in git, and the box converges on it. Commands report and operate, but never hold state of their own.</span></div></li>
-      <li><div><b>Keep state small and backed up</b><span>Only what can't be rebuilt is backed up: experiment data and secrets.</span></div></li>
+      <li><div><b>Declarative over imperative</b><span>What should be running is written down in git, and the box converges on it. Commands report and operate, but never hold state of their own.</span></div></li>
+      <li><div><b>Contained state</b><span>State lives in a few known places, and only what can't be rebuilt is kept and backed up. Everything else comes back from git.</span></div></li>
       <li><div><b>Fail loudly, recover quietly</b><span>Every failure opens an issue, and recovery closes it. Rolling back beats repairing in place.</span></div></li>
+      <li><div><b>Mechanism, not good intentions</b><span>Upkeep happens because something runs it, not because someone remembers to. Updates apply themselves, and anything that needs a person arrives as an issue or a pull request.</span></div></li>
     </ol>
   </div>
 </section>
@@ -212,7 +213,7 @@ public = false</pre>
     <div class="whys">
       <div class="why"><h3>An immutable OS</h3><div><p>A server you can patch by hand is a server that drifts. With the OS as a signed image, every box running a version is the same box, an update is one atomic switch, and a bad one is a reboot away from undone. A nightly drift check catches anything changed outside the image.</p></div></div>
       <div class="why"><h3>Config, not commands</h3><div><p>The box's desired state is <code>host.toml</code> on <code>main</code>. The box converges on it, so the repo is always the true description of what's running, and a review of a PR is a review of the server.</p></div></div>
-      <div class="why"><h3>Back up only what can't be rebuilt</h3><div><p>The OS comes from the image, and experiments rebuild from their repos, so the nightly archive is just experiment data and secrets, encrypted with age. Small archives are cheap to keep and quick to restore.</p></div></div>
+      <div class="why"><h3>Back up only what can't be rebuilt</h3><div><p>The OS comes from the image, and experiments rebuild from their repos, so the nightly archives hold just experiment data, secrets and logs, encrypted with age. Small archives are cheap to keep and quick to restore.</p></div></div>
       <div class="why"><h3>Hands-off maintenance</h3><div><p>Bots bump dependencies, and a heartbeat proves the box is alive. Routine work needs no person; anything that does arrives as an issue.</p></div></div>
       <div class="why"><h3>Build experiments on the box</h3><div><p>No per-app CI, no registry: the box builds each experiment with the toolchains in its own image. When an OS update brings a new toolchain, every experiment rebuilds with it within one sync, so security fixes reach the apps too. It also means the whole software supply chain is known: the image's package list, plus each experiment's lockfile at the commit it was built from. If a package turns out to be insecure or compromised, you can tell exactly what on the box used it.</p></div></div>
     </div>
@@ -226,7 +227,7 @@ public = false</pre>
     <div class="more">
       <a href="/launch/"><b>launch</b><span>The experiment tool: the manifest, the sandbox, builds on the box, rollbacks.</span></a>
       <a href="/built-in/"><b>Built in</b><span>The status page, the log viewer, alerts, backups and the checks that run by themselves.</span></a>
-      <a href="/security/"><b>Security</b><span>The supply chain, the daily posture checks, and where post-quantum stands.</span></a>
+      <a href="/security/"><b>Security</b><span>Secure defaults, changes only through code, updates by mechanism, sandboxed experiments and daily checks.</span></a>
       <a href="https://github.com/jasonrdsouza/gantry"><b>The repo</b><span>The spec, every decision, and the runbooks for install and restore.</span></a>
     </div>
   </div>

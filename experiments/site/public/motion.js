@@ -1,6 +1,7 @@
 // The site's animations: the overview's track diagram (its pulses are SVG
 // animations, paused here for reduced motion), the launch page's liftoff
-// and lifecycle, and the built-in page's day dial and backup cycle.
+// and lifecycle, the built-in page's day dial and backup cycle, and the
+// security page's layers.
 // Without this script, or with reduced motion, each one shows a still
 // picture.
 "use strict";
@@ -265,5 +266,69 @@ if (bk) {
       requestAnimationFrame(frame);
     };
     new IntersectionObserver(es => { visible = es[0].isIntersecting; start = null; if (visible) requestAnimationFrame(frame); }).observe(bk);
+  }
+}
+
+// Security: the mark three times over, as the firewall, the signed OS and
+// the sandbox. Traffic from most directions stops at the outer ring, with
+// a flash where it hits; every third arrival is a request, which rides the
+// bar in (through Caddy) to the experiment at the centre.
+const layers = document.querySelector(".layers");
+if (layers) {
+  const NS = "http://www.w3.org/2000/svg", fx = layers.querySelector(".fx"), core = layers.querySelector(".core");
+  const cx = +layers.dataset.cx, cy = +layers.dataset.cy, dot = +layers.dataset.dot;
+  const R0 = 215, STOP = 180, RING = 170, RAD = Math.PI / 180;
+  const el = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); fx.appendChild(e); return e; };
+  // An arc of the outer ring around angle a (degrees, y down), for the flash.
+  const arc = (a, w) => {
+    const p = d => [cx + RING * Math.cos(d * RAD), cy + RING * Math.sin(d * RAD)].map(n => n.toFixed(1)).join(" ");
+    return `M${p(a - w)}A${RING} ${RING} 0 0 1 ${p(a + w)}`;
+  };
+  // Directions that miss the G's opening (-45 to 0 degrees) and its bar.
+  const angle = () => 15 + Math.random() * 285;
+  const packets = [];
+  let n = 0;
+  function spawn(t) {
+    n++;
+    if (n % 3 === 0) packets.push({ t0: t, req: true, e: el("circle", { r: 5, class: "rq" }) });
+    else { const a = angle(); packets.push({ t0: t, a, e: el("circle", { r: 4, class: "pk" }) }); }
+  }
+  function step(p, t) {
+    const u = (t - p.t0) / (p.req ? 1700 : 1100);
+    if (p.req) {
+      const x = cx + R0 - (cx + R0 - dot) * Math.min(1, u);
+      p.e.setAttribute("cx", x.toFixed(1)); p.e.setAttribute("cy", cy);
+      if (u >= 1) { core.animate?.([{ transform: "scale(1)" }, { transform: "scale(1.35)" }, { transform: "scale(1)" }], { duration: 500, easing: "ease-out" }); return false; }
+      return true;
+    }
+    const r = R0 - (R0 - STOP) * Math.min(1, u);
+    p.e.setAttribute("cx", (cx + r * Math.cos(p.a * RAD)).toFixed(1));
+    p.e.setAttribute("cy", (cy + r * Math.sin(p.a * RAD)).toFixed(1));
+    if (u >= 1 && !p.hit) {
+      p.hit = el("path", { class: "hit", d: arc(p.a, 7) });
+      p.e.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: 400, fill: "forwards" });
+      p.hit.animate?.([{ opacity: .9 }, { opacity: 0 }], { duration: 700, fill: "forwards" });
+    }
+    if (u >= 1.7) { p.e.remove(); p.hit?.remove(); return false; }
+    return true;
+  }
+  if (still) {
+    // One request on its way in, two stopped at the ring.
+    el("circle", { r: 5, class: "rq", cx: cx + 130, cy });
+    for (const a of [150, 250]) {
+      el("path", { class: "hit", d: arc(a, 7) });
+      el("circle", { r: 4, class: "pk", cx: (cx + STOP * Math.cos(a * RAD)).toFixed(1), cy: (cy + STOP * Math.sin(a * RAD)).toFixed(1) });
+    }
+  } else {
+    let visible = false, last = null, next = 0;
+    new IntersectionObserver(es => { visible = es[0].isIntersecting; last = null; if (visible) requestAnimationFrame(frame); }).observe(layers);
+    function frame(now) {
+      if (!visible) return;
+      if (last !== null && now - last > 500) { for (const p of packets) p.t0 += now - last; next += now - last; }
+      last = now;
+      if (now >= next) { spawn(now); next = now + 650 + Math.random() * 500; }
+      for (let i = packets.length - 1; i >= 0; i--) if (!step(packets[i], now)) packets.splice(i, 1);
+      requestAnimationFrame(frame);
+    }
   }
 }

@@ -2253,3 +2253,65 @@ confused with a unit a package might bring.
   units under "gantry" by prefix only, so entries left in the journal
   from the old units show under "System" until the journal rotates them
   out. They're still readable there.
+
+### D89. A ninth tenet, and a Security page about principles
+
+Jason, 2026-12-18:
+
+- **Tenet 9, "Mechanism, not good intentions."** Upkeep happens because
+  something runs it, not because someone remembers to. gantry already
+  worked this way: the daily image build, updates applied in the reboot
+  window, toolchain-bump, Dependabot, pins-check, fedora-version-check,
+  and the posture deadlines. Writing it down makes it the test for new
+  work: anything that needs a person should arrive as an issue or a PR,
+  ideally with a deadline, never as a command someone has to remember.
+  It's in the spec (Tenets), CLAUDE.md's summary, and the homepage,
+  which now shows eight of the nine. Tenet 8 is about building gantry
+  rather than using it.
+- **The homepage's tenet titles are sharper** (Jason's wording): "Don't
+  reinvent the wheel", "Minimize dependencies", "Unix philosophy",
+  "Cattle, not pets", "Declarative over imperative", "Contained state",
+  "Fail loudly, recover quietly", "Mechanism, not good intentions". The
+  spec keeps its fuller statements; the site README maps each title to
+  its tenet.
+- **The Security page explains how gantry works, not what was built
+  last.** The earlier page leaned on specifics: where post-quantum
+  stood, the eMudhra-prompted checks, the supply chain piece by piece.
+  It now follows five principles:
+  - secure defaults: signed images, three ports, key-only SSH, a
+    read-only OS, the crypto policy, secrets;
+  - loosening a default is a reviewed code change;
+  - updates by mechanism: what applies itself and what waits for
+    review, in general terms;
+  - experiment isolation;
+  - posture checks as the guard against new threats, set against the
+    drift check ("has the box changed?" against "has the world
+    changed?").
+
+  The specifics stay where they're maintained: D85 and D86, the checks
+  themselves, and the box's `/posture` page. The headline is "Secure
+  defaults, automated updates, proactive remediation". Three pictures
+  break up the text, drawn in the site's existing style:
+  - the hero is the mark three times over, as the firewall, the signed
+    OS and the sandbox, with requests riding the bar in through Caddy;
+  - one night on the box: checks, backup, build, apply;
+  - an isolation diagram: one door, loopback, no path between
+    experiments.
+- **The tenets in the spec and CLAUDE.md take the site's titles.** Each
+  keeps its fuller statement under the new title. Jason reviews through
+  the site, so it's the blueprint: where it and the spec or code
+  disagree, that's a bug to fix.
+- **An audit of the site against the spec and code** (2026-12-18)
+  fixed:
+  - backups described without logs (homepage card and decision,
+    Security timeline);
+  - "One step waits for you" (major versions wait, not just Fedora);
+  - the Built-in page's bots, which said toolchain PRs wait (they merge
+    themselves);
+  - its posture card's post-quantum emphasis;
+  - a claim that a Node line arrives as a PR (it's a reminder issue;
+    `NODE_MAJOR` moves by hand).
+- **No automatic OS rollback is claimed.** The spec has none (Host
+  updates: no greenboot). A failed update opens an issue, and rolling
+  back is `bootc rollback`. Only experiments roll back on their own,
+  when a health check fails.

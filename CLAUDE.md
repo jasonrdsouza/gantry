@@ -11,20 +11,24 @@ signs and publishes `ghcr.io/jasonrdsouza/gantry`.
 - `docs/decisions.md` records interview answers and every deviation from
   the spec, with the reason. Read it alongside the spec.
 - When the spec doesn't cover something, its **Tenets** decide. In short:
-  1. Native Unix tools first (systemd, journald, sysusers, tmpfiles,
-     firewalld, ssh, git, tar, age, curl). No cron, log shippers, process
-     managers or agents.
-  2. GitHub is the control plane: code, config, CI, GHCR, alerts (issues),
-     heartbeat.
-  3. Build our own primitives only when they earn it; keep them small and
-     their output inspectable with standard commands.
+  1. Don't reinvent the wheel: native Unix tools first (systemd, journald,
+     sysusers, tmpfiles, firewalld, ssh, git, tar, age, curl). No cron,
+     log shippers, process managers or agents.
+  2. Minimize dependencies: GitHub is the control plane (code, config,
+     CI, GHCR, alerts as issues, heartbeat).
+  3. Unix philosophy: build our own primitives only when they earn them;
+     each does one job, stays small, and its output is inspectable with
+     standard commands.
   4. Cattle, not pets: the box is rebuilt from git plus a backup. A fix
      made over SSH goes back into git, or it doesn't count.
-  5. Declare state in git; the box reconciles. Commands never hold state.
-  6. Keep state small, explicit and backed up.
+  5. Declarative over imperative: declare state in git; the box
+     reconciles. Commands never hold state.
+  6. Contained state: keep state small, explicit and backed up.
   7. Fail loudly (a GitHub issue), recover quietly (it closes itself);
      roll back rather than repair in place.
   8. Question the requirement before adding machinery.
+  9. Mechanism, not good intentions: upkeep runs itself; what needs a
+     person arrives as an issue or a PR, never a command to remember.
 
 ## bootc rules that are easy to get wrong
 

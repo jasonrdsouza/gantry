@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Security · gantry</title>
-<meta name="description" content="How gantry keeps a box secure: a signed, known supply chain, sandboxed experiments, secrets that stay put, and posture checks that run every day.">
+<meta name="description" content="How gantry keeps a box secure: locked-down defaults, changes only through reviewed code, updates that happen on their own, sandboxed experiments, and daily checks for new threats.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
@@ -29,27 +29,177 @@
   </div>
 </header>
 
-<div class="hero short">
+<div class="hero">
   <div class="wrap">
     <div>
       <div class="eyebrow">Security</div>
-      <h1>Know what's on the box, and check it every day.</h1>
-      <p class="lede">gantry's security rests on two things. Everything on the box comes from somewhere you can name: a signed image and experiments built from their own repos. And every day, the box checks itself against what's known today, because a box that hasn't changed can still become unsafe when an advisory comes out.</p>
+      <h1>Secure defaults, automated updates, proactive remediation.</h1>
     </div>
+    <svg class="layers" viewBox="0 0 440 412" role="img" aria-labelledby="ly-t" data-cx="210" data-cy="200" data-dot="198.9">
+      <title id="ly-t">The gantry mark drawn three times, one inside the other: the firewall, the signed read-only OS and the experiment's sandbox. Traffic from most directions stops at the outer ring; requests come in only along the bar, through Caddy, to the experiment at the centre.</title>
+      <path class="ring r1" d="M330.2 79.8A170 170 0 1 0 380 200H332"/>
+      <path class="ring r2" d="M296.3 113.7A122 122 0 1 0 332 200H284"/>
+      <path class="ring r3" d="M262.3 147.7A74 74 0 1 0 284 200H239.6"/>
+      <circle class="core" cx="198.9" cy="200" r="18.5"/>
+      <g class="fx"></g>
+      <text class="lbl" x="210" y="398">firewall</text>
+      <text class="lbl" x="210" y="350">signed, read-only OS</text>
+      <text class="lbl sm" x="210" y="302">sandbox</text>
+      <text class="lbl end" x="422" y="184">HTTPS</text>
+    </svg>
   </div>
 </div>
 
 <main>
 <section>
   <div class="wrap">
-    <div class="eyebrow">Supply chain</div>
-    <h2>Every piece has a known source</h2>
-    <p class="intro">The box runs nothing it didn't get from git, Fedora or a signed image, and it can list all of it.</p>
-    <div class="cols four">
-      <div><h3>A signed image, or nothing</h3><p>CI builds the OS image daily from Fedora's packages and signs it. Once installed, the box refuses any update without that signature.</p></div>
-      <div><h3>Toolchains in the image</h3><p>Go and Node come with the image at pinned versions, and a bot opens a pull request when a new one is out. Every experiment builds with them.</p></div>
-      <div><h3>Experiments built on the box</h3><p>Each experiment is built from its repo at a known commit, against its own lockfile, in a sandbox. There's no registry to trust and no binary from elsewhere.</p></div>
-      <div><h3>An inventory, every day</h3><p>The box writes down its whole supply chain: every package, the toolchains, the Go modules inside its own tools, and each experiment's commit, lockfiles and programs. It's one JSON file, readable with <code>jq</code>.</p></div>
+    <div class="eyebrow">Secure by default</div>
+    <h2>Locked down from the first boot</h2>
+    <p class="intro">A new box needs no hardening pass: it already runs with the settings a careful admin would choose.</p>
+    <div class="cols even3">
+      <div><h3>Signed images only</h3><p>The box runs only OS images that gantry's CI built and signed. An unsigned or altered image is refused, at install and on every update.</p></div>
+      <div><h3>Guarded ports</h3><p>The firewall denies everything by default and opens only what the box needs: SSH, from the addresses you list, and the web ports, where Caddy serves every site over HTTPS and passes requests on to the experiments.</p></div>
+      <div><h3>Keys, not passwords</h3><p>SSH accepts only public keys, only for the one admin user, and only keys from the config in git. Password and root logins are off.</p></div>
+      <div><h3>A read-only OS</h3><p>The operating system is the image, mounted read-only, with SELinux enforcing. There's no package manager to install something on the side.</p></div>
+      <div><h3>Modern cryptography</h3><p>Fedora's system-wide crypto policy rules out weak algorithms. Web and SSH traffic use TLS 1.2 or later and post-quantum key exchange when the other side supports it.</p></div>
+      <div><h3>Secrets stay put</h3><p>Secrets never go in git, the image or a build. They live in one root-only folder on the box, placed by hand, and a check alerts when one is missing.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap feature">
+    <div class="text">
+      <div class="eyebrow">Changes are code</div>
+      <h2>Loosening a default means changing code</h2>
+      <p>Every setting on the box comes from git: the image's configuration, and <code>host.toml</code>, which declares what the box should be. Opening a port, letting SSH in from a new network or adding a key is an edit to that file, made in a pull request.</p>
+      <p>So a weaker setting can't slip in by accident, during a late-night fix, or from someone who got onto the box. It has to get through a review.</p>
+      <ul class="facts">
+        <li><b>Reviewed.</b> Changes reach the box from the main branch, so reviewing a pull request is reviewing the server.</li>
+        <li><b>Built and signed.</b> OS settings ship inside the image CI signs, and the box applies nothing else.</li>
+        <li><b>Hand edits don't stick.</b> The OS can't be written to, and the nightly drift check opens an issue for anything else on the box that differs from what git declares.</li>
+      </ul>
+    </div>
+    <div>
+      <div class="term"><div class="bar">host.toml</div>
+<pre> [firewall]
+ public_ports = [80, 443]
+ ssh_from = [
+   "203.0.113.7/32",
+<span class="add">+  "198.51.100.0/24",</span>
+ ]</pre>
+      </div>
+      <p class="caption">Letting SSH in from a second network: a one-line pull request.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Updates by mechanism</div>
+    <h2>Kept current without anyone remembering</h2>
+    <p class="intro">Most servers fall behind because updating depends on someone remembering to run a command. gantry doesn't depend on that. Every update has a mechanism behind it: some apply themselves, and the rest arrive as a pull request or an issue waiting for a decision.</p>
+    <ol class="night" aria-label="One night on the box">
+      <li><span class="tm">Midnight hour</span><b>Check</b><span>The drift and posture checks run, and anything wrong opens an issue.</span></li>
+      <li><span class="tm">03:30</span><b>Back up</b><span>Experiment data, secrets and logs are encrypted and sent off the box.</span></li>
+      <li><span class="tm">About 04:20</span><b>Build and sign</b><span>CI rebuilds the image with the day's Fedora updates, tests it and signs it.</span></li>
+      <li><span class="tm">05:00 to 07:00</span><b>Apply</b><span>The box checks the signature, stages the new image and reboots into it.</span></li>
+    </ol>
+    <div class="even2">
+      <div class="box">
+        <h3>Happens on its own</h3>
+        <ul class="facts">
+          <li><b>The OS.</b> CI rebuilds and signs the image every day with Fedora's latest packages, and the box applies it in a nightly reboot window.</li>
+          <li><b>Toolchain patches.</b> A bot moves the image to each new Go or Node patch release once the build passes, and every experiment rebuilds with it.</li>
+          <li><b>Experiments.</b> A push to an experiment's repo is built and deployed within minutes, and rolled back if its health check fails.</li>
+          <li><b>Certificates.</b> HTTPS certificates are issued and renewed automatically.</li>
+        </ul>
+      </div>
+      <div class="box">
+        <h3>Waits for a review</h3>
+        <ul class="facts">
+          <li><b>Major versions.</b> A new Fedora release arrives as a pull request with a checklist, and a Node line nearing its end of life as a reminder issue, because either can change how things behave.</li>
+          <li><b>Dependencies.</b> gantry's own and each experiment's arrive as weekly pull requests, because each is a change to the supply chain.</li>
+          <li><b>Pins no bot can move.</b> These come up as reminder issues, as do tokens that are about to expire.</li>
+          <li><b>Anything that loosens a default.</b> This is always a pull request, as above.</li>
+        </ul>
+      </div>
+    </div>
+    <p class="rule">Patches flow on their own; anything that changes behavior or who the box trusts waits for a person. Either way, it arrives without anyone having to remember. If an update fails, an issue opens.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Isolated experiments</div>
+    <h2>Each experiment in its own box</h2>
+    <p class="intro">Experiments are the code most likely to have a bug, so each runs in a systemd sandbox that assumes it might. A broken or compromised experiment can't reach the others or the box. <a href="/launch/">More on the launch page.</a></p>
+    <figure class="tracks-figure iso-figure">
+<svg class="tracks-fig wide iso" viewBox="0 0 960 330" role="img" aria-labelledby="iso-w">
+<title id="iso-w">Requests from the internet reach the box only on the web ports, where Caddy serves them over HTTPS and passes each one to its experiment on loopback. Other ports, and SSH from unlisted addresses, are refused at the firewall. Each experiment runs in its own sandbox, with its own user and one folder, and has no path to the others.</title>
+<defs><marker id="ahi" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ahd"/></marker></defs>
+<g class="box"><rect x="200" y="10" width="760" height="310" rx="14"/><text x="580" y="38" class="t" style="font-size:15px">The box</text></g>
+<path class="ln dash" d="M75 133V80H192"/><path class="x" d="M194 74L206 86M206 74L194 86"/>
+<path class="ln dash" d="M75 197V250H192"/><path class="x" d="M194 244L206 256M206 244L194 256"/>
+<text x="80" y="72" class="lbl" style="font-size:12px">other ports</text>
+<text x="80" y="268" class="lbl" style="font-size:12px">SSH from elsewhere</text>
+<path class="ln" d="M150 165H226" marker-end="url(#ahi)"/>
+<text x="175" y="157" class="lbl" text-anchor="middle" style="font-size:11.5px">80, 443</text>
+<path class="ln" d="M400 165C500 165 510 84 616 84" marker-end="url(#ahi)"/>
+<path class="ln" d="M400 165H616" marker-end="url(#ahi)"/>
+<path class="ln" d="M400 165C500 165 510 244 616 244" marker-end="url(#ahi)"/>
+<text x="508" y="157" class="lbl" text-anchor="middle" style="font-size:12px">loopback</text>
+<path class="ln dash" d="M904 92Q938 124 904 156"/><path class="x" d="M920 118L932 130M932 118L920 130"/>
+<path class="ln dash" d="M904 172Q938 204 904 236"/><path class="x" d="M920 198L932 210M932 198L920 210"/>
+<text x="760" y="302" class="lbl" text-anchor="middle" style="font-size:12px">each in its own sandbox, with no path to the others</text>
+<circle r="5" class="p"><animateMotion dur="3s" begin="0s" repeatCount="indefinite" path="M150 165H400C500 165 510 84 620 84"/></circle>
+<circle r="5" class="p"><animateMotion dur="3s" begin="1s" repeatCount="indefinite" path="M150 165H620"/></circle>
+<circle r="5" class="p"><animateMotion dur="3s" begin="2s" repeatCount="indefinite" path="M150 165H400C500 165 510 244 620 244"/></circle>
+<circle r="4" class="p deny"><animateMotion dur="3.4s" begin="0.4s" repeatCount="indefinite" path="M75 133V80H194" keyPoints="0;1;1" keyTimes="0;0.6;1" calcMode="linear"/></circle>
+<circle r="4" class="p deny"><animateMotion dur="3.4s" begin="2.1s" repeatCount="indefinite" path="M75 197V250H194" keyPoints="0;1;1" keyTimes="0;0.6;1" calcMode="linear"/></circle>
+<g class="node"><rect x="0" y="133" width="150" height="64" rx="10"/><text x="75.0" y="162.0" class="t" style="font-size:15px">Internet</text><text x="75.0" y="180.0" class="s" style="font-size:12.5px">anyone</text></g>
+<g class="node in"><rect x="230" y="133" width="170" height="64" rx="10"/><text x="315.0" y="162.0" class="t" style="font-size:15px">Caddy</text><text x="315.0" y="180.0" class="s" style="font-size:12.5px">HTTPS, the one door</text></g>
+<g class="node"><rect x="620" y="52" width="280" height="64" rx="10"/><text x="760.0" y="81.0" class="t" style="font-size:15px">notes</text><text x="760.0" y="99.0" class="s" style="font-size:12.5px">own user · one folder</text></g>
+<g class="node"><rect x="620" y="132" width="280" height="64" rx="10"/><text x="760.0" y="161.0" class="t" style="font-size:15px">weather</text><text x="760.0" y="179.0" class="s" style="font-size:12.5px">own user · one folder</text></g>
+<g class="node"><rect x="620" y="212" width="280" height="64" rx="10"/><text x="760.0" y="241.0" class="t" style="font-size:15px">status</text><text x="760.0" y="259.0" class="s" style="font-size:12.5px">own user · one folder</text></g>
+</svg>
+<svg class="tracks-fig tall iso" viewBox="0 0 360 520" role="img" aria-labelledby="iso-t">
+<title id="iso-t">Requests from the internet reach the box only on the web ports, where Caddy serves them over HTTPS and passes each one to its experiment on loopback. Other ports, and SSH from unlisted addresses, are refused at the firewall. Each experiment runs in its own sandbox, with its own user and one folder, and has no path to the others.</title>
+<defs><marker id="ahi2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ahd"/></marker></defs>
+<g class="box"><rect x="10" y="110" width="340" height="400" rx="14"/><text x="180" y="494" class="t" style="font-size:14px">The box</text></g>
+<path class="ln dash" d="M112 66V102"/><path class="x" d="M106 104L118 116M118 104L106 116"/>
+<path class="ln dash" d="M248 66V102"/><path class="x" d="M242 104L254 116M254 104L242 116"/>
+<text x="104" y="90" class="lbl" text-anchor="end" style="font-size:11.5px">other ports</text>
+<text x="256" y="84" class="lbl" text-anchor="start" style="font-size:11.5px">SSH from</text>
+<text x="256" y="98" class="lbl" text-anchor="start" style="font-size:11.5px">elsewhere</text>
+<path class="ln" d="M180 66V146" marker-end="url(#ahi2)"/>
+<text x="188" y="92" class="lbl" text-anchor="start" style="font-size:11.5px">80, 443</text>
+<path class="ln" d="M180 206C180 250 70 250 70 292" marker-end="url(#ahi2)"/>
+<path class="ln" d="M180 206V292" marker-end="url(#ahi2)"/>
+<path class="ln" d="M180 206C180 250 290 250 290 292" marker-end="url(#ahi2)"/>
+<text x="250" y="232" class="lbl" text-anchor="start" style="font-size:11.5px">loopback</text>
+<path class="ln dash" d="M78 384Q125 420 172 384"/><path class="x" d="M119 396L131 408M131 396L119 408"/>
+<path class="ln dash" d="M188 384Q235 420 282 384"/><path class="x" d="M229 396L241 408M241 396L229 408"/>
+<text x="180" y="448" class="lbl" text-anchor="middle" style="font-size:11.5px">each in its own sandbox,</text>
+<text x="180" y="463" class="lbl" text-anchor="middle" style="font-size:11.5px">with no path to the others</text>
+<circle r="5" class="p"><animateMotion dur="3s" begin="0s" repeatCount="indefinite" path="M180 66V206C180 250 70 250 70 296"/></circle>
+<circle r="5" class="p"><animateMotion dur="3s" begin="1s" repeatCount="indefinite" path="M180 66V296"/></circle>
+<circle r="5" class="p"><animateMotion dur="3s" begin="2s" repeatCount="indefinite" path="M180 66V206C180 250 290 250 290 296"/></circle>
+<circle r="4" class="p deny"><animateMotion dur="3.4s" begin="0.4s" repeatCount="indefinite" path="M112 40V104" keyPoints="0;1;1" keyTimes="0;0.6;1" calcMode="linear"/></circle>
+<g class="node"><rect x="100" y="10" width="160" height="56" rx="10"/><text x="180.0" y="35.0" class="t" style="font-size:14px">Internet</text><text x="180.0" y="53.0" class="s" style="font-size:11.5px">anyone</text></g>
+<g class="node in"><rect x="90" y="150" width="180" height="56" rx="10"/><text x="180.0" y="175.0" class="t" style="font-size:14px">Caddy</text><text x="180.0" y="193.0" class="s" style="font-size:11.5px">HTTPS, the one door</text></g>
+<g class="node"><rect x="22" y="296" width="96" height="84" rx="10"/><text x="70" y="326" class="t" style="font-size:14px">notes</text><text x="70" y="346" class="s" style="font-size:11px">own user</text><text x="70" y="362" class="s" style="font-size:11px">one folder</text></g>
+<g class="node"><rect x="132" y="296" width="96" height="84" rx="10"/><text x="180" y="326" class="t" style="font-size:14px">weather</text><text x="180" y="346" class="s" style="font-size:11px">own user</text><text x="180" y="362" class="s" style="font-size:11px">one folder</text></g>
+<g class="node"><rect x="242" y="296" width="96" height="84" rx="10"/><text x="290" y="326" class="t" style="font-size:14px">status</text><text x="290" y="346" class="s" style="font-size:11px">own user</text><text x="290" y="362" class="s" style="font-size:11px">one folder</text></g>
+</svg>
+    </figure>
+    <div class="cols even3">
+      <div><h3>Its own user</h3><p>systemd creates a fresh user for each experiment, never shared and never reused.</p></div>
+      <div><h3>One writable folder</h3><p>An experiment can write only to its own data folder. Everything else is read-only, and home directories aren't there at all.</p></div>
+      <div><h3>Nothing else in view</h3><p>Other processes are invisible, and the source of private repos and launch's own records are out of reach.</p></div>
+      <div><h3>Reachable only through Caddy</h3><p>Each experiment listens on its own port on loopback, and only Caddy forwards to it. Private ones sit behind a login.</p></div>
+      <div><h3>No privileges</h3><p>No capabilities, no setuid, no new namespaces, and a system-call filter. It can't change the host even if its code tries.</p></div>
+      <div><h3>Limits on resources</h3><p>Memory and CPU are capped per experiment, so one runaway can't starve the rest.</p></div>
     </div>
   </div>
 </section>
@@ -58,75 +208,30 @@
   <div class="wrap feature">
     <div class="text">
       <div class="eyebrow">Posture checks</div>
-      <h2>A daily check against what's known today</h2>
-      <p>The drift check asks whether the box still matches its image. The posture check asks a different question: is the box safe, given what's known today? Its answer can change with nothing changing on the box, when an advisory comes out or a certificate authority loses trust.</p>
-      <p>Each check is one small program in a folder on the box. It reads the inventory or probes the box, read-only, and prints <code>ok</code>, <code>warn</code> or <code>FAIL</code>. Adding a check means adding a file in a pull request.</p>
+      <h2>A guard against new threats</h2>
+      <p>Defaults that were safe at install don't stay safe for ever. An algorithm weakens, a certificate authority loses trust, a release reaches its end of life. None of that changes anything on the box, so no update or drift check would notice. The posture check does.</p>
       <ul class="facts">
         <li><b>Failures open an issue,</b> like any other failure on the box, and the next clean run closes it.</li>
-        <li><b>Warnings show on the status page,</b> and can't be ignored for ever: each one fails on its date, or 90 days after it first appeared.</li>
-        <li><b>Some warnings wait on the world.</b> When the fix depends on something outside the box, like Fedora allowing a new key type, the warning says what it's waiting for, and its clock starts when that changes.</li>
+        <li><b>Warnings come with a deadline.</b> They show on the status page and fail on their date, or 90 days after they first appear, so none can be ignored for ever.</li>
+        <li><b>New threats become new checks.</b> Each check is one small program in a folder. When an advisory comes out, guarding against it is a file in a pull request.</li>
       </ul>
     </div>
     <div>
       <div class="term"><div class="bar">on the box</div>
 <pre><span class="c">$ sudo launch posture</span>
-warn backup-encryption: backups are encrypted to a
-  classical X25519 age key (fails from 2027-03-18)
-warn ssh-admin-keys: admin keys are classical
-  (waiting: Fedora's crypto policy allowing
-  ssh-mldsa44-ed25519 keys)
+warn tls-certificates: the certificate for
+  ping.yourdomain has a P-256 key
+  (fails from 2027-03-19)
 warn trust-store: OpenSSL, curl and Go still
-  fully trust emSign Root CA - G1, which Mozilla
-  stopped trusting for certificates issued after
-  2026-11-16 (fails from 2027-12-19)
+  fully trust a root Mozilla has distrusted
+  (fails from 2027-12-19)
 posture: 13 checks, 8 passing, 11 warnings, 0 failures</pre>
       </div>
-      <p class="caption">From a gantry box on 2026-12-18, shortened.</p>
-    </div>
-  </div>
-</section>
-
-<section>
-  <div class="wrap">
-    <div class="eyebrow">Post-quantum</div>
-    <h2>Where a gantry box stands</h2>
-    <p class="intro">The first checks follow the push toward post-quantum cryptography: data recorded today shouldn't be readable by a quantum computer later. This is what they found on a gantry box running Fedora 45 in December 2026.</p>
-    <div class="grid3">
-      <div class="box"><h3>TLS key exchange</h3><p class="when pq-ok">Post-quantum</p><p>Caddy negotiates the hybrid X25519MLKEM768 with any browser that offers it, and refuses TLS 1.0 and 1.1.</p></div>
-      <div class="box"><h3>SSH key exchange</h3><p class="when pq-ok">Post-quantum</p><p>OpenSSH prefers mlkem768x25519-sha256, and offers no SHA-1 key exchange.</p></div>
-      <div class="box"><h3>Certificate authorities</h3><p class="when pq-ok">P-384</p><p>Let's Encrypt's chain uses P-384 keys, so Chrome's March 2027 distrust of P-256 CAs doesn't affect it. The check would warn if that changed.</p></div>
-      <div class="box"><h3>The certificate's own key</h3><p class="when">Warning</p><p>Caddy issues P-256 keys by default. P-384 is one setting away.</p></div>
-      <div class="box"><h3>Backups</h3><p class="when">Warning, until you switch</p><p>Archives sit in the bucket for up to a year, which is exactly what someone would record now to decrypt later. age makes hybrid post-quantum keys, and gantry accepts one in place of the classical key.</p></div>
-      <div class="box"><h3>SSH keys</h3><p class="when pq-wait">Waiting on Fedora</p><p>OpenSSH 10.6 supports ML-DSA keys, but Fedora's default crypto policy doesn't allow them for the server yet. The checks start their clocks when it does.</p></div>
-    </div>
-  </div>
-</section>
-
-<section>
-  <div class="wrap">
-    <div class="eyebrow">Trust and age</div>
-    <h2>Trust can disappear overnight</h2>
-    <p class="intro">In October 2026, eight of a certificate authority's keys turned out to be recoverable from its public certificates, and browsers blocked them within hours. Command-line tools don't get those fixes the same day, and nothing on a server tells you. So the box also checks who it trusts, and what's getting old.</p>
-    <div class="grid3">
-      <div class="box"><h3>Renewal</h3><p class="when pq-ok">On time</p><p>Each site's certificate should renew with a third of its lifetime left. The check measures against the certificate's own lifetime, so it keeps working as Let's Encrypt moves to 45-day certificates.</p></div>
-      <div class="box"><h3>The issuing CA</h3><p class="when pq-ok">Let's Encrypt</p><p>Every site's chain should verify and end at Let's Encrypt. Caddy can quietly fall back to another CA, and a change of CA should be a decision, not a surprise.</p></div>
-      <div class="box"><h3>Distrusted roots</h3><p class="when">Warning, with a date</p><p>When Mozilla distrusts a root, only Firefox's library honors the date; OpenSSL, curl and Go keep trusting it until Fedora drops it. The check warns, and fails once no certificate from before the date can still be valid.</p></div>
-      <div class="box"><h3>Sites it must refuse</h3><p class="when pq-ok">Refused</p><p>Public test sites signed by compromised or untrusted CAs, one added after each incident. The box failing to connect is the passing result.</p></div>
-      <div class="box"><h3>The Fedora release</h3><p class="when pq-ok">Supported</p><p>A warning 90 days before the base image's end of life, and a failure on the day. The date comes from the release itself.</p></div>
-      <div class="box"><h3>Old builds</h3><p class="when pq-ok">Current</p><p>A Go program keeps the standard library it was built with. Any program older than the image's Go was left behind, by a failed build or a pinned release.</p></div>
-    </div>
-  </div>
-</section>
-
-<section>
-  <div class="wrap">
-    <div class="eyebrow">Defense in depth</div>
-    <h2>What else stands in the way</h2>
-    <div class="cols four">
-      <div><h3>Three open ports</h3><p>The firewall allows HTTP and HTTPS from anywhere and SSH only from the addresses in <code>host.toml</code>. A nightly check catches anything else listening.</p></div>
-      <div><h3>Experiments in a sandbox</h3><p>Each one runs as its own user, can write only to its own data, sees no home directories, and listens only on loopback. <a href="/launch/">More on the launch page.</a></p></div>
-      <div><h3>Secrets stay put</h3><p>Secrets never go in git, the image or a build. They live in one root-only folder on the box, where you place them, and a check alerts when one is missing.</p></div>
-      <div><h3>Nothing changed by hand</h3><p>The OS files are read-only, and the drift check reports anything on the box that differs from the image, every night.</p></div>
+      <p class="caption">From a gantry box in December 2026, shortened.</p>
+        <div class="even2 vs">
+          <div class="box"><h3>Drift check</h3><p class="when">Has the box changed?</p><p>Compares the box with what git declares, every night. Anything that differs is reported.</p></div>
+          <div class="box"><h3>Posture check</h3><p class="when">Has the world changed?</p><p>Checks the box against what's known today, every day: its cryptography, who it trusts, and how old its software is.</p></div>
+        </div>
     </div>
   </div>
 </section>
