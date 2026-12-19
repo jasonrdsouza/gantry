@@ -2224,3 +2224,32 @@ the status page's login like `status.json`:
   becomes public. They share the status page's basic auth.
 - The two pages share one stylesheet (`style.html`), so they can't drift
   apart.
+
+### D88. Every unit gantry ships is gantry-* or launch-*
+
+D85 set the rule for new units (launch's are `launch-*`, everything else
+gantry ships is `gantry-*`) and left the four older bare names for a
+separate change. This is that change: `backup` → `gantry-backup`,
+`drift-check` → `gantry-drift-check` (like `gantry-update-check` and
+`gantry-secrets-check`), `alert@` → `gantry-alert@`, `recover@` →
+`gantry-recover@`. With that, `systemctl list-units 'gantry-*' 'launch*'`
+shows everything gantry added to the box, and nothing gantry ships can be
+confused with a unit a package might bring.
+
+- **Done while no alert was open** (2026-12-18). Alert issues are keyed
+  by unit name, so an open `backup.service` issue would never have
+  closed after the rename. Closed issues keep their old titles; that's
+  history.
+- **Enabling follows D28.** The renamed timers are in the preset file,
+  so the image's `/etc` carries the new enable symlinks and drops the
+  old ones. The `/etc` merge replays only local changes onto the new
+  image's defaults, so on the box the old symlinks go and the new ones
+  arrive. The timers' `Persistent=` stamps don't carry over, so each
+  renamed timer first runs at its next scheduled time.
+- **Unchanged:** the scripts in `/usr/libexec/gantry/` (`drift-check`,
+  `checks.sh`) keep their names, since that folder already says gantry,
+  and the drift unit's runtime folder follows the unit name.
+- **No aliases for the old names.** The log viewer's unit list files
+  units under "gantry" by prefix only, so entries left in the journal
+  from the old units show under "System" until the journal rotates them
+  out. They're still readable there.

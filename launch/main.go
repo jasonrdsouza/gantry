@@ -72,7 +72,7 @@ internal:
                            one sync, as launch-sync.service runs it (--ref: read host.toml
                            from another branch, for testing)
   status-refresh           update the status file's live fields (launch-status.timer)
-  backup --run             one backup, as backup.service runs it
+  backup --run             one backup, as gantry-backup.service runs it
   posture --run [--checks DIR] [--state DIR]
                            one posture run, as gantry-posture.service runs it
   restore --check          what restore would touch here: hostname, image, secrets, data (sudo)
@@ -171,7 +171,7 @@ func main() {
 		if len(args) != 0 {
 			fatal("usage: sudo launch backup")
 		}
-		runUnit("backup.service", "backup")
+		runUnit("gantry-backup.service", "backup")
 	case "add":
 		cmdAdd(args)
 	case "rm":
@@ -242,7 +242,7 @@ func runUnit(unit, cmd string) {
 	}
 }
 
-// runBackup is one backup, as backup.service runs it. SIGTERM (the unit
+// runBackup is one backup, as gantry-backup.service runs it. SIGTERM (the unit
 // being stopped) cancels it, and any experiment it stopped starts again.
 func runBackup() error {
 	h := mustLoad([]string{imageHostConfig})

@@ -1,5 +1,5 @@
 // Command gantry-alert is /usr/libexec/gantry/alert: GitHub issues for unit
-// failures, closed on recovery. Run by alert@.service, recover@.service and
+// failures, closed on recovery. Run by gantry-alert@.service, gantry-recover@.service and
 // gantry-alert-flush.service; also used by the heartbeat.
 //
 //	alert fail <unit>                      open or update the unit's issue

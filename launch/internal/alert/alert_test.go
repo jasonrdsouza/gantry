@@ -296,7 +296,7 @@ func TestFailureBodyLinksLogs(t *testing.T) {
 	}
 }
 
-// Several alert processes at once (a sync's alerts, a recover@ hook, the
+// Several alert processes at once (a sync's alerts, a gantry-recover@ hook, the
 // flush timer) must each send a queued entry exactly once. Without the
 // lock, two flushes sent the same entry and the second failed removing
 // it (found on the box, D51).

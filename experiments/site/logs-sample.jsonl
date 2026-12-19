@@ -19,13 +19,13 @@
 {"ago": 860, "unit": "launch@weather.service", "pri": 4, "msg": "upstream slow: forecast provider took 2.4s"}
 {"ago": 820, "unit": "caddy.service", "pri": 6, "msg": "{\"level\":\"info\",\"msg\":\"handled request\",\"host\":\"weather.example.com\",\"uri\":\"/api/forecast\",\"status\":200}"}
 {"ago": 780, "unit": "launch-sync.service", "pri": 6, "msg": "sync: 2 experiments, nothing changed (481 ms)"}
-{"ago": 729, "unit": "backup.service", "pri": 6, "msg": "backup: stopping experiments for the archive (2)"}
-{"ago": 728, "unit": "backup.service", "pri": 6, "msg": "backup: archive gantry-20261214-033000.tar.gz.age (2.4 KB)"}
-{"ago": 727, "unit": "backup.service", "pri": 4, "msg": "upload: 503 Service Unavailable, retrying in 2s (attempt 1 of 3)"}
-{"ago": 725, "unit": "backup.service", "pri": 4, "msg": "upload: 503 Service Unavailable, retrying in 4s (attempt 2 of 3)"}
-{"ago": 721, "unit": "backup.service", "pri": 3, "msg": "backup: upload: 503 Service Unavailable (attempt 3 of 3)", "anchor": true}
-{"ago": 720, "unit": "init.scope", "pri": 3, "msg": "backup.service: Main process exited, code=exited, status=1/FAILURE"}
-{"ago": 719, "unit": "init.scope", "pri": 4, "msg": "backup.service: Failed with result 'exit-code'."}
+{"ago": 729, "unit": "gantry-backup.service", "pri": 6, "msg": "backup: stopping experiments for the archive (2)"}
+{"ago": 728, "unit": "gantry-backup.service", "pri": 6, "msg": "backup: archive gantry-20261214-033000.tar.gz.age (2.4 KB)"}
+{"ago": 727, "unit": "gantry-backup.service", "pri": 4, "msg": "upload: 503 Service Unavailable, retrying in 2s (attempt 1 of 3)"}
+{"ago": 725, "unit": "gantry-backup.service", "pri": 4, "msg": "upload: 503 Service Unavailable, retrying in 4s (attempt 2 of 3)"}
+{"ago": 721, "unit": "gantry-backup.service", "pri": 3, "msg": "backup: upload: 503 Service Unavailable (attempt 3 of 3)", "anchor": true}
+{"ago": 720, "unit": "init.scope", "pri": 3, "msg": "gantry-backup.service: Main process exited, code=exited, status=1/FAILURE"}
+{"ago": 719, "unit": "init.scope", "pri": 4, "msg": "gantry-backup.service: Failed with result 'exit-code'."}
 {"ago": 400, "unit": "caddy.service", "pri": 6, "msg": "{\"level\":\"info\",\"msg\":\"handled request\",\"host\":\"weather.example.com\",\"uri\":\"/api/forecast\",\"status\":200}"}
 {"ago": 265, "unit": "launch@weather.service", "pri": 6, "msg": "GET /api/forecast 200 41ms"}
 {"ago": 180, "unit": "launch-sync.service", "pri": 6, "msg": "sync: 2 experiments, nothing changed (411 ms)"}

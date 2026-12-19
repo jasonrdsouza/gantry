@@ -3,8 +3,8 @@
 Description=Check the box is following :stable
 Wants=network-online.target
 After=network-online.target
-OnFailure=alert@%n.service
-OnSuccess=recover@%n.service
+OnFailure=gantry-alert@%n.service
+OnSuccess=gantry-recover@%n.service
 
 [Service]
 Type=oneshot

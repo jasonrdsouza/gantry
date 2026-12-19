@@ -82,7 +82,7 @@ func (a *Alerter) Open(key, title, body string) error {
 }
 
 // lock serializes alert processes on this box. Several can run at once
-// (a sync's alerts while a unit's recover@ hook fires), and without it
+// (a sync's alerts while a unit's gantry-recover@ hook fires), and without it
 // two flushes could send the same queued entry, then trip over its
 // removal (found on the box, D51).
 func (a *Alerter) lock() (func(), error) {

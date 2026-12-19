@@ -92,8 +92,8 @@ func (Host) Build(b BuildSpec) error {
 		"-p", "MemoryMax=" + b.MemoryMax, "-p", "CPUQuota=" + b.CPUQuota,
 		"-p", "RuntimeMaxSec=" + BuildTimeout,
 		// A failed build opens its own issue; the next good build closes it.
-		"-p", "OnFailure=alert@" + unit + ".service.service",
-		"-p", "OnSuccess=recover@" + unit + ".service.service",
+		"-p", "OnFailure=gantry-alert@" + unit + ".service.service",
+		"-p", "OnSuccess=gantry-recover@" + unit + ".service.service",
 		"-E", "HOME=" + cache + "/home",
 		"-E", "GOTOOLCHAIN=local",
 		"-E", "GOFLAGS=-modcacherw",

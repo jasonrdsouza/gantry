@@ -2,7 +2,7 @@
 # The daily drift check (spec: Drift, D59, D65): runs every host check in
 # checks.sh and prints only the findings, so the alert issue (which quotes
 # the unit's last 50 journal lines) lists them all. Exits non-zero on any,
-# so drift-check.service fails and alerts; the next clean run closes it.
+# so gantry-drift-check.service fails and alerts; the next clean run closes it.
 set -uo pipefail
 . /usr/libexec/gantry/checks.sh
 out=$(run_checks)
