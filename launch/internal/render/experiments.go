@@ -59,10 +59,6 @@ func Experiment(h *hostcfg.Host, d Deployed) []File {
 	return files
 }
 
-// BoxStatusDirs are what reads_box_status mounts into an experiment's
-// sandbox: the status file's directory and the posture report's (D97).
-var BoxStatusDirs = [2]string{"/run/gantry", "/var/lib/gantry/posture"}
-
 // ReleaseDir is the directory a running experiment uses: the current
 // release, a symlink launch-sync swaps on deploy and rollback.
 func ReleaseDir(name string) string {
@@ -116,11 +112,11 @@ func dropIn(h *hostcfg.Host, d Deployed) File {
 		fmt.Fprintf(&b, "LoadCredential=%s:%s%s/%s\n", s, hostcfg.SecretsDir, d.Entry.Name, s)
 	}
 	fmt.Fprintf(&b, "SocketBindAllow=tcp:%d\nSocketBindDeny=any\n", d.Port)
-	if d.Entry.ReadsBoxStatus {
-		// The template hides the box's state; this mounts back, read-only,
-		// what a status page shows (D97). Directories, not files: both
-		// are replaced by rename, which a file mount wouldn't follow.
-		fmt.Fprintf(&b, "BindReadOnlyPaths=%s %s\n", BoxStatusDirs[0], BoxStatusDirs[1])
+	if len(d.Entry.ReadPaths) > 0 {
+		// The template hides the box's state; these come back read-only
+		// (D97). hostcfg has checked each is a plain path that exposes
+		// nothing protected, so none needs quoting.
+		fmt.Fprintf(&b, "BindReadOnlyPaths=%s\n", strings.Join(d.Entry.ReadPaths, " "))
 	}
 	fmt.Fprintf(&b, "MemoryMax=%s\nCPUQuota=%s\n", mem, cpu)
 	fmt.Fprintf(&b, "ExecStart=/usr/bin/sh -c \"%s\"\n", unitEscape(m.Run, true))

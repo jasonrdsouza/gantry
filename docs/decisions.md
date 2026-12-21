@@ -2655,13 +2655,33 @@ the status file, posture report, inventory and history are absent too.
 - Builds (`launch-build-<name>`) get the same treatment. They run
   third-party code, such as npm install scripts, and see only their own
   staged tree.
-- **The exception is declared in host.toml:**
-  `reads_box_status = true` on an `[[experiment]]`. launch renders it as
-  `BindReadOnlyPaths=/run/gantry /var/lib/gantry/posture`. These are
-  directories rather than files, because both files are replaced by
-  rename, which a file mount wouldn't follow. The status page sets it.
-  Jason chose an explicit line over special-casing the name `status`, so
-  nothing is granted implicitly.
+- **Exceptions are declared in host.toml, as paths:** `read_paths` on
+  an `[[experiment]]` lists paths mounted back into its sandbox,
+  read-only, rendered as `BindReadOnlyPaths=`. The status page sets
+  `read_paths = ["/run/gantry", "/var/lib/gantry/posture"]`.
+  - It's generic on purpose. Jason first chose a status-only flag
+    (`reads_box_status`) over special-casing the name `status`, then
+    preferred a list of paths, so a future experiment that needs to read
+    something fits the same key rather than needing a new one.
+  - **Guardrails in `launch validate`, which CI runs.** Each path must
+    be clean and absolute, not `/`, and use only letters, digits and
+    `. _ @ + / -`. That keeps it one literal unit-file word: no
+    whitespace, quotes, `%` specifiers or `:` mount options. No
+    duplicates. And it may not equal, sit inside, or sit above a
+    protected path (`hostcfg.ProtectedPaths`): the secrets directory,
+    `/var/cache/launch`, experiments' data (`/var/lib/launch`,
+    `/var/lib/private`), homes, and `/dev`, `/proc` and `/sys`. "Above"
+    catches `/etc` or `/var`, which would show what's below.
+  - **Read-only, always.** There is no writable form.
+  - **Unix permissions still apply inside the mount,** so the guardrails
+    are a second line: secrets and alerts are 700 root and would stay
+    unreadable. The guardrails stop a typo or a bad idea before the box.
+  - **Name a directory for a file that's replaced by rename,** as
+    `status.json` and the posture files are: a mount of the file would
+    keep showing the old one. That's why the status page names
+    `/run/gantry`, not the file.
+  - A missing path fails the experiment's start, which opens the usual
+    alert, rather than quietly mounting nothing.
 - `launch shell` reads the same unit files (D33), so it gets the new
   sandbox without changes.
 
@@ -2682,7 +2702,7 @@ sees no other release, and health checks still pass.
 **It lands in two PRs, in order.** launch-sync reads host.toml from
 `main` within minutes of a merge, but the box gets a new `launch` only
 at its next image update, and `launch` rejects keys it doesn't know. So
-`reads_box_status` in host.toml would fail every sync until then. The
+`read_paths` in host.toml would fail every sync until then. The
 first PR teaches `launch` the key and nothing else. The second, merged
 once the box runs that image, sets the key for the status page and adds
 the hiding and the loopback rule. The status page then gets its
