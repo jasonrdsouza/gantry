@@ -126,14 +126,45 @@ func TestThresholdsAndStaleness(t *testing.T) {
 	}
 	for _, want := range []string{
 		"bad last sync failed: host.toml is invalid\n", "warn this status is 10m old", "bad disk 9",
-		"bad load 4.50 on 2 CPUs", "bad image is 8d 0h old (limit 7 days)", "bad open alert: gantry-heartbeat.service",
+		"bad load 4.50 on 2 CPUs", "bad open alert: gantry-heartbeat.service",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
 	}
-	if !v.Stale || v.ImageLevel != Bad || v.Verdict != "5 problems · 1 warning" {
-		t.Errorf("stale %v image %s verdict %q", v.Stale, v.ImageLevel, v.Verdict)
+	// An old image is shown, never judged (D35).
+	if strings.Contains(got, "image") || v.ImageAge != "8d 0h" {
+		t.Errorf("image age judged: %q, problems:\n%s", v.ImageAge, got)
+	}
+	if !v.Stale || v.Verdict != "4 problems · 1 warning" {
+		t.Errorf("stale %v verdict %q", v.Stale, v.Verdict)
+	}
+}
+
+// A healthy experiment's problem line says why it isn't OK: its memory,
+// or its open alert, never "healthy".
+func TestExperimentWhy(t *testing.T) {
+	st := load(t, "testdata/ok.json")
+	for i := range st.Experiments {
+		if st.Experiments[i].Name == "status" {
+			st.Experiments[i].Memory = st.Experiments[i].MemoryMax * 85 / 100
+		}
+	}
+	got := ""
+	for _, p := range view(st, nil, sampleNow).Problems {
+		got += p.Level + " " + p.Text + "\n"
+	}
+	if !strings.Contains(got, "warn status: memory 8") || strings.Contains(got, "healthy") {
+		t.Errorf("memory:\n%s", got)
+	}
+	st = load(t, "testdata/ok.json")
+	st.Alerts = []Alert{{Key: "launch@status.service", Issue: 7, Since: sampleNow.Add(-time.Hour)}}
+	got = ""
+	for _, p := range view(st, nil, sampleNow).Problems {
+		got += p.Level + " " + p.Text + "\n"
+	}
+	if !strings.Contains(got, "status: open alert: launch@status.service") || strings.Contains(got, "healthy") {
+		t.Errorf("alert:\n%s", got)
 	}
 }
 

@@ -389,12 +389,26 @@ func TestRollbackPinsUntilFolderChanges(t *testing.T) {
 	first := e.current("hello")
 	e.moon.write(map[string]string{"hello/main.go": "v2"})
 	e.sync()
+	if len(e.s.Host.Experiments) != 0 {
+		t.Fatal("the image's host.toml has no experiments; the test must match")
+	}
 	if _, err := e.s.Rollback("hello", false); err != nil {
 		t.Fatal(err)
 	}
 	e.sync()
 	if e.current("hello") != first {
 		t.Fatalf("rollback didn't deploy the previous release")
+	}
+	// The rollback event links its commit, from the saved source alone.
+	var rb *status.Event
+	for i, ev := range e.status().Activity {
+		if ev.Kind == "rollback" {
+			rb = &e.status().Activity[i]
+			break
+		}
+	}
+	if rb == nil || rb.Commit == "" || !strings.HasPrefix(rb.CommitURL, "https://github.com/example/moonshots/commit/") {
+		t.Errorf("rollback event: %+v", rb)
 	}
 	// Commits elsewhere keep the pin.
 	e.moon.write(map[string]string{"other/x": "3"})
@@ -762,7 +776,7 @@ path = "missing"
 	if h.Deployed.IsZero() || h.Memory != 42<<20 || h.MemoryMax != 512<<20 || h.CommitURL != "https://github.com/example/moonshots/commit/"+h.Commit {
 		t.Errorf("hello's deploy and unit figures: %+v", h)
 	}
-	if st.Host.DiskTotal == 0 || st.Host.Rollback == "" || st.Host.ImageMaxAgeDays != e.s.Host.Updates.MaxImageAgeDays || st.Alerts != nil {
+	if st.Host.DiskTotal == 0 || st.Host.Rollback == "" || st.Alerts != nil {
 		t.Errorf("host: %+v alerts %+v", st.Host, st.Alerts)
 	}
 	m := e.statusOf("missing")

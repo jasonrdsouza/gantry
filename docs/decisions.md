@@ -2468,3 +2468,42 @@ deliberately bad cases: a tag, a branch, a short SHA, a docker tag and a
 missing ref each fail; a reusable workflow, a quoted pin, a local action,
 a docker digest and a non-list `uses:` key pass; and text containing
 "uses:" inside a string is ignored.
+
+### D93. Fixes from an outside review
+
+Jason had another model review the codebase. Each finding was checked
+against the code and the box; all five were real.
+
+- **`launch rollback` events had no commit link (a D91 bug).** The link
+  looked up the experiment's repo in the image's host.toml, which carries
+  no experiments, so on the box it never found one. It now takes the repo
+  from the experiment's saved source (`github.com/owner/repo/path@branch`).
+  The rollback test checks the link, and asserts that the syncer under
+  test, like the box, has no experiments in its host.toml.
+- **A healthy experiment's problem line could read "<name>: healthy".**
+  An experiment over its memory threshold, or with an open alert, but
+  with no problem text fell back to its status. The line now says, in
+  order: its problem, a state that isn't healthy (down, failed, not
+  deployed), "memory N% of its limit", or "open alert: <unit>".
+- **The status page judged the image's age, against D35.** It turned
+  the verdict red once the booted image was older than
+  `max_image_age_days`. D35 decided the image's age isn't the signal,
+  because builds skip unchanged images and a quiet week leaves the box
+  correctly on an old image. The page now shows the age without judging
+  it. An update the box isn't applying is `gantry-update-check`'s alert,
+  which the page already shows. `image_max_age_days` is gone from
+  `status.json`; `host.toml` keeps it for `update-check`.
+- **`update-check`'s hint for leaving a local build lacked
+  `--enforce-container-sigpolicy`.** Following it would have left
+  signature enforcement off. It now matches the README (and the README's
+  `podman system prune -af`), as does the spec's first-boot step.
+- **The heartbeat tried to re-enable every workflow that wasn't
+  active.** GitHub keeps listing a deleted workflow as `deleted`, which
+  can't be enabled, so deleting one would have failed the heartbeat every
+  day. It now re-enables only `disabled_inactivity` and
+  `disabled_manually`. Jason weighed re-enabling inactivity only, so a
+  workflow he turns off on purpose stays off, but kept manual too:
+  GitHub's inactivity disable can't be caused on demand, and a manual
+  disable is how acceptance criterion 23 shows the re-enable path working.
+  The filter was tested against a sample API response: inactivity and
+  manual are re-enabled; active, deleted and disabled_fork are left alone.
