@@ -286,7 +286,7 @@ path = "hello"
 branch = "main"              # optional; default main
 public = false               # exposure is decided here, not in the experiment's repo
 # memory_max = "1G"          # optional per-experiment overrides of the [launch] defaults
-# reads_box_status = true    # optional: may read the status file and posture report (the status page; D97)
+# read_paths = ["/run/gantry"]  # optional: paths mounted read-only into its sandbox, which hides the box's own state (D97)
 ```
 
 Changes apply at two speeds:

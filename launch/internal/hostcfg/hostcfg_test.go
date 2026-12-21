@@ -86,6 +86,20 @@ func TestInvalid(t *testing.T) {
 		{"keep one release", `keep_releases = 3`, `keep_releases = 1`, "launch.keep_releases"},
 		{"bad cpu override", `public = false`, "public = false\ncpu_quota = \"lots\"", "experiment[0].cpu_quota"},
 		{"exp path escape", `path = "hello"`, `path = "../hello"`, "experiment[0].path"},
+		{"read path relative", `public = false`, "public = false\nread_paths = [\"run/gantry\"]", "experiment[0].read_paths[0]: \"run/gantry\" must be a clean absolute path"},
+		{"read path unclean", `public = false`, "public = false\nread_paths = [\"/run/gantry/\"]", "must be a clean absolute path"},
+		{"read path dotdot", `public = false`, "public = false\nread_paths = [\"/run/../etc\"]", "must be a clean absolute path"},
+		{"read path root", `public = false`, "public = false\nread_paths = [\"/\"]", "not /"},
+		{"read path space", `public = false`, "public = false\nread_paths = [\"/run/a b\"]", "may use only"},
+		{"read path specifier", `public = false`, "public = false\nread_paths = [\"/run/%i\"]", "may use only"},
+		{"read path colon", `public = false`, "public = false\nread_paths = [\"/run/a:rbind\"]", "may use only"},
+		{"read path duplicate", `public = false`, "public = false\nread_paths = [\"/run/gantry\", \"/run/gantry\"]", "experiment[0].read_paths[1]: duplicate"},
+		{"read path secrets", `public = false`, "public = false\nread_paths = [\"/etc/gantry/secrets/hello\"]", "would expose /etc/gantry/secrets"},
+		{"read path above secrets", `public = false`, "public = false\nread_paths = [\"/etc\"]", "would expose /etc/gantry/secrets"},
+		{"read path clones", `public = false`, "public = false\nread_paths = [\"/var/cache/launch/src\"]", "would expose /var/cache/launch"},
+		{"read path other data", `public = false`, "public = false\nread_paths = [\"/var/lib/private/launch/notes\"]", "would expose /var/lib/private"},
+		{"read path var", `public = false`, "public = false\nread_paths = [\"/var\"]", "would expose /var/cache/launch"},
+		{"read path home", `public = false`, "public = false\nread_paths = [\"/var/home/jason\"]", "would expose /var/home"},
 		{"exp name missing", `name = "hello"`, ``, "experiment[0].name: required"},
 		{"exp name uppercase", `name = "hello"`, `name = "Hello"`, "experiment[0].name: \"Hello\" must be"},
 		{"exp name too long", `name = "hello"`, `name = "` + strings.Repeat("a", MaxName+1) + `"`, "at most 24"},
@@ -107,6 +121,19 @@ func TestInvalid(t *testing.T) {
 				t.Fatalf("error does not mention %q:\n%v", c.want, err)
 			}
 		})
+	}
+}
+
+// read_paths accepts what the status page reads, and paths that sit
+// beside a protected one without reaching it.
+func TestReadPathsAllowed(t *testing.T) {
+	src := strings.Replace(load(t), "public = false", "public = false\nread_paths = [\"/run/gantry\", \"/var/lib/gantry/posture\", \"/var/cache/launchpad\", \"/etc/gantry/secrets-not\"]", 1)
+	h, err := Parse([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(h.Experiments[0].ReadPaths); got != 4 {
+		t.Fatalf("got %d read paths, want 4", got)
 	}
 }
 

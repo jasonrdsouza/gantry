@@ -174,9 +174,9 @@ LOG_LEVEL = "debug"
 		Entry:    hostcfg.Experiment{Name: "site", Repo: "github.com/example/site", Branch: "main", Public: true},
 		Manifest: site,
 	})...)
-	// A status page opts in to the box's state (D97); the others don't.
+	// A status page reads some of the box's state (D97); the others don't.
 	files = append(files, Experiment(h, Deployed{
-		Entry:    hostcfg.Experiment{Name: "status", Repo: "github.com/example/gantry", Path: "experiments/status", Branch: "main", ReadsBoxStatus: true},
+		Entry:    hostcfg.Experiment{Name: "status", Repo: "github.com/example/gantry", Path: "experiments/status", Branch: "main", ReadPaths: []string{"/run/gantry", "/var/lib/gantry/posture"}},
 		Manifest: svc, Port: 10001,
 	})...)
 	if len(files) != 5 {
