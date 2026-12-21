@@ -453,6 +453,7 @@ Five workflows, plus the manual `signature-test.yml` (D41). Scheduled runs fail 
 ### Dependabot
 
 - Weekly PRs for the GitHub Actions the workflows pin by SHA and for the Go modules in this repo, reviewed and merged by hand (D68).
+- Every `uses:` in the workflows is pinned to a full commit SHA, with its version in a comment. The build fails on one that isn't, so the pinning can't slip (`scripts/ci/actions-pinned.sh`, D92).
 
 ### pins-check.yml
 

@@ -52,6 +52,9 @@ jobs:
           shellcheck -x -S warning -P files/usr/libexec/gantry \
             files/usr/libexec/gantry/* files/usr/lib/gantry/posture.d/* files/usr/bin/gantry-* scripts/*.sh scripts/ci/*.sh experiments/site/*.sh
 
+      - name: Actions pinned to commit SHAs
+        run: scripts/ci/actions-pinned.sh
+
       - name: Site checks (brand copies, local links)
         run: scripts/ci/site-check.sh
 
