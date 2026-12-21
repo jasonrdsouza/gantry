@@ -44,8 +44,8 @@ PrivateDevices=yes
 TemporaryFileSystem=/var/cache/launch:ro
 BindReadOnlyPaths=/var/cache/launch/releases/%i
 # Nor is the box's own state: the status file, posture report and
-# inventory, history, alerts. An experiment that shows them opts in with
-# reads_box_status in host.toml, which mounts the first two back (D97).
+# inventory, history, alerts. An experiment that needs some of it lists
+# those paths in host.toml's read_paths, mounted back read-only (D97).
 TemporaryFileSystem=/var/lib/gantry:ro /run/gantry:ro
 # Other experiments' ports on loopback are refused by gantry-loopback
 # (only Caddy and root may connect), so the way in is through Caddy (D97).
