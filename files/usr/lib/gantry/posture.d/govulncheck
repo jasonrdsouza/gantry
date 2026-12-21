@@ -1,0 +1,113 @@
+#!/bin/bash
+# title: Go programs have no known vulnerabilities
+# ref: https://go.dev/doc/security/vuln/
+# govulncheck reads each Go program's build info and symbols (gantry's own
+# and every experiment's, from the inventory) and matches them against the
+# Go vulnerability database. Only vulnerabilities in code the program
+# actually contains are listed; ones in modules it includes but code it
+# doesn't use are counted. Each warns until 30 days after the advisory was
+# published, then fails: standard-library fixes reach the box within a day
+# (toolchain-bump rebuilds everything), module fixes through Dependabot.
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+inv=${GANTRY_INVENTORY:-/var/lib/gantry/posture/inventory.json}
+gv=${GANTRY_GOVULNCHECK:-/usr/libexec/gantry/govulncheck}
+
+# A missing scanner fails: it must never look like a clean scan.
+if [ ! -x "$gv" ]; then
+  bad "govulncheck isn't installed at $gv"
+  exit 0
+fi
+
+# govulncheck caches the vulnerability database under HOME; keep that in a
+# throwaway directory rather than root's home, and send no telemetry.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export HOME=$work XDG_CACHE_HOME=$work XDG_CONFIG_HOME=$work GOTELEMETRY=off
+
+# programs: every Go program in the inventory, one per line as
+#   owner <TAB> path <TAB> name to show
+# gantry's own by full path, an experiment's relative to its release.
+programs() {
+  jq -r '
+    (.binaries[]? | ["gantry", .path, .path]),
+    (.experiments[]? | .name as $n | .dir as $d
+      | .binaries[]? | [$n, .path, (.path | ltrimstr($d + "/"))])
+    | @tsv' "$inv" 2>/dev/null
+}
+
+# scan PATH: govulncheck's JSON report on one program, read from the
+# binary itself (no source or toolchain needed). Fails if govulncheck
+# didn't finish, or its report lacks the "config" message it always starts
+# with, so an unreachable database can't pass for a clean result. Its
+# stdin is /dev/null so it can't eat the list of programs being looped over.
+scan() {
+  local out
+  out=$(timeout 120 "$gv" -mode=binary -json "$1" </dev/null 2>/dev/null) || return 1
+  jq -se 'any(.config)' >/dev/null 2>&1 <<< "$out" || return 1
+  printf '%s\n' "$out"
+}
+
+# findings: reads a report on stdin and prints one line per advisory:
+#   level <TAB> id <TAB> module <TAB> fixed in <TAB> published <TAB> summary
+# The report is a stream of messages; "osv" ones carry each advisory,
+# "finding" ones say the program is affected, with a trace. A trace whose
+# first frame names a function means the program contains the vulnerable
+# code (level "symbol"); otherwise it only includes the module or package
+# ("other"). govulncheck reports an advisory once per vulnerable function,
+# so keep one per advisory, a symbol-level one if there is any.
+findings() {
+  jq -rs '
+    (map(select(.osv)) | map({key: .osv.id, value: .osv}) | from_entries) as $osv
+    | [.[] | select(.finding) | .finding
+       | {id: .osv, mod: .trace[0].module, fixed: (.fixed_version // ""),
+          lvl: (if .trace[0].function then "symbol" else "other" end)}]
+    | group_by(.id)[]
+    | (if any(.lvl == "symbol") then map(select(.lvl == "symbol")) else . end)[0]
+    | [.lvl, .id, .mod, .fixed, ($osv[.id].published // ""), ($osv[.id].summary // "")]
+    | @tsv'
+}
+
+n=0        # Go programs in the inventory
+scanned=0  # ones govulncheck finished on
+listed=0   # vulnerabilities in code a program contains (warned)
+unused=0   # advisories for code the programs include but don't use
+
+while IFS=$'\t' read -r owner path shown; do
+  [ -n "$path" ] || continue
+  n=$((n + 1))
+  if ! report=$(scan "$path"); then
+    warn "$owner: couldn't run govulncheck on $shown (the vulnerability database unreachable?)"
+    continue
+  fi
+  scanned=$((scanned + 1))
+
+  while IFS=$'\t' read -r lvl id mod fixed published summary; do
+    [ -n "$id" ] || continue
+    if [ "$lvl" != symbol ]; then
+      unused=$((unused + 1))
+      continue
+    fi
+    listed=$((listed + 1))
+    if [ "$mod" = stdlib ]; then
+      where="the standard library (fixed in Go ${fixed#v})"
+    else
+      where="$mod (fixed in ${fixed:-no release yet})"
+    fi
+    # The deadline: 30 days after the advisory was published. Past it the
+    # posture runner turns this warning into a failure.
+    by=""
+    [ -n "$published" ] && by=" [by $(date -u -d "${published%%T*} + 30 days" +%F)]"
+    warn "$owner: $shown contains $id in $where: $summary$by"
+  done < <(findings <<< "$report")
+done < <(programs)
+
+# The summary. A clean line only when something was actually scanned, so
+# a run where every scan failed shows just the warnings.
+if [ "$n" = 0 ]; then
+  ok "no Go programs in the inventory"
+elif [ "$listed" = 0 ] && [ "$scanned" -gt 0 ]; then
+  ok "no known vulnerabilities in code $scanned Go program$( [ "$scanned" = 1 ] || echo s) contain"
+fi
+[ "$unused" = 0 ] || ok "$unused advisories in modules the programs include but code they don't use"
+exit 0

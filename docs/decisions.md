@@ -2319,3 +2319,60 @@ Jason, 2026-12-18:
   updates: no greenboot). A failed update opens an issue, and rolling
   back is `bootc rollback`. Only experiments roll back on their own,
   when a health check fails.
+
+### D90. Known vulnerabilities: npm audit and govulncheck as posture checks
+
+Phase 2 of the posture check (D85). Jason chose each ecosystem's own
+tool over osv-scanner, and npm first, since npm is where supply-chain
+attacks spread (install hooks, the 2025–2026 worm waves).
+
+- **`npm-audit`** runs `npm audit --json --package-lock-only` in the
+  folder of each experiment's `package-lock.json` or
+  `npm-shrinkwrap.json` (from the inventory). `--package-lock-only`
+  reads just the lockfile, with no `node_modules` and no install
+  scripts, and npm runs with a throwaway home and cache.
+  - Each advisory is one line, keyed by its GHSA ID, so the text doesn't
+    change between runs and its clock holds.
+  - **Critical** fails at once. GitHub's database rates known-malicious
+    versions critical, so a compromised package fails the day it's
+    known.
+  - **High** warns, and fails 90 days after it first appears (the
+    default Grace). npm's report gives no publication date to work
+    from.
+  - **Moderate and low** are counted in one line, not listed.
+  - yarn and pnpm lockfiles aren't checked; no experiment uses them.
+- **`govulncheck`** runs `govulncheck -mode=binary -json` on every Go
+  program in the inventory: launch, the alert tool, govulncheck itself,
+  and each experiment's binaries.
+  - Only **symbol-level** findings are listed, meaning vulnerable code
+    the program contains. Binary mode works on the stripped release
+    builds too: Go keeps enough symbol information. Advisories that
+    touch a module the program includes but code it doesn't use are
+    counted.
+  - Each listed finding fails **30 days after the advisory was
+    published**. That date is in the advisory, so the deadline is fixed
+    and an old, known vulnerability fails at once. Standard-library
+    fixes reach the box within a day (toolchain-bump, and a toolchain
+    change rebuilds every experiment), and module fixes come through
+    Dependabot.
+- **govulncheck in the image.** It isn't packaged by Fedora, so it's a
+  `tool` dependency in `launch/go.mod` (x/vuln v1.11.0), built in the
+  existing builder stage and installed at
+  `/usr/libexec/gantry/govulncheck`. go.sum pins it, Dependabot moves
+  it, and none of it is linked into launch.
+- **Network:** both tools call out (the npm registry, vuln.go.dev). If
+  either can't, the check warns with stable text, so a long outage
+  eventually fails, and a missing govulncheck fails at once (a broken
+  image). The service now asks for `network-online.target`, and a
+  check's time limit is 5 minutes, up from 2. On the box all 15 checks
+  take about 5 seconds.
+- **The inventory covers all of gantry's Go programs**, adding
+  `/usr/libexec/gantry/alert` and `govulncheck` to `/usr/bin/launch`.
+- **Tested on the box** (2026-12-18) against a test inventory:
+  - lodash 4.17.15 and minimist 1.2.0 gave one critical failure and
+    three high warnings;
+  - a launch built with Go 1.27.4 gave six standard-library findings,
+    fixed in 1.27.5, due 2027-01-07;
+  - the box's real programs (Go 1.27.5) came out clean;
+  - with the scanner or the registry unreachable, the checks warned and
+    claimed no clean result.
