@@ -148,7 +148,7 @@
   <h2>Activity</h2>
   {{with .Activity}}
   <ul class="list feed">
-    {{range .}}<li><span class="dot {{.Level}}"></span><span class="grow">{{with .Name}}<b>{{.}}</b> {{end}}{{.Text}}</span><time class="when" datetime="{{.Time.Format "2006-01-02T15:04:05Z07:00"}}">{{ago $now .Time}} ago</time></li>{{end}}
+    {{range .}}<li class="{{if .Name}}ev-exp{{else}}ev-box{{end}} {{.Level}}"><span class="ev-mark">{{if .Name}}<span class="dot {{.Level}}"></span>{{else}}<svg class="mark {{.Level}}" viewBox="0 0 64 64" role="img" aria-label="gantry"><path d="M46.14 17.86A20 20 0 1 0 52 32H40" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="29" cy="32" r="5"/></svg>{{end}}</span><span class="grow">{{with .Name}}<span class="ev-name">{{.}}</span> {{end}}{{if .Log}}<a class="ev-log" href="{{.Log}}">{{.Before}}</a>{{else}}{{.Before}}{{end}}{{if .Linked}}<a class="mono" href="{{.CommitURL}}">{{.Commit}}</a>{{.After}}{{end}}</span><time class="when" datetime="{{.Time.Format "2006-01-02T15:04:05Z07:00"}}">{{ago $now .Time}} ago</time></li>{{end}}
   </ul>
   {{else}}
   <p class="muted">Nothing yet.</p>

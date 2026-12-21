@@ -1134,7 +1134,8 @@ launch-sync records deploys, failed builds, failed health checks with
 their rollback, removals and `launch rollback`; and, on its first run in
 each boot (a new kernel boot ID), the boot, or an update when the image
 changed. It isn't a log (the journal is); it's a summary for people, and
-losing it (a wiped cache) loses history, never a decision.
+losing it (a wiped cache) loses history, never a decision. D91 adds
+built-in runs and commit links.
 
 **Judgement in Go, layout in HTML.** Thresholds and what counts as a
 problem are in `view()`, tested; the template only lays it out.
@@ -2376,3 +2377,47 @@ attacks spread (install hooks, the 2025–2026 worm waves).
   - the box's real programs (Go 1.27.5) came out clean;
   - with the scanner or the registry unreachable, the checks warned and
     claimed no clean result.
+
+### D91. The activity feed shows built-in runs, and links commits
+
+Jason asked for three things in the status page's activity feed (D61):
+commits he can click through to, the box's own events set apart from
+experiments', and more of the box's own activity, such as when the
+built-ins run.
+
+- **Built-in runs come from systemd, not from the built-ins.** Each
+  sync asks `systemctl show` for the last run of each built-in service:
+  backup, drift check, posture check, update check, bootc's image update,
+  heartbeat and secrets check. That's when it left inactive, when it
+  next settled (inactive or failed), and its `Result`. A run that ended
+  since the last one recorded (`runs.json` in launch's state) becomes
+  an event: "backup ran in 14s", or "backup failed after 41s
+  (exit-code)", which the page marks red. No built-in changed, and no
+  new tool was added: systemd already keeps this.
+  - systemd keeps only each unit's last run, and only in the current
+    boot. launch-sync runs every 10 minutes and the built-ins at most
+    daily, so no run is missed in practice. A run that a reboot
+    interrupts shows up as the reboot.
+  - Left out: launch-sync and launch-status, whose work is the rest of
+    the feed, and gantry-alert-flush, which runs every 15 minutes and
+    does nothing unless alerts are queued.
+  - A run is recorded minutes after it ends, so the feed is now ordered
+    by when things happened, not when they were noticed.
+  - The feed keeps 100 events (was 50) and the status file carries 30
+    (was 20), because built-ins add about seven a day.
+- **Commits link to GitHub.** Deploys, failed builds and `launch
+  rollback` events carry the short commit and its GitHub URL (`commit`,
+  `commit_url` in `status.json`), and the page links the commit where
+  the text names it. Events recorded before this change keep their
+  text, without a link, until they age out. A health-check rollback
+  names releases, not commits, so it isn't linked.
+- **The box and experiments look different.** The box's events
+  (updates, boots, built-in runs) carry the gantry mark, with muted
+  text. An experiment's carry a dot and its name in a pill. A failed
+  run turns its mark and text red. Each built-in's line links to that
+  unit's log in the log viewer (D79).
+- **The commit shown is still `main`'s at the time of the sync.** A
+  deploy labelled with a commit that didn't touch the experiment's
+  folder (because another merge landed first) is expected. Jason chose
+  to keep that rather than look up the commit that last changed the
+  folder.

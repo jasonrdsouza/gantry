@@ -144,6 +144,7 @@ func (s *Syncer) Run() error {
 	s.reported = map[string]string{}
 	s.notes = map[string]string{}
 	s.noteBoot(st, time.Now())
+	s.noteRuns(st)
 
 	fetched := map[string]error{}
 	fetch := func(repo string) error {
@@ -326,7 +327,7 @@ func (s *Syncer) plan(st store, exps []*exp) ([]*running, map[string]bool) {
 			if err := s.build(x, name, commit, target); err != nil {
 				s.logf("%s: %v", name, err)
 				s.notes[name] = fmt.Sprintf("release %s failed to build (launch logs --build %s)", target, name)
-				s.event("build-failed", name, "build of %s failed", shortCommit(commit, target))
+				s.commitEvent("build-failed", name, x.entry.Repo, commit, "build of %s failed", shortCommit(commit, target))
 				// The build unit opened its own alert.
 				state.BuildFailed = target
 			} else {
@@ -354,7 +355,7 @@ func (s *Syncer) plan(st store, exps []*exp) ([]*running, map[string]bool) {
 			} else {
 				r.deployed = true
 				s.logf("%s: deploying %s (was %s)", name, target, orNone(r.prev))
-				s.event("deploy", name, "deployed %s", shortCommit(commit, target))
+				s.commitEvent("deploy", name, x.entry.Repo, commit, "deployed %s", shortCommit(commit, target))
 			}
 		}
 		if !exists(filepath.Join(s.releases(name), "current")) {
@@ -847,6 +848,16 @@ func exists(p string) bool {
 }
 
 // mustTree is the experiment folder's tree at r's commit, or "".
+// repoOf is an experiment's repo in host.toml; empty if it isn't there.
+func (s *Syncer) repoOf(name string) string {
+	for _, e := range s.Host.Experiments {
+		if e.Name == name {
+			return e.Repo
+		}
+	}
+	return ""
+}
+
 func mustTree(s *Syncer, r *running) string {
 	t, _ := s.Git.RevParse(r.entry.Repo, r.commit+":"+r.entry.Path)
 	return t
@@ -892,7 +903,7 @@ func (s *Syncer) Rollback(name string, clear bool) (string, error) {
 	// Drop the release we're leaving from history, so a second rollback
 	// steps further back instead of toggling.
 	state.History = append(state.History[:i:i], state.History[i+1:]...)
-	s.event("rollback", name, "rolled back to %.7s by launch rollback", commit)
+	s.commitEvent("rollback", name, s.repoOf(name), commit, "rolled back to %.7s by launch rollback", commit)
 	s.saveActivity(st)
 	return fmt.Sprintf("pinned to %s (commit %.12s) until %s changes", prev, commit, state.Source), st.save(name, state)
 }

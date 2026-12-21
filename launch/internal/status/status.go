@@ -127,10 +127,23 @@ type Alert struct {
 // Event is one line of the activity feed.
 type Event struct {
 	Time time.Time `json:"time"`
-	// Kind is deploy, rollback, build-failed, removed, boot or update.
+	// Kind is deploy, rollback, build-failed or removed (an experiment's);
+	// boot or update (the box's image); ran or run-failed (a built-in).
 	Kind string `json:"kind"`
 	Name string `json:"name,omitempty"` // the experiment, if any
 	Text string `json:"text"`
+	// Commit is the commit Text names, in short form, and CommitURL its
+	// page on GitHub, for repos hosted there.
+	Commit    string `json:"commit,omitempty"`
+	CommitURL string `json:"commit_url,omitempty"`
+	// Unit is the built-in's systemd unit, for a link to its logs.
+	Unit string `json:"unit,omitempty"`
+}
+
+// Run is a service's last run, as systemd reports it.
+type Run struct {
+	Start, End time.Time // End is zero while it runs
+	Result     string    // success, exit-code, timeout, ...
 }
 
 type Sync struct {

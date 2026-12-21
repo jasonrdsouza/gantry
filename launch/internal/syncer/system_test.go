@@ -15,6 +15,22 @@ func TestParseUnit(t *testing.T) {
 	}
 }
 
+func TestParseRun(t *testing.T) {
+	r, ok := parseRun("ActiveState=inactive\nResult=success\nInactiveExitTimestamp=@1797879501\nStateChangeTimestamp=@1797879509\n")
+	if !ok || r.Result != "success" || r.End.Sub(r.Start) != 8*time.Second {
+		t.Errorf("finished: %+v %v", r, ok)
+	}
+	if r, ok := parseRun("ActiveState=activating\nResult=success\nInactiveExitTimestamp=@1797879501\nStateChangeTimestamp=@1797879501\n"); !ok || !r.End.IsZero() {
+		t.Errorf("running: %+v %v", r, ok)
+	}
+	if r, ok := parseRun("ActiveState=failed\nResult=exit-code\nInactiveExitTimestamp=@1797879501\nStateChangeTimestamp=@1797879509\n"); !ok || r.End.IsZero() || r.Result != "exit-code" {
+		t.Errorf("failed: %+v %v", r, ok)
+	}
+	if _, ok := parseRun("ActiveState=inactive\nResult=success\nInactiveExitTimestamp=\nStateChangeTimestamp=\n"); ok {
+		t.Error("never ran in this boot, yet reported a run")
+	}
+}
+
 func TestParseBootc(t *testing.T) {
 	b, ok := parseBootc([]byte(`{"status":{"booted":{"image":{"version":"20261208.e110876","timestamp":"2026-12-08T17:57:01.643670858Z"}},"staged":null,"rollback":{"image":{"version":"20261208.64e772f"}}}}`))
 	if !ok || b.Built.IsZero() || b.Staged != "" || b.Rollback != "20261208.64e772f" {
