@@ -2525,3 +2525,44 @@ Go experiment is covered without editing anything. The Containerfile
 doesn't change, so neither does the image's fingerprint, and a
 status-only change still doesn't reboot the box.
 
+### D95. The repo token's expiry is watched; gitleaks is pinned by digest
+
+Two more findings from the outside review (D93), bundled with D94.
+
+**`launch-repo-token` expiry.** The box holds three GitHub tokens with
+an expiry date. The heartbeat watched the alert token, and pins-check
+watched `BOT_TOKEN`, each opening an issue 30 days ahead (D70). Nothing
+watched `[launch] repo_token_file`, which lets launch-sync read private
+experiment repos (D48). When it expired, private syncs would just stop.
+- The heartbeat now checks it too, whenever host.toml sets the file. It
+  reads the token's expiry from the header GitHub sends with any call
+  the token makes, using the call pins-check already makes for
+  `BOT_TOKEN`: reading the public OS repo, which needs no extra
+  permission.
+- Its issue, "[<host>] launch repo token expires soon", works exactly
+  like the alert token's, through the same helper: it opens at 30 days,
+  closes once the token is renewed, and does nothing when there's no
+  header.
+- The heartbeat already runs daily as root, so this is the smallest
+  change. A posture check would have repeated the issue machinery the
+  heartbeat already has.
+- `secrets.example` and the README's secrets table name the heartbeat as
+  a reader.
+- Tested on the box with stub headers and a stub alert tool: 20 days
+  left opens the issue, 200 days resolves it, and no header leaves it
+  alone. The first real read happens at the heartbeat after this ships.
+
+**gitleaks by digest.** `build.yml` ran gitleaks as
+`ghcr.io/gitleaks/gitleaks:v8.30.1`, a tag that could be moved. It runs
+over the whole repo on every PR and push, and no bot tracks it, because
+Dependabot doesn't read image names in workflow `env`.
+- It's now pinned as `:v8.30.1@sha256:c00b6bd0…`, the tag's digest on
+  2026-12-21; v8.30.1 is still the latest release. With both, the
+  digest decides what runs, and the tag documents what it is.
+- pins-check gains a third pin, beside cosign and bootc-image-builder:
+  a reminder when gitleaks has a newer release, closed once the pin
+  catches up. A `GITLEAKS_IMAGE` line not in `<image>:<vX.Y.Z>@sha256:`
+  form fails the run.
+- pins-check's PR dry run now also runs on changes to `build.yml`, so a
+  malformed line is caught before merge.
+

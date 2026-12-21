@@ -457,7 +457,7 @@ Five workflows, plus the manual `signature-test.yml` (D41). Scheduled runs fail 
 
 ### pins-check.yml
 
-- Weekly reminders for what ages without anything failing (D70): one issue 30 days before `BOT_TOKEN` expires, and one when cosign or bootc-image-builder, the two pins no bot moves, has a newer upstream release. Each closes itself once it's dealt with.
+- Weekly reminders for what ages without anything failing (D70): one issue 30 days before `BOT_TOKEN` expires, and one when cosign, bootc-image-builder or gitleaks, the three pins no bot moves, has a newer upstream release (gitleaks, D95). Each closes itself once it's dealt with.
 
 ### heartbeat-check.yml
 
@@ -491,7 +491,7 @@ Every failure becomes a GitHub issue on the OS repo that closes itself on recove
 - **Deduplication:** issue titles are stable, e.g. `[<hostname>] launch@weather-viz failed`, and carry an `alert` label. If a matching issue is open, a repeat failure adds a comment instead, at most one per unit per hour, so a crash loop can't flood the inbox.
 - **Auto-close:** a matching `OnSuccess=` hook closes the open issue with a "recovered" comment the next time the unit succeeds. Open `alert` issues always reflect what is broken right now.
 - **Offline queue:** if the API is unreachable, alerts queue under `/var/lib/<slug>/alerts/` and send, oldest first, when it's back.
-- **Heartbeat:** a daily timer updates a repo variable (`HEARTBEAT`) with the current time and the booted image digest. A scheduled `heartbeat-check.yml` workflow opens an issue if it's more than 26 hours old. This covers what the box can't report itself: dead hardware, a power outage, or an update that never booted. The same daily heartbeat also keeps GitHub's schedules alive: in a public repo, GitHub disables scheduled workflows after 60 days without repository activity, and variable updates don't count. So the heartbeat lists the repo's workflows and re-enables any disabled one (`disabled_inactivity` or `disabled_manually`) through the API. It leaves other states alone, such as `deleted`, which GitHub keeps listing for a workflow file that's gone (D93). The box's systemd timer runs outside GitHub's scheduler, so the daily build, version checks and heartbeat check can't all go silent together.
+- **Heartbeat:** a daily timer updates a repo variable (`HEARTBEAT`) with the current time and the booted image digest. A scheduled `heartbeat-check.yml` workflow opens an issue if it's more than 26 hours old. This covers what the box can't report itself: dead hardware, a power outage, or an update that never booted. The same daily heartbeat also keeps GitHub's schedules alive: in a public repo, GitHub disables scheduled workflows after 60 days without repository activity, and variable updates don't count. So the heartbeat lists the repo's workflows and re-enables any disabled one (`disabled_inactivity` or `disabled_manually`) through the API. It leaves other states alone, such as `deleted`, which GitHub keeps listing for a workflow file that's gone (D93). The box's systemd timer runs outside GitHub's scheduler, so the daily build, version checks and heartbeat check can't all go silent together. The heartbeat also opens an issue 30 days before a GitHub token on the box expires (the alert token, and `repo_token_file` when set), and closes it once the token is renewed (D95).
 
 ### Logging
 

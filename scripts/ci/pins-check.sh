@@ -3,7 +3,8 @@
 # pins-check.yml:
 #   - BOT_TOKEN's expiry: an issue 30 days ahead, closed once it's renewed.
 #   - The pins no bot moves: cosign (cosign-release in build.yml and
-#     signature-test.yml) and bootc-image-builder (BIB in iso.yml). An issue
+#     signature-test.yml), bootc-image-builder (BIB in iso.yml) and gitleaks
+#     (GITLEAKS_IMAGE in build.yml, D95). An issue
 #     when upstream has something newer, closed once the pin catches up.
 #     Both are pinned on purpose, so a person decides; the title names the
 #     newest version, so closing the issue without moving the pin silences
@@ -90,6 +91,21 @@ if newer "$newest" "$pinned"; then
     "If this version shouldn't be taken, close this issue; it won't reopen for $newest. It closes itself once the pin is $newest or later.")" any
 else
   clear_ "cosign " "The pin is current: $pinned."
+fi
+
+echo "== gitleaks"
+read -r gl_ref gl_pinned < <(sed -nE 's/^ *GITLEAKS_IMAGE: *(([^ :]+):(v[0-9][0-9.]*)@sha256:[0-9a-f]{64}).*/\1 \3/p' "$wf/build.yml")
+[ -n "${gl_ref:-}" ] && [ -n "${gl_pinned:-}" ] \
+  || { echo "::error::no 'GITLEAKS_IMAGE: <image>:<vX.Y.Z>@sha256:<digest>' line in build.yml" >&2; exit 1; }
+newest=$(gh api repos/gitleaks/gitleaks/releases/latest --jq .tag_name)
+echo "  pinned $gl_pinned, newest $newest"
+if newer "$newest" "$gl_pinned"; then
+  raise "gitleaks " "gitleaks $newest is out (pinned $gl_pinned)" "$(printf '%s\n' \
+    "build.yml scans every push and PR for secrets with gitleaks $gl_pinned, pinned by digest. $newest is out: https://github.com/gitleaks/gitleaks/releases/tag/$newest" "" \
+    "To move it: read the release notes, get the new tag's digest (\`skopeo inspect --format '{{.Digest}}' docker://ghcr.io/gitleaks/gitleaks:$newest\`), and open a PR that changes \`GITLEAKS_IMAGE\` in build.yml to \`ghcr.io/gitleaks/gitleaks:$newest@<digest>\`. The build on that PR runs the new scanner over the whole history." "" \
+    "If this version shouldn't be taken, close this issue; it won't reopen for $newest. It closes itself once the pin is $newest or later.")" any
+else
+  clear_ "gitleaks " "The pin is current: $gl_pinned."
 fi
 
 echo "== bootc-image-builder"

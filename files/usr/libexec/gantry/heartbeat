@@ -7,8 +7,9 @@
 #  2. Re-enable any disabled workflow. GitHub disables schedules in a
 #     public repo after 60 days without activity (variable writes don't
 #     count), and the box's timer runs outside GitHub's scheduler.
-#  3. Open an issue 30 days before the alert token expires; close it once
-#     a renewed token is in place.
+#  3. Open an issue 30 days before a GitHub token on the box expires (the
+#     alert token, and launch's repo token if host.toml sets one); close
+#     it once a renewed token is in place (D95).
 set -euo pipefail
 # shellcheck source=lib.sh
 . /usr/libexec/gantry/lib.sh
@@ -29,20 +30,48 @@ case "$status" in
   *) echo "heartbeat: writing HEARTBEAT failed: HTTP $status" >&2; exit 1 ;;
 esac
 
-# Token expiry, from the header GitHub sends with every fine-grained token call.
-expires=$(sed -n 's/^github-authentication-token-expiration: *//Ip' "$GH_HEADERS" | tr -d '\r')
-title="[$HOST] alert token expires soon"
-if [ -n "$expires" ]; then
+# Token expiry, from the header GitHub sends with every call made with a
+# fine-grained token that expires. No header (a token without an expiry,
+# or a call that failed) leaves any issue as it is.
+expiry() { sed -n 's/^github-authentication-token-expiration: *//Ip' "$1" | tr -d '\r'; }
+
+# expiry_alert KEY NAME EXPIRES SCOPE FILE: an issue 30 days ahead, closed
+# once the token is renewed.
+expiry_alert() {
+  local key=$1 name=$2 expires=$3 scope=$4 file=$5 days body title="[$HOST] $2 expires soon"
+  [ -n "$expires" ] || { echo "heartbeat: $name: no expiry date"; return 0; }
   days=$(( ( $(date -d "$expires" +%s) - $(date +%s) ) / 86400 ))
-  echo "heartbeat: alert token expires $expires ($days days)"
+  echo "heartbeat: $name expires $expires ($days days)"
   if [ "$days" -le 30 ]; then
     body=$(mktemp)
-    printf '%s\n' "The box's alert token expires on **$expires** ($days days)." "" \
-      "Create a new fine-grained token with the same scope (repo \`$REPO\` only; Issues, Variables and Actions read/write) and replace \`$(cfg alerts token_file)\` on the box. Steps: README, \"Secrets\"." \
+    printf '%s\n' "The box's $name expires on **$expires** ($days days)." "" \
+      "Create a new fine-grained token with the same scope ($scope) and replace \`$file\` on the box. Steps: README, \"Secrets\"." \
       "" "This issue closes itself at the next heartbeat after the new token is in place." > "$body"
-    /usr/libexec/gantry/alert open token-expiry "$title" "$body"; rm -f "$body"
+    /usr/libexec/gantry/alert open "$key" "$title" "$body"; rm -f "$body"
   else
-    /usr/libexec/gantry/alert resolve token-expiry "$title" "Renewed: the alert token now expires $expires."
+    /usr/libexec/gantry/alert resolve "$key" "$title" "Renewed: the $name now expires $expires."
+  fi
+}
+
+expiry_alert token-expiry "alert token" "$(expiry "$GH_HEADERS")" \
+  "repo \`$REPO\` only; Issues, Variables and Actions read/write" "$(cfg alerts token_file)"
+
+# launch's token for private experiment repos (D48), if there is one. It
+# fails quietly when it expires: private syncs just stop. The header comes
+# with any call the token makes; reading the (public) OS repo is the call
+# pins-check makes for BOT_TOKEN, and needs no extra permission.
+repo_token=$(cfg launch repo_token_file)
+if [ -n "$repo_token" ]; then
+  if [ -r "$repo_token" ]; then
+    hdr=$(mktemp)
+    printf 'header = "Authorization: Bearer %s"\n' "$(tr -d '\n' < "$repo_token")" |
+      curl -sS -K - -o /dev/null -D "$hdr" --max-time 30 -H 'Accept: application/vnd.github+json' \
+        "https://api.github.com/repos/$REPO" 2>/dev/null || true
+    expiry_alert repo-token-expiry "launch repo token" "$(expiry "$hdr")" \
+      "Contents read-only on the private experiment repos" "$repo_token"
+    rm -f "$hdr"
+  else
+    echo "heartbeat: launch repo token: $repo_token isn't readable (secrets-check reports it)"
   fi
 fi
 

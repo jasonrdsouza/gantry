@@ -1,5 +1,6 @@
 # Reminders for what ages without anything failing (D70): BOT_TOKEN's
-# expiry, and the two pins no bot moves (cosign, bootc-image-builder).
+# expiry, and the three pins no bot moves (cosign, bootc-image-builder,
+# gitleaks).
 # Weekly: opens one `reminder` issue per thing needing a person, closes it
 # once that's done. Everything else pinned already moves on its own: action
 # SHAs and Go modules (Dependabot), Go and Node (toolchain-bump.yml), Fedora
@@ -12,7 +13,7 @@ on:
     - cron: "41 11 * * 1" # Mondays, ~06:41 America/New_York
   workflow_dispatch:
   pull_request:
-    paths: [.github/workflows/pins-check.yml, scripts/ci/pins-check.sh]
+    paths: [.github/workflows/pins-check.yml, scripts/ci/pins-check.sh, .github/workflows/build.yml]
 
 permissions: {}
 
