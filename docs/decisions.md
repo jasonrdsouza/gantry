@@ -2438,3 +2438,33 @@ built-ins run.
   folder (because another merge landed first) is expected. Jason chose
   to keep that rather than look up the commit that last changed the
   folder.
+
+### D92. CI fails on an action that isn't pinned to a commit SHA
+
+Every `uses:` in the workflows was already pinned to a full commit SHA
+with the version in a comment (`actions/checkout@3d3c42e… # v7.0.1`),
+and Dependabot moves the pins weekly (D68). Nothing checked that it
+stays that way. A tag (`@v4`) or branch (`@main`) can be moved by the
+action's owner, or by whoever takes over their account, to code that
+then runs with this repo's tokens. That's how the March 2025
+tj-actions/changed-files compromise spread. A new workflow, or a hand
+edit written the usual way, would quietly undo the pinning.
+
+`scripts/ci/actions-pinned.sh` runs in the build job, beside shellcheck
+and the site checks, on every PR and push. It fails, with an error
+annotation on the line, on any `uses:` that isn't one of these:
+
+- `owner/repo[/path]@<40-hex SHA>`, an action or a reusable workflow;
+- `./path`, an action in this repo;
+- `docker://image@sha256:<64-hex digest>`.
+
+It's a grep and a sed, not a new tool: actionlint and zizmor do this and
+much more, but would be a dependency to pin and update for one rule
+(tenets 1, 2 and 8). It's mechanism over good intentions (tenet 9): the
+rule is enforced by the build rather than remembered in review.
+
+Tested on the repo's eight workflows (all pass) and on a file of
+deliberately bad cases: a tag, a branch, a short SHA, a docker tag and a
+missing ref each fail; a reusable workflow, a quoted pin, a local action,
+a docker digest and a non-list `uses:` key pass; and text containing
+"uses:" inside a string is ignored.
