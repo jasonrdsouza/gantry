@@ -187,7 +187,7 @@ ssh -t dsouza-lab 'sudo sh -c "umask 077; cat > /etc/gantry/secrets/<file>"'
 | `caddy.env` | `PRIVATE_AUTH_HASH='<bcrypt>'` from `caddy hash-password`: the private experiments' basic-auth password | Caddy |
 | `alert-token` | Fine-grained GitHub token, this repo only: Issues, Variables, Actions read/write. Expires 2027-03-03; the heartbeat opens an issue 30 days before. | gantry-alert@, gantry-recover@, heartbeat, alert-flush |
 | `gcs-backup.json` | Key for the `gantry-backup` service account: create objects in the backup bucket, nothing else. No expiry; to rotate or revoke, see `install/secrets.example` | gantry-backup.service |
-| `launch-repo-token` | Fine-grained token, Contents read-only on private experiment repos | launch-sync's git |
+| `launch-repo-token` | Fine-grained token, Contents read-only on private experiment repos | launch-sync's git; gantry-heartbeat, for its expiry date |
 | `<experiment>/<secret>` | Whatever an experiment's `secrets` lists | that experiment |
 
 Outside the box: `BOT_TOKEN` (an Actions secret: Contents and Pull

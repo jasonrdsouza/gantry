@@ -434,7 +434,7 @@ Five workflows, plus the manual `signature-test.yml` (D41). Scheduled runs fail 
 ### build.yml
 
 - **Triggers:** push to `main`, pull requests (build and test only, no push), a daily schedule, and manual dispatch.
-- **Steps:** gitleaks → build with `FEDORA_MAJOR` and `IMAGE_VERSION` args → lint and image checks (State and secrets) → smoke test (run the image as a container; check `os-release` and that key packages are present) → push → sign by digest with cosign. amd64 only, since every host (GCP now, an x86 mini PC later) is amd64.
+- **Steps:** gitleaks → build with `FEDORA_MAJOR` and `IMAGE_VERSION` args → lint and image checks (State and secrets) → smoke test (run the image as a container; check `os-release` and that key packages are present) → the repo's Go experiments' tests, run in the built image with its Go (D94) → push → sign by digest with cosign. amd64 only, since every host (GCP now, an x86 mini PC later) is amd64.
 - **Tags:** three per build, pushed from `main` only. `stable` is what the host tracks, so moving it is what triggers an update. `<major>` (e.g. `43`) follows the newest build for that Fedora version and stays put after a major bump, as the escape hatch (`bootc switch gantry:43`). `sha-<short>` never moves and ties the image to its commit. Everyday rollback uses `bootc rollback`, not tags; dates live in the image's version label.
 - **Permissions:** `contents: read`, `packages: write`. Use `GITHUB_TOKEN`, not a personal access token, to push; signing uses the `COSIGN_PRIVATE_KEY` secret (D40).
 - **Don't reboot the box for nothing.** Rebuilds aren't byte-reproducible, so a daily push would make a new digest and a daily reboot even when nothing changed. After building, compute a fingerprint: the sorted `rpm -qa` list from the built image, plus a hash of the image's inputs from the repo (`Containerfile`, `files/`, and `host.toml` with its `[[experiment]]` entries removed). Store it as an image label. Before pushing, read the label on the current `:stable` with `skopeo inspect`; if it matches, skip the push and the job still succeeds. Excluding `[[experiment]]` matters: `launch-sync` reads those from git, so adding an experiment must never rebuild the image or reboot the box.
@@ -453,11 +453,11 @@ Five workflows, plus the manual `signature-test.yml` (D41). Scheduled runs fail 
 ### Dependabot
 
 - Weekly PRs for the GitHub Actions the workflows pin by SHA and for the Go modules in this repo, reviewed and merged by hand (D68).
-- Every `uses:` in the workflows is pinned to a full commit SHA, with its version in a comment. The build fails on one that isn't, so the pinning can't slip (`scripts/ci/actions-pinned.sh`, D92).
+- Every `uses:` in the workflows is pinned to a full commit SHA, with its version in a comment, and every third-party container image CI runs is pinned by digest. The build fails on one that isn't, so the pinning can't slip (`scripts/ci/workflow-pins.sh`, D92, D96).
 
 ### pins-check.yml
 
-- Weekly reminders for what ages without anything failing (D70): one issue 30 days before `BOT_TOKEN` expires, and one when cosign or bootc-image-builder, the two pins no bot moves, has a newer upstream release. Each closes itself once it's dealt with.
+- Weekly reminders for what ages without anything failing (D70): one issue 30 days before `BOT_TOKEN` expires, and one when cosign, bootc-image-builder or gitleaks, the three pins no bot moves, has a newer upstream release (gitleaks, D95). Each closes itself once it's dealt with.
 
 ### heartbeat-check.yml
 
@@ -491,7 +491,7 @@ Every failure becomes a GitHub issue on the OS repo that closes itself on recove
 - **Deduplication:** issue titles are stable, e.g. `[<hostname>] launch@weather-viz failed`, and carry an `alert` label. If a matching issue is open, a repeat failure adds a comment instead, at most one per unit per hour, so a crash loop can't flood the inbox.
 - **Auto-close:** a matching `OnSuccess=` hook closes the open issue with a "recovered" comment the next time the unit succeeds. Open `alert` issues always reflect what is broken right now.
 - **Offline queue:** if the API is unreachable, alerts queue under `/var/lib/<slug>/alerts/` and send, oldest first, when it's back.
-- **Heartbeat:** a daily timer updates a repo variable (`HEARTBEAT`) with the current time and the booted image digest. A scheduled `heartbeat-check.yml` workflow opens an issue if it's more than 26 hours old. This covers what the box can't report itself: dead hardware, a power outage, or an update that never booted. The same daily heartbeat also keeps GitHub's schedules alive: in a public repo, GitHub disables scheduled workflows after 60 days without repository activity, and variable updates don't count. So the heartbeat lists the repo's workflows and re-enables any disabled one (`disabled_inactivity` or `disabled_manually`) through the API. It leaves other states alone, such as `deleted`, which GitHub keeps listing for a workflow file that's gone (D93). The box's systemd timer runs outside GitHub's scheduler, so the daily build, version checks and heartbeat check can't all go silent together.
+- **Heartbeat:** a daily timer updates a repo variable (`HEARTBEAT`) with the current time and the booted image digest. A scheduled `heartbeat-check.yml` workflow opens an issue if it's more than 26 hours old. This covers what the box can't report itself: dead hardware, a power outage, or an update that never booted. The same daily heartbeat also keeps GitHub's schedules alive: in a public repo, GitHub disables scheduled workflows after 60 days without repository activity, and variable updates don't count. So the heartbeat lists the repo's workflows and re-enables any disabled one (`disabled_inactivity` or `disabled_manually`) through the API. It leaves other states alone, such as `deleted`, which GitHub keeps listing for a workflow file that's gone (D93). The box's systemd timer runs outside GitHub's scheduler, so the daily build, version checks and heartbeat check can't all go silent together. The heartbeat also opens an issue 30 days before a GitHub token on the box expires (the alert token, and `repo_token_file` when set), and closes it once the token is renewed (D95).
 
 ### Logging
 

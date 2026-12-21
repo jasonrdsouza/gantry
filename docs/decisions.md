@@ -2450,7 +2450,7 @@ then runs with this repo's tokens. That's how the March 2025
 tj-actions/changed-files compromise spread. A new workflow, or a hand
 edit written the usual way, would quietly undo the pinning.
 
-`scripts/ci/actions-pinned.sh` runs in the build job, beside shellcheck
+`scripts/ci/actions-pinned.sh` (now `workflow-pins.sh`, D96) runs in the build job, beside shellcheck
 and the site checks, on every PR and push. It fails, with an error
 annotation on the line, on any `uses:` that isn't one of these:
 
@@ -2507,3 +2507,100 @@ against the code and the box; all five were real.
   disable is how acceptance criterion 23 shows the re-enable path working.
   The filter was tested against a sample API response: inactivity and
   manual are re-enabled; active, deleted and disabled_fork are left alone.
+
+### D94. CI runs the repo's Go experiments' tests, in the built image
+
+Another finding from the outside review (D93). `experiments/status` has
+tests (the page, its charts, its brand copies), but nothing in CI ran
+them: the image's build tests only `launch/`, and the experiment's
+`launch.toml` build on the box only compiles. Even the Dependabot PRs
+that bump its modules ran no tests of it.
+
+`scripts/ci/experiment-tests.sh` runs `go vet` and `go test` for every
+`experiments/*/go.mod`, in the build job, right after the smoke test. It
+runs them inside the image just built, with the repo mounted read-only,
+so they use exactly the Go the box builds experiments with, with no
+setup-go action to pin and no second Go version to keep in step. A new
+Go experiment is covered without editing anything. The Containerfile
+doesn't change, so neither does the image's fingerprint, and a
+status-only change still doesn't reboot the box.
+
+### D95. The repo token's expiry is watched; gitleaks is pinned by digest
+
+Two more findings from the outside review (D93), bundled with D94.
+
+**`launch-repo-token` expiry.** The box holds three GitHub tokens with
+an expiry date. The heartbeat watched the alert token, and pins-check
+watched `BOT_TOKEN`, each opening an issue 30 days ahead (D70). Nothing
+watched `[launch] repo_token_file`, which lets launch-sync read private
+experiment repos (D48). When it expired, private syncs would just stop.
+- The heartbeat now checks it too, whenever host.toml sets the file. It
+  reads the token's expiry from the header GitHub sends with any call
+  the token makes, using the call pins-check already makes for
+  `BOT_TOKEN`: reading the public OS repo, which needs no extra
+  permission.
+- Its issue, "[<host>] launch repo token expires soon", works exactly
+  like the alert token's, through the same helper: it opens at 30 days,
+  closes once the token is renewed, and does nothing when there's no
+  header.
+- The heartbeat already runs daily as root, so this is the smallest
+  change. A posture check would have repeated the issue machinery the
+  heartbeat already has.
+- `secrets.example` and the README's secrets table name the heartbeat as
+  a reader.
+- Tested on the box with stub headers and a stub alert tool: 20 days
+  left opens the issue, 200 days resolves it, and no header leaves it
+  alone. The first real read happens at the heartbeat after this ships.
+
+**gitleaks by digest.** `build.yml` ran gitleaks as
+`ghcr.io/gitleaks/gitleaks:v8.30.1`, a tag that could be moved. It runs
+over the whole repo on every PR and push, and no bot tracks it, because
+Dependabot doesn't read image names in workflow `env`.
+- It's now pinned as `:v8.30.1@sha256:c00b6bd0…`, the tag's digest on
+  2026-12-21; v8.30.1 is still the latest release. With both, the
+  digest decides what runs, and the tag documents what it is.
+- pins-check gains a third pin, beside cosign and bootc-image-builder:
+  a reminder when gitleaks has a newer release, closed once the pin
+  catches up. A `GITLEAKS_IMAGE` line not in `<image>:<vX.Y.Z>@sha256:`
+  form fails the run.
+- pins-check's PR dry run now also runs on changes to `build.yml`, so a
+  malformed line is caught before merge.
+
+### D96. The pin lint covers container images too
+
+D92's lint checked only `uses:` lines, so it missed the gitleaks image
+D95 pinned. That image is run with `docker run "$GITLEAKS_IMAGE"`, and
+its name was a tag in `env:`. Container images are the same risk as
+actions: a moved tag runs someone else's code over the whole repo. D92
+named actions only and didn't ask what else the workflows pull in.
+
+`scripts/ci/actions-pinned.sh` is renamed `workflow-pins.sh` and also
+checks container images. It fails the build on:
+
+- a workflow value that is, in full, an image reference without
+  `@sha256:<digest>`: `env:` entries such as `GITLEAKS_IMAGE` and `BIB`,
+  and `image:` under `container:` or `services:`;
+- a literal image without a digest in a `docker` or `podman` `run` or
+  `pull`, in a workflow or in `scripts/ci/`. A `$variable` is checked
+  where it's set.
+
+Exempt:
+
+- **gantry's own image** (`ghcr.io/jasonrdsouza/…`). Its tags are the
+  point (`:stable` is what the box follows), and the box and CI verify
+  its signature (D40).
+- **The Containerfile's Fedora base.** Its tag is followed on purpose,
+  so the daily build picks up Fedora's updates. The lint reads workflows
+  and CI scripts, not the Containerfile.
+
+Text that merely mentions an image, such as an issue body or an `echo`,
+isn't a value or a run, so it isn't flagged.
+
+Tested on the repo (20 files pass) and on fixtures. These fail: a tag in
+`env:`, a quoted tag, `container.image`, `podman run` with a tag, and a
+`docker run` in a script. These pass: a digest with or without a tag
+and with a trailing comment, gantry's own image with and without a tag,
+`docker run "$VAR"`, `podman pull` of gantry's image, a URL, text in an
+`echo`, a comment, and `skopeo inspect`. Run on `build.yml` as it was on
+main, it flags the old gitleaks line.
+
