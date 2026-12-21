@@ -36,8 +36,10 @@ and `GET /inventory.json` return `report.json` and `inventory.json` from
 since the report carries each finding's first-seen date.
 5. **Experiments:** health, access, deployed commit and when, restarts,
    memory against its limit, and the problem with the command to run.
-6. **Activity:** deploys, rollbacks, failed builds, removals, boots and
-   image updates, newest first.
+6. **Activity:** newest first. The box's own events (boots, image
+   updates, and each built-in's runs, linked to its log) carry the
+   gantry mark. An experiment's (deploys, rollbacks, failed builds,
+   removals) carry its name, with the commit linked to GitHub (D91).
 
 The judgement (thresholds, what counts as a problem) is in `view()` in
 `main.go`, which the tests cover; `page.html` is layout only.

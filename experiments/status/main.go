@@ -139,10 +139,13 @@ type Alert struct {
 }
 
 type Event struct {
-	Time time.Time `json:"time"`
-	Kind string    `json:"kind"`
-	Name string    `json:"name"`
-	Text string    `json:"text"`
+	Time      time.Time `json:"time"`
+	Kind      string    `json:"kind"`
+	Name      string    `json:"name"` // the experiment; empty for the box's own
+	Text      string    `json:"text"`
+	Commit    string    `json:"commit"` // as it appears in Text
+	CommitURL string    `json:"commit_url"`
+	Unit      string    `json:"unit"` // a built-in's run
 }
 
 // Levels, worst last. They're also the CSS classes that color things.
@@ -197,9 +200,16 @@ type ExpView struct {
 	Alert  *Alert // its open issue, if any
 }
 
+// EventView is one line of the activity feed: the box's own events (a
+// boot, an update, a built-in's run) carry the gantry mark, an
+// experiment's its name. Text is split around the commit it names, so
+// the commit can link to GitHub; a built-in's run links to its log.
 type EventView struct {
 	Event
-	Level string // the dot's color
+	Level         string // the marker's color
+	Linked        bool   // Commit is in Text and links to GitHub
+	Before, After string // Text either side of Commit; Before is all of it when not Linked
+	Log           string
 }
 
 // View is everything page.html shows.
@@ -375,10 +385,19 @@ func view(st Status, err error, now time.Time) View {
 			lv = Bad
 		case "rollback":
 			lv = Warn
-		case "boot", "update", "removed":
+		case "boot", "update", "removed", "ran":
 			lv = ""
+		case "run-failed":
+			lv = Bad
 		}
-		v.Activity = append(v.Activity, EventView{e, lv})
+		ev := EventView{Event: e, Level: lv, Before: e.Text}
+		if b, a, ok := strings.Cut(e.Text, e.Commit); ok && e.Commit != "" && e.CommitURL != "" {
+			ev.Linked, ev.Before, ev.After = true, b, a
+		}
+		if e.Unit != "" {
+			ev.Log = logsLink(st.LogsURL, e.Unit)
+		}
+		v.Activity = append(v.Activity, ev)
 	}
 
 	v.Verdict = verdict(v.Problems)

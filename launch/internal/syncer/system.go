@@ -33,6 +33,9 @@ type System interface {
 	Bootc() (status.Bootc, bool)
 	// ActiveSince is when the unit last became active (zero if unknown).
 	ActiveSince(unit string) time.Time
+	// LastRun is a oneshot service's last run in this boot; ok is false
+	// if it hasn't run since boot.
+	LastRun(unit string) (r status.Run, ok bool)
 	Restorecon(path string) error
 	// Alert runs /usr/libexec/gantry/alert with these arguments.
 	Alert(args ...string) error
@@ -214,6 +217,42 @@ func (Host) ActiveSince(unit string) time.Time {
 		return time.Time{}
 	}
 	return time.Unix(sec, 0)
+}
+
+func (Host) LastRun(unit string) (status.Run, bool) {
+	out, err := exec.Command("systemctl", "show", "--timestamp=unix",
+		"-p", "ActiveState,Result,InactiveExitTimestamp,StateChangeTimestamp", unit).Output()
+	if err != nil {
+		return status.Run{}, false
+	}
+	return parseRun(string(out))
+}
+
+// parseRun reads a oneshot service's last run from `systemctl show`: it
+// started when it left inactive (InactiveExitTimestamp) and, once it's
+// inactive or failed again, ended at its last state change.
+func parseRun(out string) (status.Run, bool) {
+	kv := map[string]string{}
+	for _, l := range strings.Split(out, "\n") {
+		if k, v, ok := strings.Cut(l, "="); ok {
+			kv[k] = v
+		}
+	}
+	unix := func(v string) time.Time {
+		sec, err := strconv.ParseInt(strings.TrimPrefix(v, "@"), 10, 64)
+		if err != nil || sec == 0 {
+			return time.Time{}
+		}
+		return time.Unix(sec, 0)
+	}
+	r := status.Run{Start: unix(kv["InactiveExitTimestamp"]), Result: kv["Result"]}
+	if r.Start.IsZero() {
+		return status.Run{}, false
+	}
+	if st := kv["ActiveState"]; st == "inactive" || st == "failed" {
+		r.End = unix(kv["StateChangeTimestamp"])
+	}
+	return r, true
 }
 
 func (Host) Restorecon(path string) error {

@@ -28,6 +28,8 @@ type fakeSys struct {
 	// it minus age, so tests choose how long units seem to have run.
 	since map[string]time.Time
 	age   time.Duration
+	// runs is each built-in's last run, for LastRun.
+	runs map[string]status.Run
 }
 
 func (f *fakeSys) Build(b BuildSpec) error {
@@ -72,6 +74,10 @@ func (f *fakeSys) Unit(unit string) status.UnitInfo {
 		return status.UnitInfo{State: "active", Memory: 42 << 20, MemoryMax: 512 << 20, Restarts: 1, Since: f.ActiveSince(unit)}
 	}
 	return status.UnitInfo{State: "inactive"}
+}
+func (f *fakeSys) LastRun(unit string) (status.Run, bool) {
+	r, ok := f.runs[unit]
+	return r, ok
 }
 func (f *fakeSys) Disk(string) (uint64, uint64, bool) { return 100 << 30, 31 << 30, true }
 func (f *fakeSys) Bootc() (status.Bootc, bool) {
@@ -527,8 +533,9 @@ func TestActivity(t *testing.T) {
 	if got := strings.Join(e.kinds(), ","); got != "deploy hello,boot " {
 		t.Fatalf("first sync: %s", got)
 	}
-	if ev := e.status().Activity[0]; !strings.HasPrefix(ev.Text, "deployed ") || len(ev.Text) != len("deployed ")+7 {
-		t.Errorf("deploy text names the commit: %q", ev.Text)
+	if ev := e.status().Activity[0]; ev.Text != "deployed "+ev.Commit || len(ev.Commit) != 7 ||
+		!strings.HasPrefix(ev.CommitURL, "https://github.com/example/moonshots/commit/"+ev.Commit) {
+		t.Errorf("deploy names and links its commit: %+v", ev)
 	}
 	// A quiet sync in the same boot adds nothing.
 	e.sync()
@@ -569,6 +576,77 @@ func TestActivity(t *testing.T) {
 	json.Unmarshal(b, &feed)
 	if len(feed) != ActivityKeep || len(e.status().Activity) != ActivityShow {
 		t.Errorf("kept %d (want %d), showing %d (want %d)", len(feed), ActivityKeep, len(e.status().Activity), ActivityShow)
+	}
+}
+
+// Every service the image ships is either shown in the activity feed or
+// left out with a reason (D91), so a new built-in can't be forgotten.
+func TestEveryServiceIsClassified(t *testing.T) {
+	units, err := filepath.Glob("../../../files/usr/lib/systemd/system/*.service")
+	if err != nil || len(units) == 0 {
+		t.Fatalf("no services found: %v", err)
+	}
+	shown := map[string]bool{}
+	for _, b := range Builtins {
+		shown[b.Unit] = true
+		if _, left := LeftOut[b.Unit]; left {
+			t.Errorf("%s is both shown and left out", b.Unit)
+		}
+	}
+	inImage := map[string]bool{}
+	for _, u := range units {
+		name := filepath.Base(u)
+		inImage[name] = true
+		if _, left := LeftOut[name]; !shown[name] && !left {
+			t.Errorf("%s is new: add it to Builtins in activity.go if a run of it is news in itself, "+
+				"or to LeftOut with the reason if it would flood the feed or its work already shows elsewhere (D91)", name)
+		}
+	}
+	for name := range LeftOut {
+		if !inImage[name] {
+			t.Errorf("LeftOut lists %s, which the image no longer has", name)
+		}
+	}
+	for _, b := range Builtins {
+		if strings.HasPrefix(b.Unit, "gantry-") && !inImage[b.Unit] {
+			t.Errorf("Builtins lists %s, which the image no longer has", b.Unit)
+		}
+	}
+}
+
+// Built-ins' runs join the feed once each, in time order, failures marked.
+func TestActivityBuiltinRuns(t *testing.T) {
+	e := setup(t)
+	at := func(m int) time.Time { return time.Date(2026, 12, 21, 3, m, 0, 0, time.UTC) }
+	e.sys.runs = map[string]status.Run{
+		"gantry-backup.service":      {Start: at(0), End: at(2), Result: "success"},
+		"gantry-posture.service":     {Start: at(5), End: at(6), Result: "exit-code"},
+		"gantry-heartbeat.service":   {Start: at(7)}, // still running
+		"gantry-alert-flush.service": {Start: at(1), End: at(1), Result: "success"},
+	}
+	e.sync()
+	var runs []status.Event
+	for _, ev := range e.status().Activity {
+		if ev.Unit != "" {
+			runs = append(runs, ev)
+		}
+	}
+	if len(runs) != 2 ||
+		runs[0].Kind != "run-failed" || runs[0].Text != "posture check failed after 1m0s (exit-code)" || !runs[0].Time.Equal(at(6)) ||
+		runs[1].Kind != "ran" || runs[1].Text != "backup ran in 2m0s" || runs[1].Unit != "gantry-backup.service" {
+		t.Fatalf("runs: %+v", runs)
+	}
+	// The same runs aren't recorded again; the heartbeat is once it ends.
+	e.sys.runs["gantry-heartbeat.service"] = status.Run{Start: at(7), End: at(8), Result: "success"}
+	e.sync()
+	runs = nil
+	for _, ev := range e.status().Activity {
+		if ev.Unit != "" {
+			runs = append(runs, ev)
+		}
+	}
+	if len(runs) != 3 || runs[0].Text != "heartbeat ran in 1m0s" {
+		t.Errorf("second sync: %+v", runs)
 	}
 }
 

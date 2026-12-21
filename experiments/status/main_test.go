@@ -159,6 +159,27 @@ func TestLogLinks(t *testing.T) {
 	}
 }
 
+// The feed marks the box's events apart from experiments', links commits
+// it was given links for, and links each built-in's run to its log.
+func TestActivityFeed(t *testing.T) {
+	page := render(t, "testdata/status.json")
+	for _, want := range []string{
+		`<span class="ev-name">status</span> deployed <a class="mono" href="https://github.com/jasonrdsouza/gantry/commit/e110876aaaabbbbccccddddeeeeffff000011112">e110876</a>`,
+		`build of <a class="mono" href="https://github.com/jasonrdsouza/moonshots/commit/0a1b2c3d4e5f60718293a4b5c6d7e8f901234567">0a1b2c3</a> failed`,
+		`<li class="ev-box bad"><span class="ev-mark"><svg class="mark bad"`,
+		`<a class="ev-log" href="https://logs.lab.dsouza.io/?unit=gantry-backup.service">backup failed after 41s (exit-code)</a>`,
+		`<span class="ev-name">weather</span> deployed 9f8e7d6</span>`, // older events, without a link
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %s", want)
+		}
+	}
+	v := view(load(t, "testdata/status.json"), nil, sampleNow)
+	if n := strings.Count(page, `class="ev-box `); n != 6 || len(v.Activity) != 11 {
+		t.Errorf("%d box events of %d", n, len(v.Activity))
+	}
+}
+
 func TestPageWithoutFile(t *testing.T) {
 	if page := render(t, "testdata/missing.json"); !strings.Contains(page, "No status yet") {
 		t.Error("missing file not explained")
