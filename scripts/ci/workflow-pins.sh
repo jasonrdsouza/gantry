@@ -54,7 +54,7 @@ for f in "$@"; do
       while IFS=: read -r line ref; do
         [[ $ref == "$own"* || $ref == *@sha256:* ]] && continue
         flag "$f" "$line" "container image not pinned by digest: $ref (use image:tag@sha256:<digest>, see D96)"
-      done < <(grep -nE "^[[:space:]]*(-[[:space:]]+)?[A-Za-z_][A-Za-z0-9_-]*:[[:space:]]+[\"']?$img[\"']?[[:space:]]*(#.*)?\$" "$f" |
+      done < <(grep -nE "^[[:space:]]*(-[[:space:]]+)?[A-Za-z_][A-Za-z0-9_-]*:[[:space:]]+[\"']?${img}[\"']?[[:space:]]*(#.*)?\$" "$f" |
         grep -vE '^[0-9]+:[[:space:]]*(-[[:space:]]+)?uses:' |
         sed -E "s/^([0-9]+):[^:]*:[[:space:]]+[\"']?([^\"'[:space:]#]+).*/\1:\2/")
       ;;
