@@ -2468,3 +2468,21 @@ deliberately bad cases: a tag, a branch, a short SHA, a docker tag and a
 missing ref each fail; a reusable workflow, a quoted pin, a local action,
 a docker digest and a non-list `uses:` key pass; and text containing
 "uses:" inside a string is ignored.
+
+### D94. CI runs the repo's Go experiments' tests, in the built image
+
+Another finding from the outside review (D93). `experiments/status` has
+tests (the page, its charts, its brand copies), but nothing in CI ran
+them: the image's build tests only `launch/`, and the experiment's
+`launch.toml` build on the box only compiles. Even the Dependabot PRs
+that bump its modules ran no tests of it.
+
+`scripts/ci/experiment-tests.sh` runs `go vet` and `go test` for every
+`experiments/*/go.mod`, in the build job, right after the smoke test. It
+runs them inside the image just built, with the repo mounted read-only,
+so they use exactly the Go the box builds experiments with, with no
+setup-go action to pin and no second Go version to keep in step. A new
+Go experiment is covered without editing anything. The Containerfile
+doesn't change, so neither does the image's fingerprint, and a
+status-only change still doesn't reboot the box.
+

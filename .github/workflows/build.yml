@@ -111,6 +111,9 @@ jobs:
       - name: Smoke test
         run: scripts/ci/smoke-test.sh localhost/gantry:build
 
+      - name: Experiment tests (the image's Go)
+        run: scripts/ci/experiment-tests.sh localhost/gantry:build
+
       - name: Fingerprint and label
         id: fp
         run: |
