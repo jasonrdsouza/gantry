@@ -80,7 +80,6 @@ type Status struct {
 		DiskTotal       uint64     `json:"disk_total"`
 		DiskUsed        uint64     `json:"disk_used"`
 		ImageBuilt      time.Time  `json:"image_built"`
-		ImageMaxAgeDays int        `json:"image_max_age_days"`
 		Staged          string     `json:"staged"`
 		Rollback        string     `json:"rollback"`
 	} `json:"host"`
@@ -212,6 +211,23 @@ type EventView struct {
 	Log           string
 }
 
+// why is what an experiment that isn't OK shows in the problem list: its
+// own problem, else a state that isn't healthy (down, failed, not
+// deployed), else its memory, else its open alert.
+func (ev ExpView) why() string {
+	switch {
+	case ev.Problem != "":
+		return ev.Problem
+	case ev.Status != "healthy" && ev.Status != "static":
+		return ev.Status
+	case ev.Mem != nil && ev.Mem.Level != OK:
+		return fmt.Sprintf("memory %d%% of its limit", ev.Mem.Pct)
+	case ev.Alert != nil:
+		return "open alert: " + ev.Alert.Key
+	}
+	return ev.Status
+}
+
 // View is everything page.html shows.
 type View struct {
 	S           Status
@@ -222,7 +238,6 @@ type View struct {
 	Problems    []Problem
 	Meters      []Meter
 	ImageAge    string
-	ImageLevel  string
 	Experiments []ExpView
 	Alerts      []Alert
 	Activity    []EventView
@@ -312,13 +327,12 @@ func view(st Status, err error, now time.Time) View {
 			v.add(m.Level, "host", "disk %d%% full", m.Pct)
 		}
 	}
-	v.ImageLevel = OK
+	// The image's age is shown, not judged: builds skip unchanged
+	// images, so an old image can be the right one. An update the box
+	// isn't applying is gantry-update-check's alert, which shows below
+	// like any other (D35).
 	if !h.ImageBuilt.IsZero() {
 		v.ImageAge = ago(now, h.ImageBuilt)
-		if h.ImageMaxAgeDays > 0 && now.Sub(h.ImageBuilt) > time.Duration(h.ImageMaxAgeDays)*24*time.Hour {
-			v.ImageLevel = Bad
-			v.add(Bad, "host", "image is %s old (limit %d days)", v.ImageAge, h.ImageMaxAgeDays)
-		}
 	}
 
 	// History graphs on the meters, and the Network card (D73).
@@ -357,14 +371,7 @@ func view(st Status, err error, now time.Time) View {
 			ev.Level = worse(ev.Level, m.Level)
 		}
 		if ev.Level != OK {
-			why := e.Problem
-			if why == "" {
-				why = ev.Status
-			}
-			if why == "" && ev.Mem != nil {
-				why = fmt.Sprintf("memory %d%% of its limit", ev.Mem.Pct)
-			}
-			v.add(ev.Level, "exp-"+e.Name, "%s: %s", e.Name, firstLine(why))
+			v.add(ev.Level, "exp-"+e.Name, "%s: %s", e.Name, firstLine(ev.why()))
 		}
 		v.Experiments = append(v.Experiments, ev)
 	}

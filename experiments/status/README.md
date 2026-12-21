@@ -44,8 +44,10 @@ since the report carries each finding's first-seen date.
 The judgement (thresholds, what counts as a problem) is in `view()` in
 `main.go`, which the tests cover; `page.html` is layout only.
 Thresholds: disk and memory warn at 80% and are problems at 90%; load
-warns at 1 per CPU and is a problem at 2; the image is a problem past
-`max_image_age_days`; the page warns when the file is over 3 minutes old.
+warns at 1 per CPU and is a problem at 2; the page warns when the file
+is over 3 minutes old. The image's age is shown but never judged: builds
+skip unchanged images, so an old image can be the right one, and an
+update the box isn't applying is `gantry-update-check`'s alert (D35, D93).
 
 ## Running it locally
 

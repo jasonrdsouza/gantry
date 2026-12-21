@@ -848,14 +848,17 @@ func exists(p string) bool {
 }
 
 // mustTree is the experiment folder's tree at r's commit, or "".
-// repoOf is an experiment's repo in host.toml; empty if it isn't there.
-func (s *Syncer) repoOf(name string) string {
-	for _, e := range s.Host.Experiments {
-		if e.Name == name {
-			return e.Repo
-		}
+// sourceRepo is the repo part of an experiment's source
+// (github.com/owner/repo[/path][@branch]), for a GitHub commit link; empty
+// for repos hosted elsewhere. launch rollback has only the saved source to
+// go on: the image's host.toml carries no experiments.
+func sourceRepo(source string) string {
+	source, _, _ = strings.Cut(source, "@")
+	parts := strings.SplitN(source, "/", 4)
+	if len(parts) < 3 || parts[0] != "github.com" {
+		return ""
 	}
-	return ""
+	return strings.Join(parts[:3], "/")
 }
 
 func mustTree(s *Syncer, r *running) string {
@@ -903,7 +906,7 @@ func (s *Syncer) Rollback(name string, clear bool) (string, error) {
 	// Drop the release we're leaving from history, so a second rollback
 	// steps further back instead of toggling.
 	state.History = append(state.History[:i:i], state.History[i+1:]...)
-	s.commitEvent("rollback", name, s.repoOf(name), commit, "rolled back to %.7s by launch rollback", commit)
+	s.commitEvent("rollback", name, sourceRepo(state.Source), commit, "rolled back to %.7s by launch rollback", commit)
 	s.saveActivity(st)
 	return fmt.Sprintf("pinned to %s (commit %.12s) until %s changes", prev, commit, state.Source), st.save(name, state)
 }

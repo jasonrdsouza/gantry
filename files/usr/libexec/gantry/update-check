@@ -24,8 +24,10 @@ booted=$(jq -r '.status.booted.image.imageDigest' <<< "$st")
 if [ "$transport" != registry ]; then
   want=$(cfg updates image)
   echo "update-check: booted from a local build ($transport:$ref), not $want."
-  echo "update-check: fine while testing; when done: sudo bootc switch $want && sudo systemctl reboot,"
-  echo "update-check: then clean up: sudo podman image rm localhost/gantry:dev; sudo podman system prune -f; rm -rf /var/tmp/gantry-src"
+  # Back to the registry image with signatures enforced, as the README
+  # says; without the flag, the drift check flags the deployment.
+  echo "update-check: fine while testing; when done: sudo bootc switch --enforce-container-sigpolicy $want && sudo systemctl reboot,"
+  echo "update-check: then clean up: sudo podman image rm localhost/gantry:dev; sudo podman system prune -af; rm -rf /var/tmp/gantry-src"
   exit 1
 fi
 

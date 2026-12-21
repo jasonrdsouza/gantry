@@ -82,7 +82,6 @@ func (s *Syncer) writeStatus(run []*running, exps []*exp, ports map[string]int, 
 	if syncErr != nil {
 		st.Sync.Error = syncErr.Error()
 	}
-	st.Host.ImageMaxAgeDays = s.Host.Updates.MaxImageAgeDays
 	feed := s.saveActivity(store{s.StateDir()})
 	st.Activity = feed[:min(len(feed), ActivityShow)]
 	listed := map[string]bool{}
