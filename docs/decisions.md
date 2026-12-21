@@ -2450,7 +2450,7 @@ then runs with this repo's tokens. That's how the March 2025
 tj-actions/changed-files compromise spread. A new workflow, or a hand
 edit written the usual way, would quietly undo the pinning.
 
-`scripts/ci/actions-pinned.sh` runs in the build job, beside shellcheck
+`scripts/ci/actions-pinned.sh` (now `workflow-pins.sh`, D96) runs in the build job, beside shellcheck
 and the site checks, on every PR and push. It fails, with an error
 annotation on the line, on any `uses:` that isn't one of these:
 
@@ -2565,4 +2565,42 @@ Dependabot doesn't read image names in workflow `env`.
   form fails the run.
 - pins-check's PR dry run now also runs on changes to `build.yml`, so a
   malformed line is caught before merge.
+
+### D96. The pin lint covers container images too
+
+D92's lint checked only `uses:` lines, so it missed the gitleaks image
+D95 pinned. That image is run with `docker run "$GITLEAKS_IMAGE"`, and
+its name was a tag in `env:`. Container images are the same risk as
+actions: a moved tag runs someone else's code over the whole repo. D92
+named actions only and didn't ask what else the workflows pull in.
+
+`scripts/ci/actions-pinned.sh` is renamed `workflow-pins.sh` and also
+checks container images. It fails the build on:
+
+- a workflow value that is, in full, an image reference without
+  `@sha256:<digest>`: `env:` entries such as `GITLEAKS_IMAGE` and `BIB`,
+  and `image:` under `container:` or `services:`;
+- a literal image without a digest in a `docker` or `podman` `run` or
+  `pull`, in a workflow or in `scripts/ci/`. A `$variable` is checked
+  where it's set.
+
+Exempt:
+
+- **gantry's own image** (`ghcr.io/jasonrdsouza/…`). Its tags are the
+  point (`:stable` is what the box follows), and the box and CI verify
+  its signature (D40).
+- **The Containerfile's Fedora base.** Its tag is followed on purpose,
+  so the daily build picks up Fedora's updates. The lint reads workflows
+  and CI scripts, not the Containerfile.
+
+Text that merely mentions an image, such as an issue body or an `echo`,
+isn't a value or a run, so it isn't flagged.
+
+Tested on the repo (20 files pass) and on fixtures. These fail: a tag in
+`env:`, a quoted tag, `container.image`, `podman run` with a tag, and a
+`docker run` in a script. These pass: a digest with or without a tag
+and with a trailing comment, gantry's own image with and without a tag,
+`docker run "$VAR"`, `podman pull` of gantry's image, a URL, text in an
+`echo`, a comment, and `skopeo inspect`. Run on `build.yml` as it was on
+main, it flags the old gitleaks line.
 
