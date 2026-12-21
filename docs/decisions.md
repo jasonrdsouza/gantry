@@ -2398,9 +2398,26 @@ built-ins run.
     boot. launch-sync runs every 10 minutes and the built-ins at most
     daily, so no run is missed in practice. A run that a reboot
     interrupts shows up as the reboot.
-  - Left out: launch-sync and launch-status, whose work is the rest of
-    the feed, and gantry-alert-flush, which runs every 15 minutes and
-    does nothing unless alerts are queued.
+  - **The rule for which units show.** A job that does a piece of
+    upkeep and finishes, where a run is news in itself, is shown. A
+    unit that would flood the feed (it runs every few minutes), or whose
+    work the feed or the page already shows another way, is left out.
+    Shown: backup, drift check, posture check, update check, image
+    update, heartbeat, secrets check. Left out: launch-sync (its work
+    is the deploys already in the feed), launch-status (every minute),
+    gantry-alert-flush (every 15 minutes, idle unless alerts are
+    queued), gantry-alert@ and gantry-recover@ (the failure is already
+    a red line, and the issue is on the Alerts card), launch@ (a
+    long-running service; its health is on its card), and the
+    transient launch-build units (builds are already deploy or
+    failed-build lines).
+  - **The rule is enforced, not remembered.** `Builtins` and
+    `LeftOut` in `launch/internal/syncer/activity.go` hold the two
+    lists, each left-out unit with its reason.
+    `TestEveryServiceIsClassified` fails the build when a `.service`
+    file in `files/usr/lib/systemd/system/` is in neither list, or when
+    a list names a unit the image no longer ships. The builder stage
+    copies those unit files in so the test runs where `go test` runs.
   - A run is recorded minutes after it ends, so the feed is now ordered
     by when things happened, not when they were noticed.
   - The feed keeps 100 events (was 50) and the status file carries 30

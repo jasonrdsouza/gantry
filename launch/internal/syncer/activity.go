@@ -25,18 +25,36 @@ const (
 	ActivityShow = 30
 )
 
-// Builtins are the built-in services whose runs the feed shows, and what
-// it calls them. launch-sync and launch-status aren't here (their work is
-// the rest of the feed), nor is gantry-alert-flush (every 15 minutes, and
-// silent unless alerts are queued).
+// Which built-in services the feed shows (D91). The rule: a job that does
+// a piece of upkeep and finishes, where a run is news in itself, is
+// shown. A unit that would flood the feed (it runs every few minutes) or
+// whose work the feed or the page already shows some other way is left
+// out, with the reason in LeftOut. Every service in the image is one or
+// the other: TestEveryServiceIsClassified fails until a new one is added
+// to one list.
+
+// Builtins are the services whose runs the feed shows, and what it calls
+// them.
 var Builtins = []struct{ Unit, Label string }{
 	{"gantry-backup.service", "backup"},
 	{"gantry-drift-check.service", "drift check"},
 	{"gantry-posture.service", "posture check"},
 	{"gantry-update-check.service", "update check"},
-	{"bootc-fetch-apply-updates.service", "image update"},
+	{"bootc-fetch-apply-updates.service", "image update"}, // Fedora's, not in files/
 	{"gantry-heartbeat.service", "heartbeat"},
 	{"gantry-secrets-check.service", "secrets check"},
+}
+
+// LeftOut are the image's services the feed doesn't show, and why.
+var LeftOut = map[string]string{
+	"launch-sync.service":        "every 10 minutes; its work is the deploys, failed builds, removals and rollbacks already in the feed",
+	"launch-status.service":      "every minute; it only refreshes the status file",
+	"gantry-alert-flush.service": "every 15 minutes, and does nothing unless alerts are queued",
+	"gantry-alert@.service":      "runs when another unit fails; that failure is already a red line, and the Alerts card shows the issue",
+	"gantry-recover@.service":    "runs when a failed unit succeeds again; that run is already a line, and the issue closing leaves the Alerts card",
+	"launch@.service":            "an experiment's long-running service, never a run that finishes; its health is on its card",
+	// launch-build-<name> is transient (systemd-run), not a file in the
+	// image; builds are already "deployed ..." or "build of ... failed".
 }
 
 // event records one thing that happened during this run.

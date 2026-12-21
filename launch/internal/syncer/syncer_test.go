@@ -579,6 +579,41 @@ func TestActivity(t *testing.T) {
 	}
 }
 
+// Every service the image ships is either shown in the activity feed or
+// left out with a reason (D91), so a new built-in can't be forgotten.
+func TestEveryServiceIsClassified(t *testing.T) {
+	units, err := filepath.Glob("../../../files/usr/lib/systemd/system/*.service")
+	if err != nil || len(units) == 0 {
+		t.Fatalf("no services found: %v", err)
+	}
+	shown := map[string]bool{}
+	for _, b := range Builtins {
+		shown[b.Unit] = true
+		if _, left := LeftOut[b.Unit]; left {
+			t.Errorf("%s is both shown and left out", b.Unit)
+		}
+	}
+	inImage := map[string]bool{}
+	for _, u := range units {
+		name := filepath.Base(u)
+		inImage[name] = true
+		if _, left := LeftOut[name]; !shown[name] && !left {
+			t.Errorf("%s is new: add it to Builtins in activity.go if a run of it is news in itself, "+
+				"or to LeftOut with the reason if it would flood the feed or its work already shows elsewhere (D91)", name)
+		}
+	}
+	for name := range LeftOut {
+		if !inImage[name] {
+			t.Errorf("LeftOut lists %s, which the image no longer has", name)
+		}
+	}
+	for _, b := range Builtins {
+		if strings.HasPrefix(b.Unit, "gantry-") && !inImage[b.Unit] {
+			t.Errorf("Builtins lists %s, which the image no longer has", b.Unit)
+		}
+	}
+}
+
 // Built-ins' runs join the feed once each, in time order, failures marked.
 func TestActivityBuiltinRuns(t *testing.T) {
 	e := setup(t)
