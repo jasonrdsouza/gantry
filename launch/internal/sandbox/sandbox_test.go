@@ -21,7 +21,10 @@ func TestPropertiesFromRealUnits(t *testing.T) {
 		"DynamicUser=yes", "User=launch-hello", "StateDirectory=launch/hello",
 		"WorkingDirectory=/var/cache/launch/releases/hello/current",
 		"ProtectSystem=strict", "SystemCallFilter=@system-service",
-		"InaccessiblePaths=-/var/cache/launch/src -/var/cache/launch/state",
+		// Of launch's cache, only its own releases; none of the box's state (D97).
+		"TemporaryFileSystem=/var/cache/launch:ro",
+		"BindReadOnlyPaths=/var/cache/launch/releases/hello",
+		"TemporaryFileSystem=/var/lib/gantry:ro /run/gantry:ro",
 		`Environment="GREETING=hello \"world\" 100%"`,
 		"LoadCredential=api-key:/etc/gantry/secrets/hello/api-key",
 		"MemoryMax=1G",

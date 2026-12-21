@@ -38,8 +38,17 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
-# Clones (private repo code) and launch's own records stay out of reach.
-InaccessiblePaths=-/var/cache/launch/src -/var/cache/launch/state
+# Of launch's cache, only its own releases (D97): other experiments'
+# releases, the clones (private repo code), launch's records and Caddy's
+# routes aren't there.
+TemporaryFileSystem=/var/cache/launch:ro
+BindReadOnlyPaths=/var/cache/launch/releases/%i
+# Nor is the box's own state: the status file, posture report and
+# inventory, history, alerts. An experiment that shows them opts in with
+# reads_box_status in host.toml, which mounts the first two back (D97).
+TemporaryFileSystem=/var/lib/gantry:ro /run/gantry:ro
+# Other experiments' ports on loopback are refused by gantry-loopback
+# (only Caddy and root may connect), so the way in is through Caddy (D97).
 # Other processes on the box are invisible.
 ProtectProc=invisible
 ProcSubset=pid

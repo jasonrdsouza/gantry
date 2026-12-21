@@ -196,8 +196,8 @@
     <div class="cols even3">
       <div><h3>Its own user</h3><p>systemd creates a fresh user for each experiment, never shared and never reused.</p></div>
       <div><h3>One writable folder</h3><p>An experiment can write only to its own data folder. Everything else is read-only, and home directories aren't there at all.</p></div>
-      <div><h3>Nothing else in view</h3><p>Other processes are invisible, and the source of private repos and launch's own records are out of reach.</p></div>
-      <div><h3>Reachable only through Caddy</h3><p>Each experiment listens on its own port on loopback, and only Caddy forwards to it. Private ones sit behind a login.</p></div>
+      <div><h3>Nothing else in view</h3><p>Other processes are invisible. So are the other experiments' code, the source of private repos, launch's own records and the box's own state.</p></div>
+      <div><h3>Reachable only through Caddy</h3><p>Each experiment listens on its own port on loopback, and a firewall rule lets only Caddy connect to it, not other experiments. Private ones sit behind a login.</p></div>
       <div><h3>No privileges</h3><p>No capabilities, no setuid, no new namespaces, and a system-call filter. It can't change the host even if its code tries.</p></div>
       <div><h3>Limits on resources</h3><p>Memory and CPU are capped per experiment, so one runaway can't starve the rest.</p></div>
     </div>
@@ -225,7 +225,7 @@ warn tls-certificates: the certificate for
 warn trust-store: OpenSSL, curl and Go still
   fully trust a root Mozilla has distrusted
   (fails from 2027-12-19)
-posture: 13 checks, 8 passing, 11 warnings, 0 failures</pre>
+posture: 15 checks, 10 passing, 11 warnings, 0 failures</pre>
       </div>
       <p class="caption">From a gantry box in December 2026, shortened.</p>
         <div class="even2 vs">

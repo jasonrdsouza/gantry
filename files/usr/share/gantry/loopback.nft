@@ -1,0 +1,19 @@
+#!/usr/sbin/nft -f
+# Experiments reach each other only through Caddy (D97). They all listen
+# on loopback ports, and on loopback anything local could connect to any
+# of them directly, skipping Caddy and with it a private experiment's
+# login. This refuses a local connection to an experiment port unless it
+# comes from Caddy (proxying) or root (launch's health checks). It matches
+# the socket's owner (skuid), which only works for traffic made on this
+# box, which is all loopback traffic is. Loaded at boot by
+# gantry-loopback.service, in a table of its own beside firewalld's.
+#
+# The port range is launch's (launch/internal/ports: First, Last); a test
+# fails if the two disagree.
+destroy table inet gantry_loopback
+table inet gantry_loopback {
+	chain output {
+		type filter hook output priority filter; policy accept;
+		oifname "lo" tcp dport 10000-10999 meta skuid != { root, caddy } reject with tcp reset
+	}
+}

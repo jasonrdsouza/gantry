@@ -1,0 +1,20 @@
+# Loads the rule that keeps experiments from reaching each other's ports
+# on loopback, before Caddy or any experiment starts (D97). Its own nft
+# table, so firewalld's reloads leave it alone; drift check 7 checks it.
+[Unit]
+Description=Keep experiments from reaching each other on loopback
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target caddy.service launch-sync.service
+After=local-fs.target
+OnFailure=gantry-alert@%n.service
+OnSuccess=gantry-recover@%n.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /usr/share/gantry/loopback.nft
+ExecStop=/usr/sbin/nft destroy table inet gantry_loopback
+
+[Install]
+WantedBy=multi-user.target
