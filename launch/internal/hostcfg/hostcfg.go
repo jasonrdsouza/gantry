@@ -117,6 +117,10 @@ type Experiment struct {
 	Public    bool   `toml:"public"`
 	MemoryMax string `toml:"memory_max,omitempty"`
 	CPUQuota  string `toml:"cpu_quota,omitempty"`
+	// ReadsBoxStatus lets the experiment read the box's status file and
+	// posture report (the status page does). Every other experiment's
+	// sandbox hides them (D97).
+	ReadsBoxStatus bool `toml:"reads_box_status,omitempty"`
 }
 
 // Source names where an experiment comes from, in messages and logs:

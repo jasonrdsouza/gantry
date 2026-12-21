@@ -2604,3 +2604,88 @@ and with a trailing comment, gantry's own image with and without a tag,
 `echo`, a comment, and `skopeo inspect`. Run on `build.yml` as it was on
 main, it flags the old gitleaks line.
 
+### D97. Experiments can't reach each other except through Caddy
+
+Another finding from the outside review (D93). The Security page said a
+broken or compromised experiment "can't reach the others or the box",
+and the spec said experiment ports were reachable "only by Caddy".
+Neither was true. Tested on the box (2026-12-21), from a throwaway unit
+with an experiment's sandbox:
+
+- **Loopback.** `curl 127.0.0.1:10000` got the private status page, HTTP
+  200, with no login. Caddy enforces the login, and any local process
+  could skip Caddy. That's the same loopback threat D31 cited for turning
+  off Caddy's admin API.
+- **Files.** Every release under `/var/cache/launch/releases` (755), the
+  box's full package inventory and posture report, and `status.json`
+  (all 644) were readable. Secrets, alerts and backups (700) and other
+  experiments' data (DynamicUser, 700) weren't.
+
+**Loopback: an nftables rule, matched on the connecting socket's
+owner.** `/usr/share/gantry/loopback.nft`, loaded at boot by
+`gantry-loopback.service` (a oneshot, before Caddy and launch-sync), in
+its own table `inet gantry_loopback` beside firewalld's. It refuses
+(TCP reset) any connection out through `lo` to ports 10000–10999 unless
+its socket belongs to root (launch's health checks) or `caddy`. Loopback
+traffic is always made on the box, so `meta skuid` always applies.
+- firewalld can't match on a socket's owner, hence a table of its own.
+  Loading it twice is harmless (`destroy table` first).
+- Rejected: Unix sockets per experiment would change every experiment's
+  "listen on `$PORT`" contract. A network namespace per experiment would
+  cut off its internet access.
+- **The cost:** an experiment can't call another one's port, even on
+  purpose. It goes through the public URL and Caddy, and through the
+  login for a private one, which is the intended path anyway.
+- Drift check 7 now allows this table, and fails unless it holds exactly
+  the image's rule. nft prints users back as UIDs, and Caddy's UID is
+  allocated per box, so the check fills it in with `id -u caddy`.
+- A Go test (`launch/internal/ports`) fails if the rule's port range
+  differs from launch's, or if check 7 looks for a different rule. The
+  builder stage copies both files in for it.
+- `gantry-loopback.service` is in the activity feed's `LeftOut` (D91): it
+  loads a fixed rule once at boot, and a failure is an alert.
+
+**Files: each experiment sees only its own release.** `launch@.service`
+replaces `InaccessiblePaths=` for the clones and launch's records with
+`TemporaryFileSystem=/var/cache/launch:ro` plus
+`BindReadOnlyPaths=/var/cache/launch/releases/%i`, so other releases,
+the clones, launch's records and Caddy's routes are all absent. It also
+mounts `TemporaryFileSystem=/var/lib/gantry:ro /run/gantry:ro`, so
+the status file, posture report, inventory and history are absent too.
+- Builds (`launch-build-<name>`) get the same treatment. They run
+  third-party code, such as npm install scripts, and see only their own
+  staged tree.
+- **The exception is declared in host.toml:**
+  `reads_box_status = true` on an `[[experiment]]`. launch renders it as
+  `BindReadOnlyPaths=/run/gantry /var/lib/gantry/posture`. These are
+  directories rather than files, because both files are replaced by
+  rename, which a file mount wouldn't follow. The status page sets it.
+  Jason chose an explicit line over special-casing the name `status`, so
+  nothing is granted implicitly.
+- `launch shell` reads the same unit files (D33), so it gets the new
+  sandbox without changes.
+
+Tested on the box before shipping, with throwaway units and network
+namespaces, never the host's firewall:
+- A sandbox built this way saw only its own release, and an empty
+  `/var/lib/gantry` and `/run/gantry`. The opted-in one read
+  `status.json` and the posture files.
+- The rule passed `nft -c`, loads twice cleanly, and prints back as
+  `{ 0, 977 }`.
+- Drift check 7's new logic passed with the rule loaded, and failed with
+  Caddy dropped from it or the table missing.
+
+The end-to-end test runs on a local build of the image: Caddy still
+serves the status page, a second experiment is refused on loopback and
+sees no other release, and health checks still pass.
+
+**It lands in two PRs, in order.** launch-sync reads host.toml from
+`main` within minutes of a merge, but the box gets a new `launch` only
+at its next image update, and `launch` rejects keys it doesn't know. So
+`reads_box_status` in host.toml would fail every sync until then. The
+first PR teaches `launch` the key and nothing else. The second, merged
+once the box runs that image, sets the key for the status page and adds
+the hiding and the loopback rule. The status page then gets its
+exemption within one sync, before the image that hides the box's state
+reaches the box.
+

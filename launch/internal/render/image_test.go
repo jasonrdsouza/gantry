@@ -174,8 +174,19 @@ LOG_LEVEL = "debug"
 		Entry:    hostcfg.Experiment{Name: "site", Repo: "github.com/example/site", Branch: "main", Public: true},
 		Manifest: site,
 	})...)
-	if len(files) != 3 {
-		t.Fatalf("got %d files, want 3 (static sites get no unit drop-in)", len(files))
+	// A status page opts in to the box's state (D97); the others don't.
+	files = append(files, Experiment(h, Deployed{
+		Entry:    hostcfg.Experiment{Name: "status", Repo: "github.com/example/gantry", Path: "experiments/status", Branch: "main", ReadsBoxStatus: true},
+		Manifest: svc, Port: 10001,
+	})...)
+	if len(files) != 5 {
+		t.Fatalf("got %d files, want 5 (static sites get no unit drop-in)", len(files))
+	}
+	for _, f := range files {
+		opted := strings.Contains(f.Path, "launch@status.service.d")
+		if has := strings.Contains(f.Content, "BindReadOnlyPaths=/run/gantry /var/lib/gantry/posture"); has != opted {
+			t.Errorf("%s: box status mounted %v, want %v", f.Path, has, opted)
+		}
 	}
 	for _, f := range files {
 		golden(t, filepath.Join("testdata", "runtime", filepath.FromSlash(f.Path)), f.Content)
