@@ -53,7 +53,7 @@
   </div>
   <dl class="kv num">
     <div><dt>Image</dt><dd class="mono">{{$s.Image}}</dd></div>
-    <div><dt>Image age</dt><dd{{if eq .ImageLevel "bad"}} class="bad"{{end}}>{{with .ImageAge}}{{.}}{{else}}unknown{{end}}{{if $s.Host.ImageMaxAgeDays}} <span class="muted">/ {{$s.Host.ImageMaxAgeDays}}d max</span>{{end}}</dd></div>
+    <div><dt>Image age</dt><dd>{{with .ImageAge}}{{.}}{{else}}unknown{{end}}</dd></div>
     <div><dt>Next boot</dt>{{with $s.Host.Staged}}<dd class="info mono">{{.}}</dd>{{else}}<dd>no update staged</dd>{{end}}</div>
     <div><dt>Rollback</dt><dd class="mono">{{with $s.Host.Rollback}}{{.}}{{else}}none{{end}}</dd></div>
     <div><dt>Fedora</dt><dd>{{with $s.Host.Fedora}}{{.}}{{else}}?{{end}}</dd></div>

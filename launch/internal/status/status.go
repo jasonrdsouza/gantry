@@ -106,10 +106,11 @@ type Host struct {
 	// and experiment data all live there.
 	DiskTotal uint64 `json:"disk_total,omitempty"` // bytes
 	DiskUsed  uint64 `json:"disk_used,omitempty"`  // bytes
-	// ImageBuilt is when the booted image was built; ImageMaxAgeDays is
-	// host.toml's [updates] max_image_age_days, past which it's stale.
-	ImageBuilt      time.Time `json:"image_built,omitempty"`
-	ImageMaxAgeDays int       `json:"image_max_age_days,omitempty"`
+	// ImageBuilt is when the booted image was built. Its age isn't a
+	// staleness signal: builds skip unchanged images, so a quiet week
+	// leaves the box correctly on an old one. gantry-update-check
+	// watches for a newer :stable that isn't applied (D35).
+	ImageBuilt time.Time `json:"image_built,omitempty"`
 	// Staged is the image version that boots next, if an update is
 	// waiting for a reboot; Rollback is the previous one, if any.
 	Staged   string `json:"staged,omitempty"`

@@ -15,6 +15,20 @@ func TestParseUnit(t *testing.T) {
 	}
 }
 
+func TestSourceRepo(t *testing.T) {
+	for src, want := range map[string]string{
+		"github.com/jasonrdsouza/gantry/experiments/status@main": "github.com/jasonrdsouza/gantry",
+		"github.com/example/moonshots/hello":                     "github.com/example/moonshots",
+		"github.com/example/moonshots@dev":                       "github.com/example/moonshots",
+		"gitlab.com/example/moonshots/hello@main":                "",
+		"github.com/justowner":                                   "",
+	} {
+		if got := sourceRepo(src); got != want {
+			t.Errorf("sourceRepo(%q) = %q, want %q", src, got, want)
+		}
+	}
+}
+
 func TestParseRun(t *testing.T) {
 	r, ok := parseRun("ActiveState=inactive\nResult=success\nInactiveExitTimestamp=@1797879501\nStateChangeTimestamp=@1797879509\n")
 	if !ok || r.Result != "success" || r.End.Sub(r.Start) != 8*time.Second {

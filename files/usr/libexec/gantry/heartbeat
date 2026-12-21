@@ -46,10 +46,14 @@ if [ -n "$expires" ]; then
   fi
 fi
 
-# Re-enable disabled workflows.
+# Re-enable disabled workflows: disabled_inactivity (GitHub's 60 days
+# without activity in a public repo) and disabled_manually (which is how
+# acceptance criterion 23 is shown, since inactivity can't be caused on
+# demand). Nothing else: a deleted workflow, which GitHub keeps listing as
+# "deleted", can't be enabled and would fail this every day (D93).
 status=$(gh_api GET "/repos/$REPO/actions/workflows?per_page=100")
 [ "$status" = 200 ] || { echo "heartbeat: listing workflows failed: HTTP $status" >&2; exit 1; }
-jq -r '.workflows[] | select(.state != "active") | "\(.id)\t\(.path)\t\(.state)"' "$GH_BODY" > "$req.wf"
+jq -r '.workflows[] | select(.state == "disabled_inactivity" or .state == "disabled_manually") | "\(.id)\t\(.path)\t\(.state)"' "$GH_BODY" > "$req.wf"
 while IFS=$'\t' read -r id path state; do
   status=$(gh_api PUT "/repos/$REPO/actions/workflows/$id/enable")
   if [ "$status" = 204 ]; then echo "heartbeat: re-enabled $path (was $state)"

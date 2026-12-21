@@ -21,7 +21,6 @@
     "disk_total": 53578039296,
     "disk_used": 12478017536,
     "image_built": "2026-12-08T17:57:01Z",
-    "image_max_age_days": 7,
     "staged": "",
     "rollback": "20261208.64e772f"
   },
