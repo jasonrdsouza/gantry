@@ -275,8 +275,15 @@ func (h Host) Alert(args ...string) error {
 	return nil
 }
 
+// Healthy polls an experiment's health path until it answers 2xx. A
+// redirect is an answer that isn't 2xx: following it would let an
+// experiment send root's request to any address, past the loopback rule
+// that keeps experiments apart (D102).
 func (Host) Healthy(port int, path string, timeout time.Duration) bool {
-	client := http.Client{Timeout: 3 * time.Second}
+	client := http.Client{
+		Timeout:       3 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	url := fmt.Sprintf("http://127.0.0.1:%d%s", port, path)
 	for deadline := time.Now().Add(timeout); ; {
 		if resp, err := client.Get(url); err == nil {

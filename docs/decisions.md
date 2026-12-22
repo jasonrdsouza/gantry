@@ -2856,3 +2856,24 @@ outside the secrets and `[backup]` paths are still refused.
 - Archives made before this may hold a second hard link, or a second
   symlink to the same file, as a hard link. Restoring one skips and
   lists those.
+
+### D102. What launch does as root with addresses it's given
+
+Three small fixes from the security audit (2026-12-22). In each, launch,
+running as root, trusted a remote end further than it needed to.
+
+- **Health checks don't follow redirects.** The check runs as root, which
+  the loopback rule lets through (D97). An experiment could answer with a
+  redirect to another experiment's port or a machine on the home network,
+  and learn from its own health whether that address answered 2xx. A
+  redirect now counts as unhealthy. **The cost:** a `health` path that
+  redirects, say to a login page, has to be changed to one that answers
+  directly.
+- **The repo token goes only to github.com.** The credential helper was
+  set for every host, so a repo hosted elsewhere that asked for a login
+  would have been sent the GitHub token. It's now set for
+  `https://github.com` alone. Private repos elsewhere never worked, since
+  a GitHub token is no use there.
+- **Stalled git transfers are given up** after a minute under 1 KB/s.
+  launch-sync holds launch's lock while it fetches, and the nightly
+  backup waits for that lock.
