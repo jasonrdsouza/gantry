@@ -129,6 +129,7 @@ check "drift schedule from host.toml" grep -q '^OnCalendar=' /usr/lib/systemd/sy
 check "checks library parses and defines all 13 checks" bash -c 'bash -n /usr/libexec/gantry/checks.sh && . /usr/libexec/gantry/checks.sh && for f in check_etc check_deployment check_var check_homes check_units check_kargs check_firewall check_sshd check_accounts check_selinux check_usr check_listeners check_setuid run_checks; do declare -F $f >/dev/null || exit 1; done'
 check "gantry-posture.timer enabled (preset)" systemctl is-enabled --quiet gantry-posture.timer
 check "gantry-posture alerts and recovers" bash -c 'systemctl cat gantry-posture.service | grep -qx "OnFailure=gantry-alert@%n.service" && systemctl cat gantry-posture.service | grep -qx "OnSuccess=gantry-recover@%n.service"'
+check "gantry-posture can't read secrets (D103)" bash -c 'systemctl cat gantry-posture.service | grep -qx "InaccessiblePaths=-/etc/gantry/secrets"'
 check "posture units pass systemd-analyze verify" systemd-analyze verify --man=no gantry-posture.service gantry-posture.timer
 check "posture directory declared (D85)" bash -c 'systemd-tmpfiles --cat-config | grep -qE "^d /var/lib/gantry/posture "'
 check "posture checks shipped, executable, with titles" bash -c 'n=0; for f in /usr/lib/gantry/posture.d/*; do [ -x "$f" ] && bash -n "$f" && grep -q "^# title: " "$f" || exit 1; n=$((n+1)); done; [ "$n" -ge 15 ]'

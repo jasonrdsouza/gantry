@@ -21,3 +21,6 @@ ProtectHome=read-only
 ReadWritePaths=/var/lib/gantry/posture
 PrivateTmp=yes
 NoNewPrivileges=yes
+# No check needs a secret, and some parse what experiments ship while
+# having the network (D103).
+InaccessiblePaths=-/etc/gantry/secrets

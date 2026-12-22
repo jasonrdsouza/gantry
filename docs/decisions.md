@@ -2877,3 +2877,17 @@ running as root, trusted a remote end further than it needed to.
 - **Stalled git transfers are given up** after a minute under 1 KB/s.
   launch-sync holds launch's lock while it fetches, and the nightly
   backup waits for that lock.
+
+### D103. The posture check can't see the host's secrets
+
+`gantry-posture.service` runs as root with the network, and some of its
+checks parse files that experiments ship: lockfiles and Go programs. A
+bug in one of those parsers could have read `/etc/gantry/secrets`. No
+check needs a secret, so the unit now hides the directory
+(`InaccessiblePaths=`). From the security audit (2026-12-22).
+
+A future check that needs a secret should be given that one file with
+`LoadCredential=`, as launch-sync is with its alert token.
+
+Running govulncheck as an ordinary user was considered too, and waits
+until the box hosts code Jason didn't write.
