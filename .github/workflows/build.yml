@@ -121,9 +121,13 @@ jobs:
         run: |
           fp=$(scripts/ci/fingerprint.sh localhost/gantry:build)
           echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
-          # A FROM-only build adds the label without changing any layer.
+          # The image's own list, e.g. "go=1.27.5 esbuild=0.28.2".
+          toolchains=$($PODMAN run --rm --network=none --entrypoint /bin/cat localhost/gantry:build \
+            /usr/share/gantry/toolchains.txt | sed 's/ /=/' | paste -sd' ' -)
+          # A FROM-only build adds the labels without changing any layer.
           echo "FROM localhost/gantry:build" > "$RUNNER_TEMP/Containerfile.label"
-          $PODMAN build --label "$FINGERPRINT_LABEL=$fp" -t localhost/gantry:final \
+          $PODMAN build --label "$FINGERPRINT_LABEL=$fp" \
+            --label "io.github.jasonrdsouza.gantry.toolchains=$toolchains" -t localhost/gantry:final \
             -f "$RUNNER_TEMP/Containerfile.label" "$RUNNER_TEMP"
 
       - name: Log in to GHCR

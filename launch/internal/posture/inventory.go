@@ -22,7 +22,7 @@ type Inventory struct {
 	Image  string `json:"image"`
 	Fedora string `json:"fedora"`
 	Kernel string `json:"kernel"`
-	// Toolchains are the image's (toolchains.txt): go, node.
+	// Toolchains are the image's (toolchains.txt): go, esbuild.
 	Toolchains map[string]string `json:"toolchains"`
 	// Packages is every installed RPM.
 	Packages []Package `json:"packages"`
@@ -167,8 +167,7 @@ func goBinary(path, shown string) (Binary, bool) {
 const maxBinary = 512 << 20
 
 // scanRelease finds the lockfiles and Go programs in a release, skipping
-// node_modules (its packages are what package-lock.json already lists)
-// and .git. Paths are reported as on the box.
+// node_modules (a lockfile beside it lists what's in there) and .git. Paths are reported as on the box.
 func scanRelease(dir, shown string) (locks []string, bins []Binary) {
 	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {

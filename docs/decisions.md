@@ -105,6 +105,8 @@ appendix).
 
 ### D8. Toolchains: Go and Node; private experiment repos supported
 
+(Node was dropped in D104.)
+
 Go tracks the latest 1.x; Node is pinned to an LTS line and takes its
 patches and minors automatically. The line is Node 26 ("Lithium", Active
 LTS since October 2026, supported into 2029); the interview said 24, but 26
@@ -1322,6 +1324,8 @@ each one tells "from the image" apart from "done on the box":
 
 ### D66. How toolchain-bump.yml behaves
 
+(The Node parts were dropped in D104.)
+
 The spec sets the job: daily, newest Go 1.x and newest Node in the pinned
 line, a PR with auto-merge opened with BOT_TOKEN, a reminder issue 90
 days before the Node line's end of life. Details settled while building
@@ -2323,6 +2327,8 @@ Jason, 2026-12-18:
 
 ### D90. Known vulnerabilities: npm audit and govulncheck as posture checks
 
+(`npm-audit` was dropped with Node in D104.)
+
 Phase 2 of the posture check (D85). Jason chose each ecosystem's own
 tool over osv-scanner, and npm first, since npm is where supply-chain
 attacks spread (install hooks, the 2025–2026 worm waves).
@@ -2891,3 +2897,39 @@ A future check that needs a secret should be given that one file with
 
 Running govulncheck as an ordinary user was considered too, and waits
 until the box hosts code Jason didn't write.
+
+### D104. Node and npm leave the image; esbuild builds web pages
+
+The image shipped Node and npm so experiments could build web pages. npm
+was the riskiest thing on the box: a build ran install scripts from
+hundreds of packages nobody had read. It also cost upkeep: a pinned
+major line, its own bump logic, an end-of-life reminder and a posture
+check, plus 233 MB in the image. No deployed experiment used any of it
+(Tenets 2 and 8).
+
+**What replaces it.** Most pages need no build at all: HTML, CSS and ES
+modules, with a library copied in as one file. For TypeScript, JSX or
+bundling, the image has `esbuild`. It's one Go program of 12 MB that
+fetches nothing and runs no install scripts.
+- **It's a `tool` dependency in `launch/go.mod`,** like govulncheck
+  (D90). go.sum pins it, and none of it is linked into launch. Dependabot
+  opens its updates and Jason merges them, where Node's patches used to
+  merge themselves. That's acceptable for a tool that runs only in the
+  build sandbox (Tenet 9 is still met: the update arrives as a PR).
+- **It's listed in `toolchains.txt`,** so a new version rebuilds every
+  experiment. `govulncheck` and `stale-builds` cover it too.
+- The image label that lists toolchains is now set by CI from that file.
+  esbuild's version isn't a build argument, and repeating it as one would
+  make two places to change.
+
+**What's lost:**
+- An experiment that needs npm to build can't be built here. It has to be
+  reworked, or have its output committed. Five folders in moonshots have
+  a `package.json` (funes, llm_council, memory-forge, muesli, peerlink).
+  None is deployed, and Jason will rework them.
+- JavaScript copied into a repo gets no vulnerability alerts. `npm audit`
+  only ever read npm lockfiles, and no deployed experiment had one.
+- esbuild doesn't check TypeScript's types.
+
+**What it allows:** Node was the reason experiments couldn't be denied
+writable-and-executable memory. That follows in its own PR.

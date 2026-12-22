@@ -1,11 +1,9 @@
-# Keeps Go and Node current (spec: CI workflows > toolchain-bump.yml, D66).
-# Daily: if go.dev or nodejs.org (within the pinned NODE_MAJOR) has a newer
-# release, open a PR that moves the Containerfile's version block, with
+# Keeps Go current (spec: CI workflows > toolchain-bump.yml, D66).
+# Daily: if go.dev has a newer release, open a PR that moves the Containerfile's version block, with
 # auto-merge on. The PR is opened with BOT_TOKEN so the build check runs on
 # it (PRs made with GITHUB_TOKEN don't trigger workflows); it merges itself
 # once the build passes, and the box follows on its normal update path.
-# Also opens one reminder issue when the Node line is within 90 days of end
-# of life. A failed run opens an issue; the next good run closes it.
+# A failed run opens an issue; the next good run closes it.
 name: toolchain-bump
 
 on:
@@ -23,7 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      issues: write # the Node end-of-life reminder, the PR label
+      issues: write # the PR label
       pull-requests: write # labelling the bump PR
     env:
       GH_REPO: ${{ github.repository }}
@@ -81,20 +79,6 @@ jobs:
             GH_TOKEN=$BOT gh pr close "$n" --delete-branch --comment "Superseded by $url"
           done
           echo "opened $url (auto-merge on)"
-
-      - name: Node end-of-life reminder
-        if: steps.bump.outputs.node_eol != ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MSG: ${{ steps.bump.outputs.node_eol }}
-        run: |
-          set -euo pipefail
-          major=$(sed -nE 's/^ARG NODE_MAJOR=(.*)$/\1/p' Containerfile)
-          title="Node $major is near end of life"
-          if [ -z "$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')" ]; then
-            gh issue create --title "$title" --body "$(printf '%s\n' "$MSG" "" \
-              "Move NODE_MAJOR (and NODE_VERSION/NODE_SHA256) in the Containerfile's version block to the next LTS line, check the Node experiments build, and merge. toolchain-bump.yml only moves versions within the pinned line.")"
-          fi
 
   report:
     needs: bump

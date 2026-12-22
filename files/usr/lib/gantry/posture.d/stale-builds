@@ -5,8 +5,7 @@
 # a program keeps the standard library it was built with. A toolchain
 # change rebuilds every experiment (the release name includes the
 # toolchains), so any Go program older than the image's Go was left
-# behind: a build that failed after a bump, or a pinned release. Node
-# programs run on the image's Node, so they're always current. Newer is
+# behind: a build that failed after a bump, or a pinned release. Newer is
 # fine (go.mod can ask for a newer toolchain).
 set -u
 . /usr/libexec/gantry/posture-lib.sh

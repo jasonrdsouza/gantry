@@ -6,7 +6,7 @@
   "kernel": "7.3.9-300.fc45.x86_64",
   "toolchains": {
     "go": "1.27.5",
-    "node": "26.15.1"
+    "esbuild": "0.28.2"
   },
   "packages": [
     {

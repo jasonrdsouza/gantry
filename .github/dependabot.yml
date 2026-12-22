@@ -3,7 +3,8 @@
 # their own) and the Go modules of launch and the status experiment.
 # Reviewed and merged by hand: an action is code that runs with the
 # workflow's permissions, so a change to one is a supply-chain change.
-# Go and Node themselves are moved by toolchain-bump.yml, and Fedora by
+# (esbuild and govulncheck are launch's tool dependencies, so they're here
+# too.) Go itself is moved by toolchain-bump.yml, and Fedora by
 # fedora-version-check.yml.
 version: 2
 updates:

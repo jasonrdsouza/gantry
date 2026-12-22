@@ -59,7 +59,7 @@ func cmdPosture(args []string) {
 	inv := posture.Collect(posture.Sources{
 		Root: "/", Hostname: host, Toolchains: tc,
 		RPM:         func() ([]byte, error) { return exec.Command(posture.RPMQuery[0], posture.RPMQuery[1:]...).Output() },
-		Binaries:    []string{"/usr/bin/launch", "/usr/libexec/gantry/alert", "/usr/libexec/gantry/govulncheck"},
+		Binaries:    []string{"/usr/bin/launch", "/usr/libexec/gantry/alert", "/usr/libexec/gantry/govulncheck", "/usr/local/bin/esbuild"},
 		Experiments: exps,
 	}, time.Now())
 	invPath := filepath.Join(state, posture.InventoryFile)

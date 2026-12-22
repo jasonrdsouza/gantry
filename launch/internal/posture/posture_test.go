@@ -175,7 +175,7 @@ func TestCollect(t *testing.T) {
 		RPM: func() ([]byte, error) {
 			return []byte("openssh\t10.6p1-1.fc45\tx86_64\ngpg-pubkey\tabc-def\t(none)\ncaddy\t2.11.9-1.fc45\tx86_64\n"), nil
 		},
-		Toolchains:  []byte("go 1.27.5\nnode 26.15.1\n"),
+		Toolchains:  []byte("go 1.27.5\nesbuild 0.28.2\n"),
 		Binaries:    []string{"/usr/bin/launch", "/usr/bin/missing"},
 		Experiments: []ExpRef{{Name: "app", Source: "github.com/x/app", Commit: "c0ffee", Release: "abc-def", Dir: "/" + rel}},
 	}, day("2027-01-01"))
@@ -183,7 +183,7 @@ func TestCollect(t *testing.T) {
 	if inv.Image != "20270101.abc1234" || inv.Fedora != "45" || inv.Kernel != "6.20.1-300.fc45.x86_64" {
 		t.Errorf("os facts: %+v", inv)
 	}
-	if inv.Toolchains["go"] != "1.27.5" || inv.Toolchains["node"] != "26.15.1" {
+	if inv.Toolchains["go"] != "1.27.5" || inv.Toolchains["esbuild"] != "0.28.2" {
 		t.Errorf("toolchains: %v", inv.Toolchains)
 	}
 	if len(inv.Packages) != 2 || inv.Packages[0].Name != "caddy" || inv.Packages[1].Version != "10.6p1-1.fc45" {

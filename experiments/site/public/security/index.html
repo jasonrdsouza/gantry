@@ -110,7 +110,7 @@
         <h3>Happens on its own</h3>
         <ul class="facts">
           <li><b>The OS.</b> CI rebuilds and signs the image every day with Fedora's latest packages, and the box applies it in a nightly reboot window.</li>
-          <li><b>Toolchain patches.</b> A bot moves the image to each new Go or Node patch release once the build passes, and every experiment rebuilds with it.</li>
+          <li><b>Toolchain updates.</b> A bot moves the image to each new compiler release once the build passes, and every experiment rebuilds with it.</li>
           <li><b>Experiments.</b> A push to an experiment's repo is built and deployed within minutes, and rolled back if its health check fails.</li>
           <li><b>Certificates.</b> HTTPS certificates are issued and renewed automatically.</li>
         </ul>
@@ -118,7 +118,7 @@
       <div class="box">
         <h3>Waits for a review</h3>
         <ul class="facts">
-          <li><b>Major versions.</b> A new Fedora release arrives as a pull request with a checklist, and a Node line nearing its end of life as a reminder issue, because either can change how things behave.</li>
+          <li><b>Major versions.</b> A new Fedora release arrives as a pull request with a checklist, because it can change how things behave.</li>
           <li><b>Dependencies.</b> gantry's own and each experiment's arrive as weekly pull requests, because each is a change to the supply chain.</li>
           <li><b>Pins no bot can move.</b> These come up as reminder issues, as do tokens that are about to expire.</li>
           <li><b>Anything that loosens a default.</b> This is always a pull request, as above.</li>

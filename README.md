@@ -53,7 +53,7 @@ host.toml (outside [[experiment]])     and each experiment's own repo/folder
   failed unit, build, sync, backup or drift check, a missed heartbeat, or a
   failed scheduled workflow each opens one issue on this repo. GitHub's
   email for those issues is the only alert channel.
-- **Bots keep it current:** `toolchain-bump` (Go/Node patch releases,
+- **Bots keep it current:** `toolchain-bump` (Go releases,
   auto-merged), `fedora-version-check` (new Fedora: an issue and a PR you
   merge), Dependabot (actions and Go modules, merged by hand), `cleanup`
   (old registry versions).
@@ -62,7 +62,7 @@ host.toml (outside [[experiment]])     and each experiment's own repo/folder
 
 | Path | What |
 | --- | --- |
-| `Containerfile` | The image. Its top block pins every version (Fedora, Go, Node). |
+| `Containerfile` | The image. Its top block pins Fedora and Go; `launch/go.mod` pins `esbuild` and `govulncheck`. |
 | `host.toml` | The box's desired state: identity, admin, firewall, backups, drift allowlists, experiments. `launch validate host.toml` checks it. |
 | `files/` | Copied into the image root: systemd units, gantry's scripts (`/usr/libexec/gantry`), configs, the signing public key, the log viewer (`/usr/share/gantry/logs`). |
 | `launch/` | Go source of the `launch` tool: validate, render, sync, backup, the CLI. `go test ./...` runs on the Mac. |
@@ -87,6 +87,16 @@ run = "./bin/app"                 # must listen on $PORT; or static = "dist" ins
 health = "/healthz"               # optional (default /healthz); must answer 2xx within 30 s
 env = { GREETING = "hi" }         # non-secret only; names that look secret are rejected
 secrets = ["api-key"]             # read from $CREDENTIALS_DIRECTORY/api-key
+```
+
+The image builds with Go and `esbuild`; there's no Node or npm (D104). A
+web page usually needs no build: `static = "public"` with plain HTML, CSS
+and ES modules, and any library copied in as a single file. For
+TypeScript, JSX or bundling:
+
+```toml
+build = "mkdir -p dist && cp public/index.html dist/ && esbuild src/main.tsx --bundle --minify --outfile=dist/app.js"
+static = "dist"
 ```
 
 Exactly one of `run` and `static` is set. `public` and `name` aren't
@@ -138,9 +148,9 @@ toolchains, what `launch` and each experiment are built from) into
 `/var/lib/gantry/posture/inventory.json`, then runs each check in
 `/usr/lib/gantry/posture.d` (D85). The status page's Security posture
 card lists what they found, and `/posture` on the status page shows every
-check and the inventory. Among the checks, `npm-audit` and `govulncheck`
-match experiments' npm lockfiles and every Go program against the known
-advisory databases (D90). Drift asks whether the box has diverged from
+check and the inventory. Among the checks, `govulncheck` matches every Go
+program, gantry's and experiments', against the Go vulnerability database
+(D90). Drift asks whether the box has diverged from
 its declared config; posture asks whether what counts as safe has
 changed, with nothing on the box changing. A warning becomes a failure on its date, or
 90 days after it first appeared, unless it's waiting on something outside
@@ -168,7 +178,6 @@ run `ssh dsouza-lab sudo bash -s < scripts/verify-host.sh`.
 | `build failed on main` (`build-failed`) | `main` didn't build; nothing was published | Fix and merge; the box keeps its current image |
 | `<workflow> failed` (`workflow-failed`) | A scheduled workflow failed (bumps, Fedora check, cleanup) | Read the run; the next good run closes it |
 | `Fedora N available` (`fedora-upgrade`) | A new Fedora is out; a bump PR is open | Work through the issue's checklist, then merge |
-| `Node N is near end of life` | The pinned Node line ends within 90 days | Move `NODE_MAJOR` in the Containerfile |
 | `BOT_TOKEN expires <date>` (`reminder`) | The bump workflows' token expires within 30 days | Regenerate it and update the Actions secret (steps in the issue) |
 | `cosign … is out`, `bootc-image-builder … is out` (`reminder`) | A pin kept on purpose has a newer upstream version | Check the issue's caveat, then move the pin in a PR, or close the issue to skip that version |
 

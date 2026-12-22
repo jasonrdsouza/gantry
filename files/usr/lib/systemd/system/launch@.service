@@ -72,4 +72,4 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
-# Not MemoryDenyWriteExecute: Node's JIT needs writable executable memory.
+# MemoryDenyWriteExecute= can follow now that Node is gone (D104).

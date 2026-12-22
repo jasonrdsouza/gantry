@@ -3,7 +3,7 @@
 # gitleaks).
 # Weekly: opens one `reminder` issue per thing needing a person, closes it
 # once that's done. Everything else pinned already moves on its own: action
-# SHAs and Go modules (Dependabot), Go and Node (toolchain-bump.yml), Fedora
+# SHAs and Go modules (Dependabot), Go (toolchain-bump.yml), Fedora
 # (fedora-version-check.yml). A failed run opens an issue; the next good run
 # closes it. On a PR that changes it, it runs as a dry run.
 name: pins-check
