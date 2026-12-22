@@ -32,8 +32,9 @@ check "journal socket labelled for Caddy (D79)" bash -c 'matchpathcon /run/gantr
 check "packages"                   rpm -q caddy age git-core firewalld jq which tmux htop bootc systemd-journal-remote
 check "/usr/local is in the image" test ! -L /usr/local
 check "go $(want go)"              test "$(go version 2>&1 | awk '{print $3}')" = "go$(want go)"
-check "node $(want node)"          test "$(node --version 2>&1)" = "v$(want node)"
-check "npm runs"                   npm --version
+check "esbuild $(want esbuild)"    test "$(esbuild --version 2>&1)" = "$(want esbuild)"
+check "esbuild builds TSX (D104)"  bash -c 'echo "const n: number = 1; export const x = <b>{n}</b>" | esbuild --loader=tsx --minify | grep -q createElement'
+check "no Node or npm (D104)"      bash -c '! command -v node && ! command -v npm && ! command -v npx'
 check "launch"                     launch version
 check "host.toml shipped, valid"   launch validate /usr/share/gantry/host.toml
 check "no experiments in image"    bash -c '! grep -q "^\[\[experiment\]\]" /usr/share/gantry/host.toml'
@@ -132,8 +133,8 @@ check "gantry-posture alerts and recovers" bash -c 'systemctl cat gantry-posture
 check "gantry-posture can't read secrets (D103)" bash -c 'systemctl cat gantry-posture.service | grep -qx "InaccessiblePaths=-/etc/gantry/secrets"'
 check "posture units pass systemd-analyze verify" systemd-analyze verify --man=no gantry-posture.service gantry-posture.timer
 check "posture directory declared (D85)" bash -c 'systemd-tmpfiles --cat-config | grep -qE "^d /var/lib/gantry/posture "'
-check "posture checks shipped, executable, with titles" bash -c 'n=0; for f in /usr/lib/gantry/posture.d/*; do [ -x "$f" ] && bash -n "$f" && grep -q "^# title: " "$f" || exit 1; n=$((n+1)); done; [ "$n" -ge 15 ]'
-check "posture tools present" bash -c 'command -v openssl && command -v sshd && command -v update-crypto-policies && command -v rpm && command -v trust && command -v curl && command -v jq && command -v npm && test -s /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem'
+check "posture checks shipped, executable, with titles" bash -c 'n=0; for f in /usr/lib/gantry/posture.d/*; do [ -x "$f" ] && bash -n "$f" && grep -q "^# title: " "$f" || exit 1; n=$((n+1)); done; [ "$n" -ge 14 ]'
+check "posture tools present" bash -c 'command -v openssl && command -v sshd && command -v update-crypto-policies && command -v rpm && command -v trust && command -v curl && command -v jq && test -s /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem'
 check "govulncheck shipped (D90)" bash -c '/usr/libexec/gantry/govulncheck -h 2>&1 | grep -q "known vulnerabilities"'
 check "launch posture documented" bash -c 'launch help | grep -q "  posture "'
 check "drift.conf names the admin and image" bash -c 'grep -q "^admin " /usr/share/gantry/drift.conf && grep -q "^image " /usr/share/gantry/drift.conf'

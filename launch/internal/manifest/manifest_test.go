@@ -26,7 +26,7 @@ GREETING = "hi"
 }
 
 func TestParseStatic(t *testing.T) {
-	m, err := Parse([]byte("build = \"npm ci && npm run build\"\nstatic = \"dist\"\n"))
+	m, err := Parse([]byte("build = \"esbuild src/main.tsx --bundle --outfile=dist/app.js\"\nstatic = \"dist\"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

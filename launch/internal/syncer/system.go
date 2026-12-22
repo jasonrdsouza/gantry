@@ -106,7 +106,6 @@ func (Host) Build(b BuildSpec) error {
 		"-E", "GOFLAGS=-modcacherw",
 		"-E", "GOPATH=" + cache + "/go",
 		"-E", "GOCACHE=" + cache + "/go-build",
-		"-E", "npm_config_cache=" + cache + "/npm",
 		"/usr/bin/sh", "-c", BuildScript, "launch-build", b.Staging, b.Cmd,
 	}
 	c := exec.Command("systemd-run", args...)

@@ -97,7 +97,7 @@
     <div><dt>Fedora</dt><dd>{{.Fedora}}</dd></div>
     <div><dt>Kernel</dt><dd>{{kernel .Kernel}}</dd></div>
     {{with index .Toolchains "go"}}<div><dt>Go</dt><dd>{{.}}</dd></div>{{end}}
-    {{with index .Toolchains "node"}}<div><dt>Node</dt><dd>{{.}}</dd></div>{{end}}
+    {{with index .Toolchains "esbuild"}}<div><dt>esbuild</dt><dd>{{.}}</dd></div>{{end}}
     <div><dt>Packages</dt><dd><a href="#packages">{{len .Packages}}</a></dd></div>
   </dl>
 

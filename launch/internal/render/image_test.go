@@ -161,7 +161,7 @@ LOG_LEVEL = "debug"
 	if err != nil {
 		t.Fatal(err)
 	}
-	site, err := manifest.Parse([]byte("build = \"npm ci && npm run build\"\nstatic = \"dist\"\n"))
+	site, err := manifest.Parse([]byte("build = \"esbuild src/main.tsx --bundle --outfile=dist/app.js\"\nstatic = \"dist\"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

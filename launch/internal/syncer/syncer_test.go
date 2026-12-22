@@ -181,7 +181,7 @@ path = "hello"
 public = false
 `)
 	e.s = &Syncer{
-		Root: filepath.Join(tmp, "root"), Host: img, Toolchains: []byte("go 1.27.4\nnode 26.13.1\n"), Ref: "main",
+		Root: filepath.Join(tmp, "root"), Host: img, Toolchains: []byte("go 1.27.4\nesbuild 0.28.2\n"), Ref: "main",
 		Sys: e.sys, Out: os.Stderr,
 		Git: &Git{Dir: filepath.Join(tmp, "root", "var/cache/launch/src"), URL: func(r string) string {
 			return "file://" + filepath.Join(tmp, "repos", filepath.Base(r))
@@ -347,7 +347,7 @@ func TestFailedHealthRollsBack(t *testing.T) {
 func TestToolchainChangeRebuilds(t *testing.T) {
 	e := setup(t)
 	e.sync()
-	e.s.Toolchains = []byte("go 1.27.5\nnode 26.13.1\n")
+	e.s.Toolchains = []byte("go 1.27.5\nesbuild 0.28.2\n")
 	e.sync()
 	if e.sys.builds != 2 || !e.sys.did("systemctl restart launch@hello.service") {
 		t.Errorf("toolchain change didn't rebuild: builds=%d", e.sys.builds)

@@ -2,7 +2,7 @@
 # title: The box trusts no distrusted CA
 # ref: https://www.keytos.io/blog/pki/emudhra-ca-key-compromise/
 # What the box itself trusts when it fetches from GitHub, GHCR and the
-# module registries (curl, git, Go and Node all read Fedora's bundle).
+# module registries (curl, git and Go all read Fedora's bundle).
 #
 # 1. Distrust dates. When Mozilla distrusts a root it often sets a date
 #    after which the root's new certificates aren't trusted, and Fedora
