@@ -300,8 +300,8 @@ func TestBadArchivesChangeNothing(t *testing.T) {
 		"outside": func(t *testing.T) *bytes.Buffer {
 			return archive(t, entry{name: "var/lib/launch/status/h", body: "x"}, entry{name: "etc/sudoers.d/x", body: "x"})
 		},
-		"symlink": func(t *testing.T) *bytes.Buffer {
-			return archive(t, entry{name: "var/lib/launch/status/h", body: "x"}, entry{name: "var/lib/launch/status/link", typ: tar.TypeSymlink})
+		"link outside": func(t *testing.T) *bytes.Buffer {
+			return archive(t, entry{name: "var/lib/launch/status/h", body: "x"}, entry{name: "etc/sudoers.d/x", typ: tar.TypeSymlink})
 		},
 		"truncated": func(t *testing.T) *bytes.Buffer {
 			b := good(t)
@@ -331,6 +331,49 @@ func TestBadArchivesChangeNothing(t *testing.T) {
 				t.Errorf("staging left behind: %v", l)
 			}
 		})
+	}
+}
+
+// One experiment's links and special files don't stop the rest from being
+// restored, and are never placed (D101).
+func TestLinksAndSpecialFilesSkipped(t *testing.T) {
+	r, _, out := receiver(t)
+	es := []entry{
+		{name: "etc/gantry/secrets/linked", typ: tar.TypeSymlink},
+		{name: "var/lib/launch/linked", typ: tar.TypeSymlink}, // a whole entry
+		{name: "var/lib/launch/status/./", dir: true},         // as backup names them
+		{name: "var/lib/launch/status/./h", body: "x"},
+		{name: "var/lib/launch/status/./hard", typ: tar.TypeLink},
+		{name: "var/lib/launch/status/./pipe", typ: tar.TypeFifo},
+		{name: "var/lib/launch/notes/n", body: "y"},
+	}
+	for i := 0; i < maxSkippedShown; i++ {
+		es = append(es, entry{name: "var/lib/launch/status/./link" + strings.Repeat("x", i), typ: tar.TypeSymlink})
+	}
+	// Written through the skipped link: lands in the experiment's own data.
+	es = append(es, entry{name: "var/lib/launch/status/./link/file", body: "z"})
+	if err := r.Run(archive(t, es...)); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	data := filepath.Join(r.Root, PrivateLaunch)
+	for p, want := range map[string]string{"status/h": "x", "status/link/file": "z", "notes/n": "y"} {
+		if got := read(t, filepath.Join(data, p)); got != want {
+			t.Errorf("%s = %q, want %q", p, got, want)
+		}
+	}
+	filepath.Walk(r.Root, func(p string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() && !info.Mode().IsRegular() {
+			t.Errorf("placed a special file: %s", p)
+		}
+		return nil
+	})
+	for _, s := range []string{`skipped "var/lib/launch/status/pipe"`, `skipped "etc/gantry/secrets/linked"`, "skipped 4 more"} {
+		if !strings.Contains(out.String(), s) {
+			t.Errorf("output lacks %q:\n%s", s, out)
+		}
+	}
+	if l := leftovers(t, r.Root); len(l) > 0 {
+		t.Errorf("staging left behind: %v", l)
 	}
 }
 

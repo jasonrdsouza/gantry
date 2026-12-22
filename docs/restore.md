@@ -51,10 +51,12 @@ On the box, under launch's lock (so launch-sync waits):
   with the experiment stopped and started again. Data already there is
   moved aside to `<name>.before-restore-<time>`, never deleted; remove it
   once the restored experiment looks right.
+- **Links, pipes and other special files** in the archive are skipped and
+  listed. Only directories and regular files are placed (D101).
 - If any secret changed, Caddy and `gantry-secrets-check` restart.
 
-Nothing is placed until the whole archive has arrived and every entry has
-been checked, so a wrong key or a dropped connection changes nothing.
+Nothing is placed until the whole archive has arrived and every entry's
+path has been checked, so a wrong key or a dropped connection changes nothing.
 
 It restores **every** experiment in the archive. To bring back just one
 experiment's data on a running box, use the manual steps (3a) instead.
@@ -93,6 +95,8 @@ You get `restore/etc/gantry/secrets/…` and
 `restore/var/lib/launch/<name>/…`. Experiments' directories are real
 directories here: on the box each is a symlink into
 `/var/lib/private/launch/` (DynamicUser), and the archive follows it.
+Symlinks inside an experiment's data are archived as symlinks, never
+followed.
 
 ## 3a. Bring one experiment's data back (box running)
 
