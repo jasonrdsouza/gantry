@@ -2788,3 +2788,37 @@ recovery works again. So:
   that stands for now. It's worth revisiting at the move, once it's
   confirmed to work with bootc on Fedora 45.
 
+### D100. A release that points outside itself is refused
+
+A security audit (2026-12-22) found that launch left symlinks in
+releases as they were. Caddy serves a static experiment's release
+directly and follows symlinks, so a link to `/var/lib/caddy` would have
+published Caddy's TLS private keys, and one to another experiment's
+release would have skipped its login. The link could be committed, or
+made by a compromised build. No release on the box had one.
+
+`checkRelease` runs on the exported folder before the build, and on the
+build's result before it becomes a release. It allows directories,
+regular files, and symlinks that resolve inside the release through
+however many links. It refuses the rest: links that lead out, every
+absolute link, and pipes, sockets and devices.
+- **The resolving is Go's `os.Root`,** which fails at the first step
+  that would leave the directory. Comparing paths as text isn't enough,
+  because a link can leave through another link.
+- **The release directory itself must be real.** A build owns the
+  directory above its source, so it could swap the source for a link to
+  anywhere. The audit didn't mention this one.
+- **Refused before the move, not after.** Whatever sits in
+  `releases/<name>/<release>` gets deployed, so a check after the move
+  would be too late. For the same reason, a release whose permissions
+  can't be set is now removed.
+- **It opens the "can't deploy" issue.** The build unit succeeded, so
+  its own alert never fires. The issue names the path inside the
+  release, and stays open until the folder is fixed. Like a failed
+  build, a refused release isn't retried until something changes.
+- **The cost:** tools that make absolute links, such as Python virtual
+  environments, can't be deployed. The rule covers every experiment, not
+  only static ones, because root also reads files in releases (the
+  posture checks).
+- Rejected: telling Caddy not to follow symlinks. Its `file_server` has
+  no such setting, and `current` is itself a symlink.
