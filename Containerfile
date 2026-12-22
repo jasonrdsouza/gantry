@@ -51,6 +51,10 @@ COPY host.toml /src/host.toml
 # (launch/internal/sandbox), the activity feed's every service, each of
 # which it must show or leave out with a reason (launch/internal/syncer, D91).
 COPY files/usr/lib/systemd/system/*.service /src/files/usr/lib/systemd/system/
+# ...and the loopback rule beside drift check 7, which must agree with it
+# and with launch's port range (launch/internal/ports, D97).
+COPY files/usr/share/gantry/loopback.nft /src/files/usr/share/gantry/
+COPY files/usr/libexec/gantry/checks.sh /src/files/usr/libexec/gantry/
 WORKDIR /src/launch
 RUN go vet ./... && go test ./... \
  && go build -trimpath -ldflags "-s -w -X main.version=${IMAGE_VERSION}" -o /out/launch . \

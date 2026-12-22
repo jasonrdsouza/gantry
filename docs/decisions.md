@@ -2636,6 +2636,12 @@ traffic is always made on the box, so `meta skuid` always applies.
 - **The cost:** an experiment can't call another one's port, even on
   purpose. It goes through the public URL and Caddy, and through the
   login for a private one, which is the intended path anyway.
+- **The same goes for the admin account.** `curl 127.0.0.1:<port>`
+  needs `sudo`. `ssh -L` straight to an experiment's port is refused,
+  because sshd makes the connection as the admin. A `gantry-sandbox`
+  port published in 10000–10999 would be unreachable, so
+  `gantry-sandbox` refuses one with a message. The way to see an
+  experiment is its URL.
 - Drift check 7 now allows this table, and fails unless it holds exactly
   the image's rule. nft prints users back as UIDs, and Caddy's UID is
   allocated per box, so the check fills it in with `id -u caddy`.
@@ -2695,9 +2701,27 @@ namespaces, never the host's firewall:
 - Drift check 7's new logic passed with the rule loaded, and failed with
   Caddy dropped from it or the table missing.
 
-The end-to-end test runs on a local build of the image: Caddy still
-serves the status page, a second experiment is refused on loopback and
-sees no other release, and health checks still pass.
+End to end on a local build of the image (2026-12-21), with launch-sync
+synced from the branch:
+- `gantry-loopback` is active, and the rule printed back as `skuid != { 0, 977 }`.
+- **The status unit** (which uses `read_paths`) saw, from inside its own namespace:
+  - in `/var/cache/launch`, only `releases`, holding only `status`;
+  - in `/var/lib/gantry`, only `posture`;
+  - in `/run/gantry`, `status.json` (it read the hostname) and the gateway socket. The socket is 660 root:caddy, so it can't be used from inside.
+- **The status port:** root (health checks) and caddy each got HTTP 200, and the page rendered the box's status. Caddy answered HTTPS with 401 (the login), and logged no errors dialing the status port. The admin user was refused.
+- **Another experiment's sandbox** (the template's lines with `%i=gantry`) saw only its own release, and an empty `/var/lib/gantry` and `/run/gantry`. Its connection to the status port was refused at once, while `https://example.com` still returned 200.
+- **A forced rebuild** of the status page succeeded in the new build sandbox.
+- verify-host passed, including drift check 7's two new lines. It failed only `launch-sync.timer active`, because the timer was stopped for the test.
+
+A first attempt locked SSH out of the box. The source was copied with
+`git archive`, whose default umask of 002 made `/usr/share/gantry`
+group-writable in the image, and sshd's StrictModes refused the keys
+file. Changing modes on disk didn't help, because `/usr` boots from
+composefs, which keeps its own copy of the metadata. The box came back
+by repointing the default boot entry at the signed deployment from a
+rescue VM. Local builds now come from a `git clone`, and the built
+image's permissions are compared with the booted image before any
+switch.
 
 **It lands in two PRs, in order.** launch-sync reads host.toml from
 `main` within minutes of a merge, but the box gets a new `launch` only

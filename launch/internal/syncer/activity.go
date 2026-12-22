@@ -53,6 +53,7 @@ var LeftOut = map[string]string{
 	"gantry-alert@.service":      "runs when another unit fails; that failure is already a red line, and the Alerts card shows the issue",
 	"gantry-recover@.service":    "runs when a failed unit succeeds again; that run is already a line, and the issue closing leaves the Alerts card",
 	"launch@.service":            "an experiment's long-running service, never a run that finishes; its health is on its card",
+	"gantry-loopback.service":    "loads a fixed firewall rule once at boot, before anything it guards; a failure is an alert",
 	// launch-build-<name> is transient (systemd-run), not a file in the
 	// image; builds are already "deployed ..." or "build of ... failed".
 }

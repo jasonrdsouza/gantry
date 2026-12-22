@@ -1,7 +1,10 @@
 package ports
 
 import (
+	"fmt"
+	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -33,5 +36,24 @@ func TestAllocateFull(t *testing.T) {
 	_, err := Allocate([]string{"a"}, nil, func(int) bool { return true })
 	if err == nil {
 		t.Fatal("expected an error when every port is busy")
+	}
+}
+
+// The loopback rule guards exactly launch's port range, and drift check 7
+// looks for exactly the rule the file loads (D97).
+func TestLoopbackRuleMatches(t *testing.T) {
+	nft, err1 := os.ReadFile("../../../files/usr/share/gantry/loopback.nft")
+	checks, err2 := os.ReadFile("../../../files/usr/libexec/gantry/checks.sh")
+	if err1 != nil || err2 != nil {
+		t.Fatal(err1, err2)
+	}
+	rule := fmt.Sprintf(`oifname "lo" tcp dport %d-%d meta skuid != { root, caddy } reject with tcp reset`, First, Last)
+	if !strings.Contains(string(nft), "\t\t"+rule+"\n") {
+		t.Errorf("loopback.nft doesn't have the rule for ports %d-%d:\n%s", First, Last, rule)
+	}
+	// nft prints users back by uid; checks.sh fills in Caddy's on the box.
+	printed := fmt.Sprintf(`oifname \"lo\" tcp dport %d-%d meta skuid != { 0, $(id -u caddy 2>/dev/null) } reject with tcp reset`, First, Last)
+	if !strings.Contains(string(checks), `rule="`+printed+`"`) {
+		t.Errorf("checks.sh (drift check 7) doesn't look for the rule loopback.nft loads:\n%s", rule)
 	}
 }

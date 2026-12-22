@@ -66,6 +66,8 @@ check "zone: no open ssh service"  bash -c '! grep -E "^\s*services:.*\bssh\b" <
 check "zone: ssh only from ssh_from" bash -c 'grep -q "service name=\"ssh\"" <<< "$0" && ! grep -q "source address=\"0.0.0.0/0\"" <<< "$0"' "$zone"
 check "caddy enabled (preset)"     systemctl is-enabled --quiet caddy.service
 check "firewalld enabled (preset)" systemctl is-enabled --quiet firewalld.service
+check "loopback rule enabled, refusing experiment ports to all but root and caddy (D97)" bash -c 'systemctl is-enabled --quiet gantry-loopback.service && grep -q "tcp dport 10000-10999 meta skuid != { root, caddy } reject" /usr/share/gantry/loopback.nft'
+check "experiment sandbox shows only its own release and none of the box's state (D97)" bash -c 'u=/usr/lib/systemd/system/launch@.service; grep -qx "TemporaryFileSystem=/var/cache/launch:ro" $u && grep -qx "BindReadOnlyPaths=/var/cache/launch/releases/%i" $u && grep -qx "TemporaryFileSystem=/var/lib/gantry:ro /run/gantry:ro" $u'
 hash=$(caddy hash-password --plaintext smoke-test-only 2>/dev/null)
 check "Caddyfile validates"        env PRIVATE_AUTH_HASH="$hash" caddy validate --config /usr/share/gantry/Caddyfile
 check "caddy unit uses gantry config" bash -c 'systemctl cat caddy.service | grep -qx "ExecStart=/usr/bin/caddy run --config /usr/share/gantry/Caddyfile"'
