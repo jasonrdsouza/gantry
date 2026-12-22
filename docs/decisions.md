@@ -2733,3 +2733,28 @@ the hiding and the loopback rule. The status page then gets its
 exemption within one sync, before the image that hides the box's state
 reaches the box.
 
+### D99. Lockout recovery: no boot menu on GCP; a keyboard at home
+
+The spec named GCP's serial console as the way to reach the boot menu
+and boot the previous deployment. On 2026-12-21 it didn't work (D97,
+D98). The serial console shows GRUB's menu, but GRUB doesn't read keys
+from it: neither arrow keys nor GRUB's own Ctrl+N and Space did
+anything. The menu also shows for only about a second. The box came
+back from a rescue VM, by repointing the default boot entry at the
+good deployment. That procedure is now in the GCP appendix.
+
+The GCP VM is temporary, and gantry is moving to a box at home. There,
+a keyboard and screen reach the boot menu, so the documented manual
+recovery works again. So:
+- **No change to GRUB's serial input on the VM.** It's work for a
+  machine that's going away.
+- **When gantry moves home, raise GRUB's timeout** to a few seconds, so
+  the menu can be caught without pressing Esc at exactly the right
+  moment. It's a few seconds on every reboot, including the nightly
+  update's, which nobody watches.
+- **Automatic rollback on an unhealthy boot,** such as greenboot, was
+  considered. It would cover a lockout while Jason is away from home.
+  The spec chose against it ("Health and rollback": no greenboot), and
+  that stands for now. It's worth revisiting at the move, once it's
+  confirmed to work with bootc on Fedora 45.
+
