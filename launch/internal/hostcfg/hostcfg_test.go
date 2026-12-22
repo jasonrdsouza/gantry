@@ -100,6 +100,16 @@ func TestInvalid(t *testing.T) {
 		{"read path other data", `public = false`, "public = false\nread_paths = [\"/var/lib/private/launch/notes\"]", "would expose /var/lib/private"},
 		{"read path var", `public = false`, "public = false\nread_paths = [\"/var\"]", "would expose /var/cache/launch"},
 		{"read path home", `public = false`, "public = false\nread_paths = [\"/var/home/jason\"]", "would expose /var/home"},
+		{"read path caddy", `public = false`, "public = false\nread_paths = [\"/var/lib/caddy\"]", "would expose /var/lib/caddy"},
+		{"read path host keys", `public = false`, "public = false\nread_paths = [\"/etc/ssh/ssh_host_ed25519_key\"]", "would expose /etc/ssh"},
+		{"read path journal", `public = false`, "public = false\nread_paths = [\"/var/log\"]", "would expose /var/log/journal"},
+		{"read path alerts", `public = false`, "public = false\nread_paths = [\"/var/lib/gantry/alerts\"]", "would expose /var/lib/gantry/alerts"},
+		{"read path backup", `public = false`, "public = false\nread_paths = [\"/var/lib/gantry/backup\"]", "would expose /var/lib/gantry/backup"},
+		{"read path gantry state", `public = false`, "public = false\nread_paths = [\"/var/lib/gantry\"]", "would expose /var/lib/gantry/alerts"},
+		{"read path public posture", `public = false`, "public = true\nread_paths = [\"/var/lib/gantry/posture\"]", "to a public experiment"},
+		{"read path public posture file", `public = false`, "public = true\nread_paths = [\"/var/lib/gantry/posture/report.json\"]", "to a public experiment"},
+		{"read path public status", `public = false`, "public = true\nread_paths = [\"/run/gantry\"]", "would show /run/gantry to a public experiment"},
+		{"read path public run", `public = false`, "public = true\nread_paths = [\"/run\"]", "would show /run/gantry to a public experiment"},
 		{"exp name missing", `name = "hello"`, ``, "experiment[0].name: required"},
 		{"exp name uppercase", `name = "hello"`, `name = "Hello"`, "experiment[0].name: \"Hello\" must be"},
 		{"exp name too long", `name = "hello"`, `name = "` + strings.Repeat("a", MaxName+1) + `"`, "at most 24"},
@@ -134,6 +144,15 @@ func TestReadPathsAllowed(t *testing.T) {
 	}
 	if got := len(h.Experiments[0].ReadPaths); got != 4 {
 		t.Fatalf("got %d read paths, want 4", got)
+	}
+}
+
+// A public experiment may still read paths that aren't about the box's
+// weak spots (D106).
+func TestPublicReadPathsAllowed(t *testing.T) {
+	src := strings.Replace(load(t), "public = false", "public = true\nread_paths = [\"/var/lib/gantry/history\", \"/run/gantry-not\"]", 1)
+	if _, err := Parse([]byte(src)); err != nil {
+		t.Fatal(err)
 	}
 }
 
