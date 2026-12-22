@@ -502,10 +502,18 @@ way.
   to switch back, and closes itself once the box is on `:stable` again.
   The milestone 6 drift check covers it as well.
 - **Cleaned up:** after switching back, run `podman image rm
-  localhost/gantry:dev`, `podman system prune -f`, and `rm -rf
+  localhost/gantry:dev`, `podman system prune -af --build`, and `rm -rf
   /var/tmp/gantry-src`. `verify-host` fails if those leftovers remain while
   booted from the registry, and warns (rather than fails) while booted
   from a local build mid-test.
+  - Changed 2026-12-22: it was `prune -f`, which skips the paused steps
+    of an interrupted build and every image they hold (`--build` removes
+    them), and `verify-host` only looked for images named
+    `localhost/gantry`. So a killed test build left 13 unnamed images
+    and 14 paused steps unnoticed. Now any image in root's podman store
+    fails it, except the plain Fedora image `gantry-debug` keeps.
+    Nothing prunes on a timer: only a test build leaves images behind,
+    and until the test ends they're a useful cache.
 - **Signature enforcement (milestone 4b)** keeps allowing the
   `containers-storage` transport, so this flow keeps working. Only root on
   the box can use it, and root could change the policy anyway. The alert

@@ -34,7 +34,9 @@ booted=$(bootc status --format=json 2>/dev/null \
   | jq -r '.status.booted.image.image | "\(.transport):\(.image)"' 2>/dev/null)
 # Once back on the registry, fail on anything a local test left behind.
 if [[ "$booted" == registry:* ]]; then
-  check "no leftover local gantry images" bash -c '[ -z "$(podman images -q localhost/gantry 2>/dev/null)" ]'
+  # Any image counts, unnamed build layers included. The one exception is
+  # plain Fedora, which gantry-debug keeps (D38).
+  check "no leftover test build images (sudo podman system prune -af --build)" bash -c 'out=$(podman images -a --format "{{.Repository}}") && ! grep -qvx "quay.io/fedora/fedora" <<< "${out:-quay.io/fedora/fedora}"'
   check "no leftover /var/tmp/gantry-src" test ! -e /var/tmp/gantry-src
 fi
 

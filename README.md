@@ -237,7 +237,7 @@ experiment's data and reading archived logs are in
 | A secret is lost | Re-place it (above). Its value is also in the latest backup. |
 | The box is stolen | Assume its secrets are exposed (with TPM unlock, a skilled thief can read the disk; `docs/home-install.md`). Revoke `alert-token` and `launch-repo-token` on GitHub, delete the `gcs-backup.json` key in GCP, change the Caddy password, then rebuild from scratch with new ones. Backups are separately encrypted and safe. |
 | The box is gone | Rebuild from scratch (below); `launch restore` brings back its secrets and data. |
-| Testing an image on the box | Build there and `bootc switch --transport containers-storage localhost/gantry:dev`; afterwards `bootc switch --enforce-container-sigpolicy ghcr.io/jasonrdsouza/gantry:stable`, reboot, and clean up (`podman image rm`, `podman system prune -af`, `rm -rf /var/tmp/gantry-src`). `verify-host` warns until you do. |
+| Testing an image on the box | Build there and `bootc switch --transport containers-storage localhost/gantry:dev`; afterwards `bootc switch --enforce-container-sigpolicy ghcr.io/jasonrdsouza/gantry:stable`, reboot, and clean up (`podman image rm`, `podman system prune -af --build`, `rm -rf /var/tmp/gantry-src`). While you're on the test build `verify-host` warns; back on `:stable`, it fails until the leftovers are gone. |
 
 ## Rebuild from scratch
 
