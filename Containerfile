@@ -102,6 +102,14 @@ RUN mkdir -p /usr/local/bin \
  && ln -s ../node/bin/node ../node/bin/npm ../node/bin/npx /usr/local/bin/
 
 COPY files/ /
+# Git keeps only the executable bit, so files/ arrives with the modes the
+# checkout's umask gave it: group-writable under Fedora's default (002)
+# or `git archive`. sshd then refuses the keys file and sudo its
+# drop-ins, and it only shows once the box has booted the image (D98).
+# Nothing here may be group- or world-writable, so take those bits off
+# whatever was copied, and the image is the same from any checkout.
+RUN --mount=type=bind,source=files,target=/run/files \
+    cd /run/files && find . -mindepth 1 ! -type l -printf '/%P\0' | xargs -0 chmod go-w
 COPY --from=launch /out/launch /usr/bin/launch
 # Alerts are Go, with tests against a fake GitHub (D39); same path the units use.
 COPY --from=launch /out/gantry-alert /usr/libexec/gantry/alert

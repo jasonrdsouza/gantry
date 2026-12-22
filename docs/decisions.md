@@ -2709,3 +2709,33 @@ the hiding and the loopback rule. The status page then gets its
 exemption within one sync, before the image that hides the box's state
 reaches the box.
 
+### D98. The image build takes group and world write off what it copies from files/
+
+Git stores only a file's executable bit, so `files/` arrives in the
+build with the modes the checkout's umask gave it. CI's checkout uses
+022, so its images were always right. But Fedora's default umask for
+an ordinary user is 002, and so is `git archive`'s, and either gives
+group-writable files and directories. `COPY files/ /` carries those
+modes into the image. sshd's StrictModes then refuses the admin's keys
+file, which sits under a group-writable `/usr/share/gantry`, and sudo
+ignores group-writable drop-ins. Neither shows in the build, CI or the
+tests. It shows only once the box has booted the image.
+
+This happened on 2026-12-21, testing D97 with the documented local
+build on the box (spec: Bring-up). SSH was locked out until the boot
+entry was repaired from a rescue VM (D97 has the details).
+
+The Containerfile now runs `chmod go-w` on every path copied from
+`files/`, listed from a bind mount of `files/` right after the copy.
+- Nothing in `files/` can legitimately need those bits, since git can't
+  record them, so this never changes an intended mode. The image comes
+  out the same from any checkout.
+- Rejected: failing the build instead. The only remedy it could offer
+  is "re-clone with another umask", and there's no other mistake it
+  would catch.
+- Rejected: `COPY --chmod`, which sets one mode for everything and
+  would strip the executable bits.
+- A smoke-test check backs it up: every directory from `/` down to the
+  keys file, and the file itself, is owned by root and writable by no
+  one else.
+
