@@ -15,9 +15,9 @@ import (
 // paths that are checked out (sparse) or read.
 type Git struct {
 	Dir string
-	// TokenFile is read by git's credential helper only when a server asks
-	// for credentials (a private repo). The token never appears in argv,
-	// the environment or a config file.
+	// TokenFile is read by git's credential helper only when github.com
+	// asks for credentials (a private repo). The token never appears in
+	// argv, the environment or a config file, or goes to another host.
 	TokenFile string
 	// URL maps a repo (github.com/owner/name) to a clone URL; tests point
 	// it at local repos.
@@ -40,14 +40,17 @@ func (g *Git) cmd(dir string, args ...string) *exec.Cmd {
 		// root, and it prints the token from the file. Single quotes are
 		// safe: hostcfg only allows clean paths under /etc/gantry/secrets.
 		helper := fmt.Sprintf(`!f() { test "$1" = get || exit 0; echo username=x-access-token; printf 'password='; cat '%s'; }; f`, g.TokenFile)
-		base = append(base, "-c", "credential.helper="+helper)
+		base = append(base, "-c", "credential.https://github.com.helper="+helper)
 	}
 	if dir != "" {
 		base = append(base, "-C", dir)
 	}
 	c := exec.Command("git", append(base, args...)...)
-	// No user or system git config, and never prompt.
-	c.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
+	// No user or system git config, and never prompt. A transfer slower
+	// than 1 KB/s for a minute is given up, so a stalled server can't hold
+	// launch's lock, which the backup waits for (D102).
+	c.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0",
+		"GIT_HTTP_LOW_SPEED_LIMIT=1000", "GIT_HTTP_LOW_SPEED_TIME=60")
 	return c
 }
 

@@ -343,7 +343,7 @@ Each experiment's folder (the repo root, or its folder in moonshots) holds a `la
 
 - `build`: the command that produces the runnable output, e.g. `go build -o bin/app .`
 - `run`: the command to start it. It must listen on `$PORT` (assigned by `launch`) and should serve `/healthz`.
-- `health`: optional path checked after each deploy, default `/healthz`; it must answer 2xx within 30 seconds (D44).
+- `health`: optional path checked after each deploy, default `/healthz`; it must answer 2xx within 30 seconds (D44). A redirect doesn't count (D102).
 - `static`: instead of `run`, a directory Caddy serves as files. Covers single-page apps with no backend.
 - `env`: non-secret environment variables.
 - `secrets`: names of secret files the service needs, from `/etc/<slug>/secrets/<name>/<secret>`, passed with `LoadCredential=` and read at `$CREDENTIALS_DIRECTORY/<secret>` (D44).
