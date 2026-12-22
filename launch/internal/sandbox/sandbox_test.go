@@ -20,7 +20,7 @@ func TestPropertiesFromRealUnits(t *testing.T) {
 	for _, want := range []string{
 		"DynamicUser=yes", "User=launch-hello", "StateDirectory=launch/hello",
 		"WorkingDirectory=/var/cache/launch/releases/hello/current",
-		"ProtectSystem=strict", "SystemCallFilter=@system-service",
+		"ProtectSystem=strict", "SystemCallFilter=@system-service", "MemoryDenyWriteExecute=yes",
 		// Of launch's cache, only its own releases; none of the box's state (D97).
 		"TemporaryFileSystem=/var/cache/launch:ro",
 		"BindReadOnlyPaths=/var/cache/launch/releases/hello",

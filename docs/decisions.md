@@ -2933,3 +2933,30 @@ fetches nothing and runs no install scripts.
 
 **What it allows:** Node was the reason experiments couldn't be denied
 writable-and-executable memory. That follows in its own PR.
+
+### D105. Builds get the runtime sandbox, and neither gets writable-and-executable memory
+
+From the security audit (2026-12-22) and its addendum.
+
+**Builds.** D50 said a build has the same sandbox as the experiment, but
+the unit had since gained a system-call filter and more that builds
+lacked. Builds run the least trusted code on the box, so they now get
+all of it: `SystemCallFilter=@system-service`,
+`SystemCallArchitectures=native`, `RestrictAddressFamilies=`,
+`RestrictRealtime=` and `RemoveIPC=`.
+- `SystemCallErrorNumber=EPERM` comes with the filter, as in the unit.
+  Without it a blocked call kills the build instead of failing the call.
+- `SocketBindDeny=any`: a build can't listen on a port. This would have
+  broken some npm build tools, but those are gone (D104). A build that
+  runs tests against a local server fails; run those in the experiment's
+  own CI.
+- **A test compares the two.** It fails if `launch@.service` has a
+  restriction builds lack, unless the test lists why.
+
+**Both** get `MemoryDenyWriteExecute=yes`, so memory can't be writable
+and executable at once, which is how injected code usually runs. Node's
+JIT was the reason it was off (D104).
+- **The cost:** a program that compiles code as it runs won't work, such
+  as a Go program using a WebAssembly runtime with a JIT. If one is ever
+  needed, that's the time to decide whether to make it an option in
+  `host.toml`.
