@@ -70,13 +70,24 @@ const BuildScript = `set -e; rm -rf src; mkdir -p home; cp -R "$1" src; cd src; 
 type Host struct{ AlertBin string }
 
 func (Host) Build(b BuildSpec) error {
+	c := exec.Command("systemd-run", buildArgs(b)...)
+	if out, err := c.CombinedOutput(); err != nil {
+		return fmt.Errorf("build failed (%v): see journalctl -u launch-build-%s %s", err, b.Name, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// buildArgs is the build's transient unit. Its sandbox is the experiment's
+// own (launch@.service) wherever that makes sense for a build; a test
+// fails if the unit gains a restriction this lacks (D105).
+func buildArgs(b BuildSpec) []string {
 	unit := "launch-build-" + b.Name
 	// CacheDirectory is the build's only writable path. With DynamicUser
 	// it lives at /var/cache/private/launch-build/<name> (b.Dir). The
 	// build copies the staged tree into it itself, so every file belongs
 	// to the build user from the start; root never writes there (D50).
 	cache := "/var/cache/launch-build/" + b.Name
-	args := []string{
+	return []string{
 		"--wait", "--collect", "--quiet", "--unit=" + unit,
 		"--description=launch build " + b.Name,
 		"-p", "DynamicUser=yes", "-p", "User=launch-" + b.Name,
@@ -91,6 +102,12 @@ func (Host) Build(b BuildSpec) error {
 		"-p", "ProtectClock=yes", "-p", "ProtectHostname=yes",
 		"-p", "RestrictNamespaces=yes", "-p", "LockPersonality=yes",
 		"-p", "ProtectProc=invisible", "-p", "ProcSubset=pid",
+		"-p", "RestrictRealtime=yes", "-p", "RemoveIPC=yes",
+		"-p", "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX",
+		"-p", "SystemCallArchitectures=native", "-p", "SystemCallFilter=@system-service",
+		"-p", "SystemCallErrorNumber=EPERM", "-p", "MemoryDenyWriteExecute=yes",
+		// A build has no reason to listen on a port.
+		"-p", "SocketBindDeny=any",
 		// Like the experiment's own unit (D97): of launch's cache only its
 		// staged tree, and none of the box's state.
 		"-p", "TemporaryFileSystem=/var/cache/launch:ro",
@@ -108,11 +125,6 @@ func (Host) Build(b BuildSpec) error {
 		"-E", "GOCACHE=" + cache + "/go-build",
 		"/usr/bin/sh", "-c", BuildScript, "launch-build", b.Staging, b.Cmd,
 	}
-	c := exec.Command("systemd-run", args...)
-	if out, err := c.CombinedOutput(); err != nil {
-		return fmt.Errorf("build failed (%v): see journalctl -u %s %s", err, unit, strings.TrimSpace(string(out)))
-	}
-	return nil
 }
 
 func (Host) Systemctl(args ...string) error {
