@@ -36,30 +36,26 @@ func (h Host) Systemctl(args ...string) error { return h.run("systemctl", args..
 
 func (h Host) RotateJournal() error { return h.run("journalctl", "--rotate") }
 
+// tarArgs never includes --dereference: see dataMembers (D101).
+// --hard-dereference stores a second hard link to a file as a file, since
+// launch restore places only files and directories.
+func tarArgs(a Archive) []string {
+	args := []string{"--create", "--file=-", "--directory=" + a.Dir, "--hard-dereference"}
+	if a.Gzip {
+		args = append(args, "--gzip")
+	}
+	return append(append(args, "--"), a.Members...)
+}
+
 // Archive runs tar | age > Out. tar's exit status 1 means a file changed
 // while it was read (the secrets, or a [backup] path no experiment owns):
 // reported, but the archive is kept.
 func (h Host) Archive(ctx context.Context, a Archive) error {
-	targs := []string{"--create", "--file=-", "--directory=" + a.Dir}
-	if a.Gzip {
-		targs = append(targs, "--gzip")
-	}
-	if a.Dereference {
-		targs = append(targs, "--dereference")
-	}
-	if len(a.Exclude) > 0 {
-		targs = append(targs, "--anchored", "--no-wildcards")
-		for _, e := range a.Exclude {
-			targs = append(targs, "--exclude="+e)
-		}
-	}
-	targs = append(append(targs, "--"), a.Members...)
-
 	r, w, err := os.Pipe()
 	if err != nil {
 		return err
 	}
-	tar := exec.CommandContext(ctx, "tar", targs...)
+	tar := exec.CommandContext(ctx, "tar", tarArgs(a)...)
 	tar.Stdout, tar.Stderr = w, h.Out
 	age := exec.CommandContext(ctx, "age", "--encrypt", "--recipient", a.Recipient, "--output", a.Out)
 	age.Stdin, age.Stderr = r, h.Out

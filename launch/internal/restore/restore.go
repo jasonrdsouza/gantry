@@ -44,6 +44,8 @@ const (
 	LaunchData    = "/var/lib/launch"
 	PrivateLaunch = "/var/lib/private/launch"
 	secretsStage  = "/etc/gantry/.secrets-restore"
+	// maxSkippedShown caps the skipped entries named one by one.
+	maxSkippedShown = 20
 )
 
 // System is what a restore does to the host besides writing files. Tests
@@ -155,8 +157,8 @@ func (r *Receiver) Run(in io.Reader) (err error) {
 }
 
 // read writes every entry to its staging path and returns the secrets it
-// staged. Only directories and regular files inside the secrets directory
-// or a [backup] path are accepted.
+// staged. Entries outside the secrets directory and the [backup] paths are
+// refused; links and special files inside them are skipped.
 func (r *Receiver) read(in io.Reader, items map[string]*item) ([]string, error) {
 	gz, err := gzip.NewReader(in)
 	if err != nil {
@@ -167,7 +169,7 @@ func (r *Receiver) read(in io.Reader, items map[string]*item) ([]string, error) 
 	for _, p := range r.Host.Backup.Paths {
 		roots = append(roots, strings.Trim(filepath.Clean(p), "/"))
 	}
-	var secrets []string
+	var secrets, skipped []string
 	tr := tar.NewReader(gz)
 	for {
 		h, err := tr.Next()
@@ -181,9 +183,10 @@ func (r *Receiver) read(in io.Reader, items map[string]*item) ([]string, error) 
 		if !filepath.IsLocal(name) {
 			return nil, fmt.Errorf("archive entry %q is not a relative path inside the archive", h.Name)
 		}
-		if h.Typeflag != tar.TypeDir && h.Typeflag != tar.TypeReg {
-			return nil, fmt.Errorf("archive entry %q is not a file or directory (type %q)", h.Name, h.Typeflag)
-		}
+		// Links and special files are never placed (D101). They're skipped
+		// and reported rather than refused, so one experiment's can't keep
+		// everything else from being restored.
+		special := h.Typeflag != tar.TypeDir && h.Typeflag != tar.TypeReg
 
 		if h.Typeflag == tar.TypeDir && ancestor(name, append([]string{secretsRoot}, roots...)) {
 			continue // a parent like var/ or var/lib/: nothing to place
@@ -192,6 +195,10 @@ func (r *Receiver) read(in io.Reader, items map[string]*item) ([]string, error) 
 		switch rel, ok := under(name, secretsRoot); {
 		case ok:
 			if rel == "" {
+				continue
+			}
+			if special {
+				skipped = append(skipped, name)
 				continue
 			}
 			dst = filepath.Join(r.p(secretsStage), rel)
@@ -212,6 +219,10 @@ func (r *Receiver) read(in io.Reader, items map[string]*item) ([]string, error) 
 			if rel == "" {
 				continue // the [backup] path itself
 			}
+			if special {
+				skipped = append(skipped, name)
+				continue
+			}
 			first, rest, _ := strings.Cut(rel, "/")
 			it := items[root+"/"+first]
 			if it == nil {
@@ -229,6 +240,13 @@ func (r *Receiver) read(in io.Reader, items map[string]*item) ([]string, error) 
 		if err := write(dst, h, tr); err != nil {
 			return nil, err
 		}
+	}
+	for i, n := range skipped {
+		if i == maxSkippedShown {
+			r.logf("skipped %d more links or special files", len(skipped)-i)
+			break
+		}
+		r.logf("skipped %q: a link or special file, which restore doesn't place", n)
 	}
 	sort.Strings(secrets)
 	return secrets, nil

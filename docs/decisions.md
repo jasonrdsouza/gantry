@@ -2822,3 +2822,37 @@ absolute link, and pipes, sockets and devices.
   posture checks).
 - Rejected: telling Caddy not to follow symlinks. Its `file_server` has
   no such setting, and `current` is itself a symlink.
+
+### D101. Backups don't follow experiments' symlinks, and restore skips them
+
+The nightly tar ran as root with `--dereference`, needed because
+`DynamicUser` makes each `/var/lib/launch/<name>` a symlink. But that
+follows every symlink, including ones an experiment makes in its own
+data. A link to a host secret or another experiment's data was archived
+as an ordinary file in that experiment's folder, and a restore would
+have handed it over. A link to `/` would have archived the whole disk.
+The security audit found this (2026-12-22). No experiment had a link.
+
+**The backup** now follows one kind of link: an entry directly in a
+`[backup]` path that leads into `/var/lib/private`, which only root can
+write to. It does that by naming `<link>/.` as the thing to archive. A
+plain trailing slash doesn't work: GNU tar strips it and stores only the
+link, which would have been an empty backup (tested on the box).
+Everything else is stored as it is.
+- `--hard-dereference` stores a second hard link to a file as a file.
+- A secret that isn't a plain file would now be archived without its
+  contents, so the backup fails with its name, after uploading the rest.
+
+**Restore** used to refuse the whole archive if it held one link or
+special file. Tar already stored pipes and hard links that way, so one
+experiment could have made every backup unusable by `launch restore`.
+Now they're skipped and listed, and everything else is restored. Paths
+outside the secrets and `[backup]` paths are still refused.
+- **The cost:** symlinks in an experiment's data don't come back. An
+  experiment that needs one should make it when it starts.
+- Rejected: recreating the links that stay inside the experiment's own
+  folder. It needs resolving links in a half-written tree, for something
+  no experiment does (Tenet 8).
+- Archives made before this may hold a second hard link, or a second
+  symlink to the same file, as a hard link. Restoring one skips and
+  lists those.

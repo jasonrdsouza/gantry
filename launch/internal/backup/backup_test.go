@@ -130,13 +130,12 @@ func TestRun(t *testing.T) {
 		t.Errorf("uploaded %v", store.put)
 	}
 	data, logs := sys.archives[0], sys.archives[1]
-	if !reflect.DeepEqual(data.Members, []string{"etc/gantry/secrets", "var/lib/launch"}) ||
-		!reflect.DeepEqual(data.Exclude, []string{"var/lib/launch/gone"}) ||
-		!data.Gzip || !data.Dereference || data.Recipient != "age1xyz" {
+	if !reflect.DeepEqual(data.Members, []string{"etc/gantry/secrets", "var/lib/launch/notes/.", "var/lib/launch/site/.", "var/lib/launch/weather/."}) ||
+		!data.Gzip || data.Recipient != "age1xyz" {
 		t.Errorf("data archive: %+v", data)
 	}
 	if !reflect.DeepEqual(logs.Members, []string{"system@aa-01-01.journal", "system@aa-02-02.journal", "system@bb-03-03.journal~"}) ||
-		!logs.Gzip || logs.Dereference || !strings.HasSuffix(logs.Dir, "var/log/journal/abc123") {
+		!logs.Gzip || !strings.HasSuffix(logs.Dir, "var/log/journal/abc123") {
 		t.Errorf("logs archive: %+v", logs)
 	}
 	// Archives are removed once uploaded.

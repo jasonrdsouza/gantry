@@ -55,13 +55,11 @@ type System interface {
 
 // Archive is one tar | age pipeline.
 type Archive struct {
-	Dir         string   // tar --directory
-	Members     []string // relative to Dir
-	Exclude     []string // relative to Dir, exact names
-	Gzip        bool
-	Dereference bool
-	Recipient   string // age public key
-	Out         string
+	Dir       string   // tar --directory
+	Members   []string // relative to Dir
+	Gzip      bool
+	Recipient string // age public key
+	Out       string
 	// TarDone, if set, is called once tar has read everything, before age
 	// finishes: experiments stopped for the tar restart then.
 	TarDone func()
@@ -156,15 +154,18 @@ func (b *Backup) data(ctx context.Context, stamp string) (err error) {
 		}
 	}
 
-	members, exclude := b.dataMembers()
+	members := b.dataMembers()
 	if len(members) == 0 {
 		return fmt.Errorf("nothing to back up: none of the paths exist")
+	}
+	if found := b.linkedSecrets(); len(found) > 0 {
+		errs = append(errs, fmt.Errorf("secrets that aren't plain files, so their contents aren't backed up: %s", strings.Join(found, ", ")))
 	}
 	object := fmt.Sprintf("%s-%s.tar.gz.age", Slug, stamp)
 	out := filepath.Join(b.p(WorkDir), object)
 	defer os.Remove(out)
 	err = b.Sys.Archive(ctx, Archive{
-		Dir: b.p("/"), Members: members, Exclude: exclude, Gzip: true, Dereference: true,
+		Dir: b.p("/"), Members: members, Gzip: true,
 		Recipient: b.Host.Backup.AgeRecipient, Out: out, TarDone: restart,
 	})
 	restart()
@@ -188,36 +189,76 @@ func (b *Backup) deployed() []string {
 	return names
 }
 
-// dataMembers is the secrets directory plus [backup] paths, relative to
-// the root, skipping any that don't exist. tar follows symlinks
-// (DynamicUser makes each /var/lib/launch/<name> one), so a dangling one
-// directly under a path, left by a removed experiment, is excluded rather
-// than failing the archive.
-func (b *Backup) dataMembers() (members, exclude []string) {
-	seen := map[string]bool{}
-	for _, abs := range append([]string{strings.TrimSuffix(hostcfg.SecretsDir, "/")}, b.Host.Backup.Paths...) {
+// privateState is where systemd keeps a DynamicUser's state. It makes
+// /var/lib/launch/<name> a symlink into it. Only root can write to it.
+const privateState = "/var/lib/private"
+
+// dataMembers is the secrets directory plus what's in each [backup] path,
+// relative to the root, skipping any that don't exist.
+//
+// tar runs as root and never follows symlinks here, or an experiment could
+// link a secret, or another's data, into its own backup (D101). The one
+// exception is systemd's own link to an experiment's data, followed by
+// naming "<link>/.": tar strips a plain trailing slash and would store
+// just the link. A dangling one was left by a removed experiment.
+func (b *Backup) dataMembers() []string {
+	secrets := strings.Trim(hostcfg.SecretsDir, "/")
+	var members []string
+	if _, err := os.Stat(b.p(hostcfg.SecretsDir)); err != nil {
+		b.logf("skipping /%s: %v", secrets, err)
+	} else {
+		members = append(members, secrets)
+	}
+	private, _ := filepath.EvalSymlinks(b.p(privateState))
+	seen := map[string]bool{secrets: true}
+	for _, abs := range b.Host.Backup.Paths {
 		rel := strings.TrimPrefix(filepath.Clean(abs), "/")
 		if seen[rel] {
 			continue
 		}
 		seen[rel] = true
-		if _, err := os.Stat(b.p(abs)); err != nil {
+		st, err := os.Stat(b.p(abs))
+		if err != nil {
 			b.logf("skipping %s: %v", abs, err)
 			continue
 		}
-		members = append(members, rel)
-		entries, _ := os.ReadDir(b.p(abs))
+		entries, err := os.ReadDir(b.p(abs))
+		if !st.IsDir() || err != nil {
+			members = append(members, rel) // a file, or a directory tar will fail on
+			continue
+		}
 		for _, e := range entries {
-			if e.Type()&os.ModeSymlink == 0 {
-				continue
+			member := rel + "/" + e.Name()
+			if e.Type()&os.ModeSymlink != 0 {
+				real, err := filepath.EvalSymlinks(b.p(member))
+				if err != nil {
+					b.logf("skipping /%s: dangling symlink", member)
+					continue
+				}
+				if private != "" && strings.HasPrefix(real, private+"/") {
+					member += "/."
+				} else {
+					b.logf("/%s is a symlink out of %s: archiving the link, not what it points to", member, privateState)
+				}
 			}
-			if _, err := os.Stat(filepath.Join(b.p(abs), e.Name())); err != nil {
-				b.logf("skipping %s/%s: dangling symlink", abs, e.Name())
-				exclude = append(exclude, rel+"/"+e.Name())
-			}
+			members = append(members, member)
 		}
 	}
-	return members, exclude
+	return members
+}
+
+// linkedSecrets lists secrets that aren't plain files. They'd be archived
+// without their contents, so the backup reports them rather than leave a
+// restore to find out.
+func (b *Backup) linkedSecrets() []string {
+	var found []string
+	filepath.WalkDir(b.p(hostcfg.SecretsDir), func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && !d.Type().IsRegular() {
+			found = append(found, strings.TrimPrefix(p, b.p(hostcfg.SecretsDir)+"/"))
+		}
+		return nil
+	})
+	return found
 }
 
 // logs archives the journal files closed since the last backup. Rotating
