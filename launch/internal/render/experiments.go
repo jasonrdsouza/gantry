@@ -112,6 +112,12 @@ func dropIn(h *hostcfg.Host, d Deployed) File {
 		fmt.Fprintf(&b, "LoadCredential=%s:%s%s/%s\n", s, hostcfg.SecretsDir, d.Entry.Name, s)
 	}
 	fmt.Fprintf(&b, "SocketBindAllow=tcp:%d\nSocketBindDeny=any\n", d.Port)
+	if len(d.Entry.ReadPaths) > 0 {
+		// The template hides the box's state; these come back read-only
+		// (D97). hostcfg has checked each is a plain path that exposes
+		// nothing protected, so none needs quoting.
+		fmt.Fprintf(&b, "BindReadOnlyPaths=%s\n", strings.Join(d.Entry.ReadPaths, " "))
+	}
 	fmt.Fprintf(&b, "MemoryMax=%s\nCPUQuota=%s\n", mem, cpu)
 	fmt.Fprintf(&b, "ExecStart=/usr/bin/sh -c \"%s\"\n", unitEscape(m.Run, true))
 	return File{

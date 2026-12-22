@@ -117,6 +117,11 @@ type Experiment struct {
 	Public    bool   `toml:"public"`
 	MemoryMax string `toml:"memory_max,omitempty"`
 	CPUQuota  string `toml:"cpu_quota,omitempty"`
+	// ReadPaths are paths on the box mounted read-only into the
+	// experiment's sandbox, which otherwise hides the box's own state
+	// (the status page reads /run/gantry; D97). Validated against
+	// ProtectedPaths.
+	ReadPaths []string `toml:"read_paths,omitempty"`
 }
 
 // Source names where an experiment comes from, in messages and logs:
@@ -408,6 +413,7 @@ func (h *Host) validate() []string {
 			add(f+".branch", "%q is not a valid branch name", e.Branch)
 		}
 		errs = append(errs, limits(f, e.MemoryMax, e.CPUQuota, true)...)
+		errs = append(errs, readPaths(f+".read_paths", e.ReadPaths)...)
 		// The same folder may run twice from different branches, under
 		// different names (D60), but never twice from the same branch.
 		key := e.Repo + "//" + e.Path + "@" + e.Branch
@@ -443,6 +449,54 @@ func limits(prefix, mem, cpu string, optional bool) []string {
 		errs = append(errs, fmt.Sprintf("%s.cpu_quota: %q must be a percentage like 100%%", prefix, cpu))
 	}
 	return errs
+}
+
+// ProtectedPaths are what read_paths may never reach (D97): a path equal
+// to one, inside one, or above one (which would show it) is refused.
+// Unix permissions still apply inside a mount, so most of these would be
+// unreadable anyway; refusing them keeps a typo or a bad idea from
+// getting as far as the box.
+var ProtectedPaths = []string{
+	strings.TrimSuffix(SecretsDir, "/"),   // every experiment's secrets
+	"/var/cache/launch",                   // clones of private repos, launch's records, other releases
+	"/var/lib/launch", "/var/lib/private", // every experiment's data (DynamicUser)
+	"/root", "/home", "/var/home", "/var/roothome", // homes
+	"/dev", "/proc", "/sys", // the sandbox's own views of the kernel
+}
+
+// rePathChars keeps a read path a single, literal unit-file word: no
+// whitespace or quotes (word splitting), % (systemd specifiers), :
+// (mount options) or backslashes (escapes).
+var rePathChars = regexp.MustCompile(`^[A-Za-z0-9._@+/-]+$`)
+
+func readPaths(field string, paths []string) []string {
+	var errs []string
+	seen := map[string]bool{}
+	for i, p := range paths {
+		f := fmt.Sprintf("%s[%d]", field, i)
+		switch {
+		case !isCleanAbs(p) || p == "/":
+			errs = append(errs, fmt.Sprintf("%s: %q must be a clean absolute path, not /", f, p))
+		case !rePathChars.MatchString(p):
+			errs = append(errs, fmt.Sprintf("%s: %q may use only letters, digits and . _ @ + / -", f, p))
+		case seen[p]:
+			errs = append(errs, fmt.Sprintf("%s: duplicate path %q", f, p))
+		default:
+			for _, q := range ProtectedPaths {
+				if within(p, q) || within(q, p) {
+					errs = append(errs, fmt.Sprintf("%s: %q would expose %s, which experiments never read", f, p, q))
+					break
+				}
+			}
+		}
+		seen[p] = true
+	}
+	return errs
+}
+
+// within reports whether clean absolute path p is dir or inside it.
+func within(p, dir string) bool {
+	return p == dir || strings.HasPrefix(p, dir+"/")
 }
 
 func isCleanAbs(p string) bool {

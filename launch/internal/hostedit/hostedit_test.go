@@ -122,10 +122,14 @@ path = "zz/weather-viz"
 }
 
 func TestDefaultName(t *testing.T) {
-	for e, want := range map[hostcfg.Experiment]string{
-		{Repo: "github.com/jasonrdsouza/gantry", Path: "experiments/status"}: "status",
-		{Repo: "github.com/jasonrdsouza/blog"}:                               "blog",
+	for _, c := range []struct {
+		e    hostcfg.Experiment
+		want string
+	}{
+		{hostcfg.Experiment{Repo: "github.com/jasonrdsouza/gantry", Path: "experiments/status"}, "status"},
+		{hostcfg.Experiment{Repo: "github.com/jasonrdsouza/blog"}, "blog"},
 	} {
+		e, want := c.e, c.want
 		if got := DefaultName(e); got != want {
 			t.Errorf("DefaultName(%+v) = %q, want %q", e, got, want)
 		}
