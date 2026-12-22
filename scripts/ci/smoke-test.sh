@@ -43,6 +43,9 @@ check "no experiments in image"    bash -c '! grep -q "^\[\[experiment\]\]" /usr
 u=$(awk '$1 == "u" {print $2}' /usr/lib/sysusers.d/gantry-admin.conf)
 check "admin user rendered ($u)"   test -n "$u"
 check "keys file has a key"        grep -q '^ssh-' "/usr/share/gantry/ssh/$u.keys"
+# sshd (StrictModes) refuses the keys if any directory above them is
+# group- or world-writable (D98).
+check "keys path writable only by root, all the way up" bash -c "[ -z \"\$(find / /usr /usr/share /usr/share/gantry /usr/share/gantry/ssh /usr/share/gantry/ssh/$u.keys -maxdepth 0 \( -perm /022 -o ! -user root \))\" ]"
 check "sysusers creates admin"     bash -c "systemd-sysusers && [ \"\$(id -u $u)\" = 1000 ] && id -nG $u | grep -qw wheel"
 check "sudoers parses"             visudo -c -q
 ssh-keygen -A >/dev/null 2>&1
