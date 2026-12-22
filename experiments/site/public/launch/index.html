@@ -115,7 +115,7 @@ secrets = ["api-key"]</pre>
     <p class="intro">Experiments are often written quickly, sometimes by a coding agent. The box assumes they might misbehave and limits what each one can touch.</p>
     <div class="cols four">
       <div><h3>Its own user, never root</h3><p>Each experiment runs as a systemd service with a user created just for it. Builds run as that user too.</p></div>
-      <div><h3>Read-only code</h3><p>A built release belongs to root and can't be written to, so a running experiment can't change its own code.</p></div>
+      <div><h3>Read-only code</h3><p>A built release belongs to root and can't be written to, so a running experiment can't change its own code. A release with a link that leads outside its own folder is refused.</p></div>
       <div><h3>One place to write</h3><p>The only writable path is the experiment's own data directory. The rest of the system is read-only to it, and home directories are hidden.</p></div>
       <div><h3>Limits and loopback</h3><p>Memory and CPU are capped per experiment. It listens only on the box's loopback interface, and Caddy is the only way in from outside.</p></div>
     </div>

@@ -28,6 +28,9 @@ type State struct {
 	// rebuilt until the folder (or the toolchains) change, or `launch
 	// rebuild`. Its build issue stays open meanwhile.
 	BuildFailed string `json:"build_failed,omitempty"`
+	// Refused is why BuildFailed was refused after it built (D100): its
+	// deploy issue stays open meanwhile. Empty if the build itself failed.
+	Refused string `json:"refused,omitempty"`
 	// Commits maps each release in History to the commit it was built
 	// from, so a pinned release can be rebuilt after a toolchain change.
 	Commits map[string]string `json:"commits,omitempty"`

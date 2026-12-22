@@ -322,16 +322,27 @@ func (s *Syncer) plan(st store, exps []*exp) ([]*running, map[string]bool) {
 		case target == state.BuildFailed && !force:
 			s.logf("%s: release %s failed to build before; not retrying (launch rebuild %s to retry)", name, target, name)
 			s.notes[name] = fmt.Sprintf("release %s failed to build; not retrying until its folder changes or launch rebuild", target)
+			if state.Refused != "" {
+				s.notes[name] = state.Refused
+				s.stillProblem(x)
+			}
 		case force || !exists(filepath.Join(s.releases(name), target)):
 			os.Remove(st.flag(name, "rebuild"))
 			if err := s.build(x, name, commit, target); err != nil {
 				s.logf("%s: %v", name, err)
 				s.notes[name] = fmt.Sprintf("release %s failed to build (launch logs --build %s)", target, name)
 				s.commitEvent("build-failed", name, x.entry.Repo, commit, "build of %s failed", shortCommit(commit, target))
-				// The build unit opened its own alert.
-				state.BuildFailed = target
+				state.BuildFailed, state.Refused = target, ""
+				// A failed build unit opened its own alert, but here the
+				// build itself succeeded, so nothing else will.
+				var ref *refusedError
+				if errors.As(err, &ref) {
+					state.Refused = fmt.Sprintf("release %s refused: %s", target, ref.reason)
+					s.notes[name] = state.Refused
+					s.problem(x, state.Refused)
+				}
 			} else {
-				state.BuildFailed = ""
+				state.BuildFailed, state.Refused = "", ""
 				if state.Failed == target {
 					state.Failed = ""
 				}
@@ -342,7 +353,7 @@ func (s *Syncer) plan(st store, exps []*exp) ([]*running, map[string]bool) {
 			// The folder moved past the failed build to a release that's
 			// already built (typically a revert), so no build runs and the
 			// build unit's OnSuccess never closes its issue.
-			state.BuildFailed = ""
+			state.BuildFailed, state.Refused = "", ""
 			unit := "launch-build-" + name + ".service"
 			s.alert("resolve", unit, fmt.Sprintf("[%s] %s failed", s.Host.Hostname, unit),
 				fmt.Sprintf("Resolved: `%s` moved on to release `%s`, which is already built.", name, target))
@@ -418,6 +429,9 @@ func (s *Syncer) build(x *exp, name, commit, release string) error {
 	if err := s.Git.Export(x.entry.Repo, commit, x.entry.Path, staging); err != nil {
 		return err
 	}
+	if err := checkRelease(staging); err != nil {
+		return err
+	}
 	if err := freeze(staging); err != nil { // world-readable for the build user
 		return err
 	}
@@ -437,6 +451,10 @@ func (s *Syncer) build(x *exp, name, commit, release string) error {
 			return err
 		}
 		src = filepath.Join(dir, "src")
+		// Before the move, so a refused build never replaces a release.
+		if err := checkRelease(src); err != nil {
+			return err
+		}
 	}
 	dst := filepath.Join(s.releases(name), release)
 	if err := os.RemoveAll(dst); err != nil {
@@ -449,6 +467,7 @@ func (s *Syncer) build(x *exp, name, commit, release string) error {
 		return err
 	}
 	if err := freeze(dst); err != nil {
+		os.RemoveAll(dst) // plan deploys whatever is there
 		return err
 	}
 	// The whole experiment's releases directory, so it and `current` are
