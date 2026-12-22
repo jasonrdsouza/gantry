@@ -91,7 +91,11 @@ func (Host) Build(b BuildSpec) error {
 		"-p", "ProtectClock=yes", "-p", "ProtectHostname=yes",
 		"-p", "RestrictNamespaces=yes", "-p", "LockPersonality=yes",
 		"-p", "ProtectProc=invisible", "-p", "ProcSubset=pid",
-		"-p", "InaccessiblePaths=-/var/cache/launch/src -/var/cache/launch/state",
+		// Like the experiment's own unit (D97): of launch's cache only its
+		// staged tree, and none of the box's state.
+		"-p", "TemporaryFileSystem=/var/cache/launch:ro",
+		"-p", "BindReadOnlyPaths=" + b.Staging,
+		"-p", "TemporaryFileSystem=/var/lib/gantry:ro /run/gantry:ro",
 		"-p", "MemoryMax=" + b.MemoryMax, "-p", "CPUQuota=" + b.CPUQuota,
 		"-p", "RuntimeMaxSec=" + BuildTimeout,
 		// A failed build opens its own issue; the next good build closes it.

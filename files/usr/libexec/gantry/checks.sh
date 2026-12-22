@@ -189,7 +189,8 @@ check_kargs() {
   else bad "kargs: kernel arguments not from the image: $extra"; fi
 }
 
-# 7. The live firewall is the permanent one, and nothing else filters.
+# 7. The live firewall is the permanent one, and nothing else filters but
+#    gantry's loopback rule (D97), which must be loaded as the image has it.
 check_firewall() {
   local d kind
   # Runtime listings add status words and bind interfaces; neither is a rule.
@@ -199,9 +200,18 @@ check_firewall() {
     if [ -z "$d" ]; then ok "firewall: live $kind match the permanent ones"
     else bad "firewall: live $kind differ from the permanent ones (firewall-cmd --reload undoes it): $(grep -E '^[<>]' <<< "$d" | head -5 | tr '\n' ' ')"; fi
   done
-  d=$(nft list tables 2>&1 | grep -vx 'table inet firewalld' | tr '\n' ' ')
-  if [ -z "$d" ]; then ok "firewall: nftables holds only firewalld's table"
-  else bad "firewall: nftables tables firewalld doesn't own: $d"; fi
+  d=$(nft list tables 2>&1 | grep -vx -e 'table inet firewalld' -e 'table inet gantry_loopback' | tr '\n' ' ')
+  if [ -z "$d" ]; then ok "firewall: nftables holds only firewalld's and gantry's loopback tables"
+  else bad "firewall: nftables tables neither firewalld nor gantry owns: $d"; fi
+  # The loopback rule, as loopback.nft states it: one rule, refusing
+  # experiment ports to all but root and Caddy. nft prints users by uid,
+  # and Caddy's is allocated per box.
+  local rule
+  rule="oifname \"lo\" tcp dport 10000-10999 meta skuid != { 0, $(id -u caddy 2>/dev/null) } reject with tcp reset"
+  d=$(nft list chain inet gantry_loopback output 2>/dev/null | grep -cxF $'\t\t'"$rule")
+  if [ "$d" = 1 ] && [ "$(nft list chain inet gantry_loopback output 2>/dev/null | grep -v ' policy ' | grep -cE ' (reject|accept|drop|jump|goto)')" = 1 ]; then
+    ok "firewall: experiments reach each other only through Caddy (gantry_loopback)"
+  else bad "firewall: gantry_loopback isn't loaded as /usr/share/gantry/loopback.nft has it (systemctl restart gantry-loopback)"; fi
 }
 
 # 8. sshd's effective config, whatever drop-in or file it came from. Keys

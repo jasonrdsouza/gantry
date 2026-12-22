@@ -21,6 +21,10 @@ while getopts ":p:h" opt; do
   case $opt in
     p) [[ $OPTARG =~ ^[0-9]+$ ]] && (( OPTARG >= 1 && OPTARG <= 65535 )) \
          || { echo "gantry-sandbox: -p needs a port number" >&2; exit 2; }
+       # launch's experiment ports, which only Caddy and root may reach
+       # on loopback (D97): you couldn't connect to it.
+       (( OPTARG < 10000 || OPTARG > 10999 )) \
+         || { echo "gantry-sandbox: 10000-10999 are launch's experiment ports; pick another" >&2; exit 2; }
        ports+=(-p "127.0.0.1:${OPTARG}:${OPTARG}") ;;
     h) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
