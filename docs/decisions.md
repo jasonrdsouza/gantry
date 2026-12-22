@@ -2960,3 +2960,29 @@ JIT was the reason it was off (D104).
   as a Go program using a WebAssembly runtime with a JIT. If one is ever
   needed, that's the time to decide whether to make it an option in
   `host.toml`.
+
+### D106. Guardrails: what experiments may read, a live loopback test, a refused repo token
+
+The last fixes from the security audit (2026-12-22). None closes a hole
+that's open today; each catches a mistake earlier.
+
+- **More paths `read_paths` may never reach** (D97): `/var/lib/caddy`
+  (certificates' private keys), `/etc/ssh`, `/var/log/journal`, and
+  gantry's alert and backup records. File permissions already guard
+  most of these; the list stops a bad line in `host.toml` at CI.
+- **A public experiment can't read `/var/lib/gantry/posture` or
+  `/run/gantry`.** The posture report lists what's weak on the box and
+  every package version. The audit named only the report, but
+  `status.json` in `/run/gantry` carries the same findings. The status
+  page reads both and is private; making it public now fails
+  `launch validate`.
+- **verify-host tries the loopback rule for real.** The drift check
+  compares the rule's text. verify-host now also connects to an
+  experiment's port, as root (must work) and as a throwaway user (must be
+  refused).
+- **A refused repo token opens an issue.** D95 reads the token's expiry
+  from a header, but a revoked token gets HTTP 401 and no header, so
+  nothing was said about it. The heartbeat now opens "launch repo token
+  refused" on a 401 and closes it on a 200. Any other answer, such as
+  GitHub being down, changes nothing. It's a separate issue from the
+  expiry one because alerts are matched by title.
