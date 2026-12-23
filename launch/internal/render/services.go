@@ -105,6 +105,11 @@ func Caddyfile(h *hostcfg.Host) File {
 # passed through: entries, boots and a field's values. Responses are
 # compressed (a JSON entry carries every field, about 1 KB), and flushed
 # as they come so a followed log streams.
+#
+# Anyone can put text in the journal (a request's path, a username), so
+# the policy lets the page run and reach only its own files (D107). It's
+# set on what these handlers answer (the >), not on the error page,
+# whose styles are inline. no-cache: a page and its script must match.
 ` + hostcfg.LogsName + `.` + h.Caddy.Domain + ` {
 	import gantry_common
 	import gantry_private
@@ -113,12 +118,17 @@ func Caddyfile(h *hostcfg.Host) File {
 		path /entries /boots /fields/*
 	}
 	handle @journal {
+		header >Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
 		encode zstd gzip
 		reverse_proxy unix/` + GatewaySocket + ` {
 			flush_interval -1
 		}
 	}
 	handle {
+		header {
+			>Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			>Cache-Control "no-cache"
+		}
 		root * /usr/share/gantry/logs
 		file_server
 	}

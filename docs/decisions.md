@@ -3001,6 +3001,28 @@ that's open today; each catches a mistake earlier.
   GitHub being down, changes nothing. It's a separate issue from the
   expiry one because alerts are matched by title.
 
+### D107. The log viewer has a content security policy
+
+Deferred from the security audit (2026-12-22), added a day later.
+
+Anyone on the internet can put text in the journal, because Caddy logs
+the path of every request. The log viewer builds its page from that text,
+in the browser of someone who is signed in and can read the whole
+journal. It escapes everything it shows (D79), but one missed escape
+would let a request's path run as script there.
+
+- **The policy** lets the page load and connect to only its own files, so
+  an injected script doesn't run and has nowhere to send anything.
+  Journal responses get one that allows nothing at all.
+- **The script and styles moved out of `index.html`** into `app.js` and
+  `style.css`, because the policy blocks inline ones. `site-check.sh` fails if
+  one comes back. The files are served `no-cache`, so a page never runs
+  with an older script.
+- **Not on the error page,** which has inline styles and shows no
+  journal text.
+- **Only the log viewer.** Experiments decide their own policy: gantry
+  can't know what their pages load.
+
 ### D108. A posture check for the image signing key, and which key types work
 
 Jason asked on 2026-12-23 whether the signing key (D40) has the weakness
