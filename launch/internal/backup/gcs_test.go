@@ -222,3 +222,18 @@ func TestPutTokenOutageIsRetried(t *testing.T) {
 		t.Errorf("err = %v after %d uploads", err, len(*log))
 	}
 }
+
+// Only the key's type is recorded, never any of the key.
+func TestRecordKeyType(t *testing.T) {
+	key, _ := testKey(t)
+	out := filepath.Join(t.TempDir(), "upload-key")
+	if err := NewGCS("b", key).RecordKeyType(out); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(out); string(b) != "RSA-2048\n" {
+		t.Errorf("recorded %q", b)
+	}
+	if err := NewGCS("b", out).RecordKeyType(out); err == nil {
+		t.Error("a file that isn't a key was accepted")
+	}
+}

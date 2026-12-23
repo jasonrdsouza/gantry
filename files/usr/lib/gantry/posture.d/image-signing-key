@@ -18,16 +18,9 @@ if [ -z "$files" ]; then
   exit 0
 fi
 while read -r f; do
-  text=$(openssl pkey -pubin -in "$f" -noout -text 2>/dev/null)
-  bits=$(sed -nE 's/^.*Public-Key: \(([0-9]+) bit.*/\1/p' <<< "$text" | head -1)
-  case "$text" in
-    *ML-DSA*) ok "${f##*/} is a post-quantum ML-DSA key" ;;
-    *"NIST CURVE: P-384"*|*"NIST CURVE: P-521"*) ok "${f##*/} is an ECDSA key on a curve over 256 bits" ;;
-    *Modulus:*)
-      if [ "${bits:-0}" -ge 3072 ]; then ok "${f##*/} is an RSA-$bits key"
-      else warn "${f##*/} is an RSA-${bits:-?} key; use RSA 3072 or more"; fi ;;
-    *"NIST CURVE: P-256"*|*ED25519*) warn "${f##*/} is on a 256-bit elliptic curve; rotate to an RSA-3072 key (docs/decisions.md, D40 and D108)" ;;
-    *) bad "couldn't read the signing key $f" ;;
-  esac
+  k=$(openssl pkey -pubin -in "$f" -noout -text_pub 2>/dev/null | key_name)
+  if [ -z "$k" ]; then bad "couldn't read the signing key $f"
+  elif key_strong "$k"; then ok "${f##*/} is $k"
+  else warn "${f##*/} is $k; rotate to RSA-3072 (docs/decisions.md, D40 and D108)"; fi
 done <<< "$files"
 exit 0

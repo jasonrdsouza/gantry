@@ -98,6 +98,16 @@ func (g *GCS) readKey() (*serviceAccountKey, *rsa.PrivateKey, error) {
 	return &k, rk, nil
 }
 
+// RecordKeyType writes the upload key's type and size, e.g. RSA-2048, for
+// the posture check backup-upload-key, which can't read secrets (D108).
+func (g *GCS) RecordKeyType(file string) error {
+	_, rk, err := g.readKey()
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(file, []byte(fmt.Sprintf("RSA-%d\n", rk.N.BitLen())), 0o600)
+}
+
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
 // assertion is the signed JWT: "this key's account wants a storage token

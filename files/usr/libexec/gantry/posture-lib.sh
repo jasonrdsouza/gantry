@@ -33,3 +33,25 @@ tls_probe() {
 # sshd_opt NAME: sshd's effective value of one option (sshd -T), lowercase
 # name, every line of it.
 sshd_opt() { sshd -T 2>/dev/null | awk -v k="$1" 'tolower($1) == k { print $2 }'; }
+
+# key_name: names the key in `openssl pkey -noout -text_pub` output on
+# stdin: P-256, P-384, P-521, Ed25519, RSA-<bits>, ML-DSA, or nothing.
+key_name() {
+  local text; text=$(cat)
+  case "$text" in
+    *ML-DSA*) echo ML-DSA ;;
+    *ED25519*) echo Ed25519 ;;
+    *"NIST CURVE: "*) sed -n 's/^NIST CURVE: //p' <<< "$text" ;;
+    *Modulus:*) sed -nE 's/^.*Public-Key: \(([0-9]+) bit.*/RSA-\1/p' <<< "$text" ;;
+  esac
+}
+
+# key_strong NAME: not on a 256-bit elliptic curve, which the NSA's
+# advisory of 2026-12-01 steers everyone off, and not RSA under 3072.
+key_strong() {
+  case "$1" in
+    ML-DSA|P-384|P-521) return 0 ;;
+    RSA-*) [ "${1#RSA-}" -ge 3072 ] ;;
+    *) return 1 ;;
+  esac
+}

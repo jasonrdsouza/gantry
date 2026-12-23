@@ -1,0 +1,16 @@
+#!/bin/bash
+# title: The backup upload key is strong enough
+# ref: https://words.filippo.io/nsa-advisory/
+# The Google service-account key backups upload with. Checks can't see
+# secrets (D103), so `launch backup` records its type. Google makes these
+# RSA-2048, which isn't a 256-bit curve and which the advisory allows for
+# legacy uses, and this key can only add objects, so 2048 passes here.
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+k=$(cat "${GANTRY_UPLOAD_KEY:-/var/lib/gantry/backup/upload-key}" 2>/dev/null)
+case "$k" in
+  RSA-*) if [ "${k#RSA-}" -ge 2048 ]; then ok "the backup upload key is $k"; else warn "the backup upload key is $k; make a new one (install/secrets.example)"; fi ;;
+  "") warn "the backup upload key's type isn't recorded yet; the next backup does that" ;;
+  *) bad "the backup upload key has an unknown type: $k" ;;
+esac
+exit 0

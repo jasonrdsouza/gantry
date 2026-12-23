@@ -3056,5 +3056,34 @@ registry, and the box's skopeo 1.25.1 with a policy shaped like ours.
   ML-DSA support, and would also need the new bundle format.
 
 **The check,** `image-signing-key`, reads the trusted keys from the box's
-signature policy. A 256-bit curve or RSA under 3072 warns, with the usual
-90 days, because there is something to do about it now.
+signature policy. A 256-bit curve or RSA under 3072 warns.
+
+**Every other key now has a check too,** so none is forgotten:
+
+| Key | Check |
+| --- | --- |
+| Image signing | `image-signing-key` (new) |
+| Let's Encrypt account | `acme-account-key` (new) |
+| SSH keys on the GitHub account that owns this repo | `github-ssh-keys` (new) |
+| Backup upload (Google service account) | `backup-upload-key` (new) |
+| Site certificates and their CAs | `tls-certificates` |
+| Backup encryption | `backup-encryption` |
+| SSH admin and host keys | `ssh-admin-keys`, `ssh-host-keys` |
+
+- **The account key** isn't covered by Caddy's `key_type`, and Caddy
+  keeps it for good, so a better default won't replace it.
+- **GitHub keys** can push to this repo, and the box runs what it builds.
+  GitHub publishes them, so the check needs no token. Deploy keys aren't
+  public, so they aren't covered.
+- **The upload key** is a secret, which checks can't see (D103), so
+  `launch backup` records its type, never the key. RSA-2048 passes: it isn't
+  a 256-bit curve, it's what Google makes, and the key can only add
+  objects to the bucket.
+
+**Jason's plan (2026-12-23):** wait for vendors to change their defaults,
+and change the SSH and backup keys together once Fedora allows ML-DSA SSH
+keys. The usual 90-day deadline stays on these warnings on purpose:
+late March 2027 is about when the large vendors plan to have moved, so
+whatever hasn't been fixed by then fails, opens an issue, and gets
+decided by hand. The two SSH checks still wait on Fedora with no
+deadline.
