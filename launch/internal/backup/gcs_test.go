@@ -226,7 +226,7 @@ func TestPutTokenOutageIsRetried(t *testing.T) {
 // Only the key's type is recorded, never any of the key.
 func TestRecordKeyType(t *testing.T) {
 	key, _ := testKey(t)
-	out := filepath.Join(t.TempDir(), "upload-key")
+	out := filepath.Join(t.TempDir(), "upload-key-type")
 	if err := NewGCS("b", key).RecordKeyType(out); err != nil {
 		t.Fatal(err)
 	}

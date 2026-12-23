@@ -250,7 +250,7 @@ func runBackup() error {
 	defer stop()
 	store := backup.NewGCS(h.Backup.Bucket, h.Backup.CredentialsFile)
 	store.Out = os.Stdout
-	if err := store.RecordKeyType(backup.UploadKeyFile); err != nil {
+	if err := store.RecordKeyType(backup.UploadKeyTypeFile); err != nil {
 		fmt.Printf("couldn't record the upload key's type: %v\n", err) // the upload itself will say more
 	}
 	b := &backup.Backup{
