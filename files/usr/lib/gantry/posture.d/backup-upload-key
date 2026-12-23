@@ -7,7 +7,7 @@
 # legacy uses, and this key can only add objects, so 2048 passes here.
 set -u
 . /usr/libexec/gantry/posture-lib.sh
-k=$(cat "${GANTRY_UPLOAD_KEY:-/var/lib/gantry/backup/upload-key}" 2>/dev/null)
+k=$(cat "${GANTRY_UPLOAD_KEY_TYPE:-/var/lib/gantry/backup/upload-key-type}" 2>/dev/null)
 case "$k" in
   RSA-*) if [ "${k#RSA-}" -ge 2048 ]; then ok "the backup upload key is $k"; else warn "the backup upload key is $k; make a new one (install/secrets.example)"; fi ;;
   "") warn "the backup upload key's type isn't recorded yet; the next backup does that" ;;
