@@ -72,4 +72,6 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
-# MemoryDenyWriteExecute= can follow now that Node is gone (D104).
+# No memory both writable and executable, so injected code can't run. A
+# program that compiles code as it runs (a JIT) won't work (D105).
+MemoryDenyWriteExecute=yes

@@ -9,7 +9,8 @@
 #     count), and the box's timer runs outside GitHub's scheduler.
 #  3. Open an issue 30 days before a GitHub token on the box expires (the
 #     alert token, and launch's repo token if host.toml sets one); close
-#     it once a renewed token is in place (D95).
+#     it once a renewed token is in place (D95). Open one at once if
+#     GitHub refuses launch's repo token (D106).
 set -euo pipefail
 # shellcheck source=lib.sh
 . /usr/libexec/gantry/lib.sh
@@ -56,17 +57,30 @@ expiry_alert() {
 expiry_alert token-expiry "alert token" "$(expiry "$GH_HEADERS")" \
   "repo \`$REPO\` only; Issues, Variables and Actions read/write" "$(cfg alerts token_file)"
 
-# launch's token for private experiment repos (D48), if there is one. It
-# fails quietly when it expires: private syncs just stop. The header comes
+# launch's token for private experiment repos (D48), if there is one. A
+# token that's revoked, or already expired, gets HTTP 401 and no expiry
+# header, so that's an issue of its own (D106). The header comes
 # with any call the token makes; reading the (public) OS repo is the call
 # pins-check makes for BOT_TOKEN, and needs no extra permission.
 repo_token=$(cfg launch repo_token_file)
 if [ -n "$repo_token" ]; then
   if [ -r "$repo_token" ]; then
     hdr=$(mktemp)
-    printf 'header = "Authorization: Bearer %s"\n' "$(tr -d '\n' < "$repo_token")" |
-      curl -sS -K - -o /dev/null -D "$hdr" --max-time 30 -H 'Accept: application/vnd.github+json' \
-        "https://api.github.com/repos/$REPO" 2>/dev/null || true
+    status=$(printf 'header = "Authorization: Bearer %s"\n' "$(tr -d '\n' < "$repo_token")" |
+      curl -sS -K - -o /dev/null -D "$hdr" -w '%{http_code}' --max-time 30 -H 'Accept: application/vnd.github+json' \
+        "https://api.github.com/repos/$REPO" 2>/dev/null || true)
+    refused_title="[$HOST] launch repo token refused"
+    case "$status" in
+      401)
+        echo "heartbeat: launch repo token: refused by GitHub (HTTP 401)"
+        body=$(mktemp)
+        printf '%s\n' "GitHub refuses the box's launch repo token (HTTP 401): it was revoked, or it has expired. Private experiments can't sync until it's replaced; what's running keeps running." "" \
+          "Create a new fine-grained token (Contents read-only on the private experiment repos) and replace \`$repo_token\` on the box. Steps: README, \"Secrets\"." \
+          "" "This issue closes itself at the next heartbeat after the new token is in place." > "$body"
+        /usr/libexec/gantry/alert open repo-token-refused "$refused_title" "$body"; rm -f "$body" ;;
+      200) /usr/libexec/gantry/alert resolve repo-token-refused "$refused_title" "GitHub accepts the launch repo token again." ;;
+      *) echo "heartbeat: launch repo token: couldn't check it (HTTP $status)" ;;
+    esac
     expiry_alert repo-token-expiry "launch repo token" "$(expiry "$hdr")" \
       "Contents read-only on the private experiment repos" "$repo_token"
     rm -f "$hdr"
