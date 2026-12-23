@@ -81,3 +81,10 @@ repo = "github.com/jasonrdsouza/gantry"
 path = "experiments/site"
 branch = "main"
 public = true
+
+[[experiment]]
+name = "trips"
+repo = "github.com/jasonrdsouza/moonshots"
+path = "trips"
+branch = "main"
+public = false
