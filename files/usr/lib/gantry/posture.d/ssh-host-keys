@@ -2,23 +2,28 @@
 # title: SSH host keys
 # ref: https://words.filippo.io/nsa-advisory/
 # Every host key sshd is configured with exists, and the box has an
-# ML-DSA (ssh-mldsa44-ed25519) host key once sshd may use one.
+# ML-DSA (ssh-mldsa44-ed25519) host key once sshd may use one. Until then
+# the stopgap is for sshd to offer only its RSA-3072 key, and that passes.
+# The date is when to stop waiting for Fedora and do that (D108).
 set -u
 . /usr/libexec/gantry/posture-lib.sh
 algs=$(sshd_opt hostkeyalgorithms)
-missing=""
-mldsa=""
+missing="" mldsa="" weak="" strong=""
 while read -r f; do
   [ -n "$f" ] || continue
   case "$f" in *mldsa*) mldsa=$f; continue ;; esac
-  [ -s "$f" ] || missing="$missing ${f##*/}"
+  if [ ! -s "$f" ]; then missing="$missing ${f##*/}"; continue; fi
+  k=$(ssh_key_name "$(cat "$f.pub" 2>/dev/null)")
+  if key_strong "$k"; then strong="$strong, $k"; else weak="$weak, ${k:-${f##*/}}"; fi
 done <<< "$(sshd_opt hostkey)"
 if [ -n "$missing" ]; then warn "sshd is configured with host keys that don't exist:$missing"; else ok "every classical host key sshd is configured with exists"; fi
-if ! grep -q 'ssh-mldsa44-ed25519' <<< "$algs"; then
-  warn "sshd can't use an ML-DSA host key yet [waiting: Fedora's crypto policy allowing ssh-mldsa44-ed25519 host keys]"
-elif [ -n "$mldsa" ] && [ -s "$mldsa" ]; then
-  ok "the box has an ML-DSA host key (${mldsa##*/})"
+if grep -q 'ssh-mldsa44-ed25519' <<< "$algs"; then
+  if [ -n "$mldsa" ] && [ -s "$mldsa" ]; then ok "the box has an ML-DSA host key (${mldsa##*/})"
+  else warn "sshd accepts ML-DSA host keys but the box has none: ssh-keygen -t mldsa44-ed25519 -f /etc/ssh/ssh_host_mldsa44_ed25519_key"; fi
+elif [ -z "$weak" ]; then
+  # With no key at all, the warning above says so.
+  [ -z "$strong" ] || ok "sshd offers only strong host keys (${strong#, })"
 else
-  warn "sshd accepts ML-DSA host keys but the box has none: ssh-keygen -t mldsa44-ed25519 -f /etc/ssh/ssh_host_mldsa44_ed25519_key"
+  warn "sshd offers weak host keys (${weak#, }), and Fedora's crypto policy doesn't allow an ML-DSA one yet; offering only RSA-3072 is the stopgap [by 2027-03-23]"
 fi
 exit 0

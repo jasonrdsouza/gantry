@@ -3085,5 +3085,10 @@ and change the SSH and backup keys together once Fedora allows ML-DSA SSH
 keys. The usual 90-day deadline stays on these warnings on purpose:
 late March 2027 is about when the large vendors plan to have moved, so
 whatever hasn't been fixed by then fails, opens an issue, and gets
-decided by hand. The two SSH checks still wait on Fedora with no
-deadline.
+decided by hand.
+
+**The two SSH checks get the same deadline,** 2027-03-23. They used to
+wait on Fedora with none, because ML-DSA was the only fix they knew of.
+RSA-3072 is one too, so they now accept it: an RSA-3072 or P-384 admin
+key, or an sshd that offers only host keys that strong. If Fedora allows
+ML-DSA first, they ask for that instead, with the usual 90 days.

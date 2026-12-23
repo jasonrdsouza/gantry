@@ -55,3 +55,15 @@ key_strong() {
     *) return 1 ;;
   esac
 }
+
+# ssh_key_name "TYPE BASE64 ...": the same names, for an OpenSSH public key.
+ssh_key_name() {
+  local bits
+  case "$1" in
+    ssh-mldsa*) echo ML-DSA ;;
+    ssh-rsa*) read -r bits _ < <(ssh-keygen -lf - <<< "$1" 2>/dev/null); echo "RSA-${bits:-0}" ;;
+    ssh-ed25519*|sk-ssh-ed25519*) echo Ed25519 ;;
+    ecdsa-sha2-nistp*|sk-ecdsa-sha2-nistp*) sed -E 's/^[a-z0-9-]*nistp([0-9]+).*/P-\1/' <<< "$1" ;;
+    *) echo "${1%% *}" ;;
+  esac
+}

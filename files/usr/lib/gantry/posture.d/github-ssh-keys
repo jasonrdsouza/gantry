@@ -15,14 +15,7 @@ fi
 keys=$(jq -r '.[] | "\(.id) \(.key)"' <<< "$resp")
 if [ -z "$keys" ]; then ok "$owner has no SSH keys on GitHub"; exit 0; fi
 while read -r id key; do
-  read -r bits _ < <(ssh-keygen -lf - <<< "$key" 2>/dev/null)
-  case "$key" in
-    ssh-mldsa*) k=ML-DSA ;;
-    ssh-rsa*) k=RSA-${bits:-0} ;;
-    ssh-ed25519*|sk-ssh-ed25519*) k=Ed25519 ;;
-    *ecdsa-sha2-nistp*) k=P-$(sed -E 's/^.*nistp([0-9]+).*/\1/' <<< "${key%% *}") ;;
-    *) k=${key%% *} ;;
-  esac
+  k=$(ssh_key_name "$key")
   if key_strong "$k"; then ok "GitHub key $id of $owner is $k"
   else warn "GitHub key $id of $owner is $k; replace it with RSA-3072, or ML-DSA once GitHub accepts it"; fi
 done <<< "$keys"
