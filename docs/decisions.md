@@ -3092,3 +3092,22 @@ wait on Fedora with none, because ML-DSA was the only fix they knew of.
 RSA-3072 is one too, so they now accept it: an RSA-3072 or P-384 admin
 key, or an sshd that offers only host keys that strong. If Fedora allows
 ML-DSA first, they ask for that instead, with the usual 90 days.
+
+### D109. sshd offers only its RSA-3072 host key, and ML-DSA when it can
+
+Fedora's sshd creates and offers P-256, Ed25519 and RSA-3072 host keys.
+The first two are on the 256-bit curves D108 is about. The box's
+`sshd` drop-in now names the host keys to use: RSA-3072, and the
+ML-DSA one for when it exists and Fedora's crypto policy allows it.
+
+- **Not against Fedora's grain.** `HostKey` is the setting for this, in
+  a drop-in gantry already ships. The crypto policy still decides the
+  algorithms. Fedora still creates the other two keys; they sit unused,
+  and deleting them would only make it create them again.
+- **The costs:** gantry owns the list, so a later key type needs a PR.
+  sshd logs that it can't load the ML-DSA key until there is one. A machine
+  that has saved only one of the old keys sees a host key warning.
+- **Each client has to forget the old keys too,** or whoever breaks one
+  could still pose as the box to it. OpenSSH does that by itself after
+  connecting (`UpdateHostKeys`, on by default in most setups).
+- The admin key is separate, and still waits for ML-DSA (D108).
