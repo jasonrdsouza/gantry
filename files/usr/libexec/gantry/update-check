@@ -27,7 +27,7 @@ if [ "$transport" != registry ]; then
   # Back to the registry image with signatures enforced, as the README
   # says; without the flag, the drift check flags the deployment.
   echo "update-check: fine while testing; when done: sudo bootc switch --enforce-container-sigpolicy $want && sudo systemctl reboot,"
-  echo "update-check: then clean up: sudo podman image rm localhost/gantry:dev; sudo podman system prune -af; rm -rf /var/tmp/gantry-src"
+  echo "update-check: then clean up: sudo podman image rm localhost/gantry:dev; sudo podman system prune -af --build; rm -rf /var/tmp/gantry-src"
   exit 1
 fi
 
