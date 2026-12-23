@@ -66,6 +66,9 @@ func Image(h *hostcfg.Host) []File {
 		// own drop-in is 50-redhat.conf, so 40- wins. No AuthorizedKeysCommand
 		// line: none is the default, and setting it logged an error on every
 		// login; the drift check asserts the effective value (check 8).
+		// The HostKey lines leave out Fedora's P-256 and Ed25519 host keys,
+		// which are on 256-bit curves (D109). The ML-DSA one comes into use
+		// once it exists and Fedora's crypto policy allows it.
 		{Path: "etc/ssh/sshd_config.d/40-gantry.conf", Mode: 0o600, Content: header +
 			"PasswordAuthentication no\n" +
 			"KbdInteractiveAuthentication no\n" +
@@ -73,7 +76,9 @@ func Image(h *hostcfg.Host) []File {
 			"PubkeyAuthentication yes\n" +
 			"AuthenticationMethods publickey\n" +
 			"AllowUsers " + u + "\n" +
-			"AuthorizedKeysFile /" + KeysDir + "/%u.keys\n"},
+			"AuthorizedKeysFile /" + KeysDir + "/%u.keys\n" +
+			"HostKey /etc/ssh/ssh_host_rsa_key\n" +
+			"HostKey /etc/ssh/ssh_host_mldsa44_ed25519_key\n"},
 
 		// Subordinate IDs so the admin can run rootless podman
 		// (gantry-sandbox). sysusers doesn't create them, and setup ships

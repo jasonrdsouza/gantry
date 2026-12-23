@@ -138,6 +138,7 @@ check "posture tools present" bash -c 'command -v openssl && command -v ssh-keyg
 check "govulncheck shipped (D90)" bash -c '/usr/libexec/gantry/govulncheck -h 2>&1 | grep -q "known vulnerabilities"'
 check "launch posture documented" bash -c 'launch help | grep -q "  posture "'
 check "drift.conf names the admin and image" bash -c 'grep -q "^admin " /usr/share/gantry/drift.conf && grep -q "^image " /usr/share/gantry/drift.conf'
+check "sshd offers no 256-bit-curve host key (D109)" test "$(sshd -T 2>/dev/null | sed -n 's/^hostkey //Ip' | sort | paste -sd' ' -)" = "/etc/ssh/ssh_host_mldsa44_ed25519_key /etc/ssh/ssh_host_rsa_key"
 check "sshd drop-in sets no AuthorizedKeysCommand" bash -c '! grep -qi AuthorizedKeysCommand /etc/ssh/sshd_config.d/40-gantry.conf'
 check "backup tools present" bash -c 'command -v tar && command -v age && command -v journalctl' 
 check "launch units pass systemd-analyze verify" systemd-analyze verify --man=no launch-sync.service launch-sync.timer launch-status.service launch-status.timer
