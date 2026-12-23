@@ -12,12 +12,12 @@ bad()  { echo "FAIL $*"; }
 tls_host() { echo "ping.$(cfg caddy domain)"; }
 
 # tls_hosts: every HTTPS name Caddy serves on this box, one per line:
-# ping.<domain>, each experiment's URL and the log viewer's, from the
-# status file (launch-sync writes it every few minutes).
+# ping.<domain>, each experiment's URL and other domains (D111), and the
+# log viewer's, from the status file (launch-sync writes it every few minutes).
 tls_hosts() {
   {
     tls_host
-    jq -r '(.experiments[]?.url), .logs_url | strings | select(startswith("https://"))' \
+    jq -r '(.experiments[]? | .url, (.domains[]? | "https://" + .)), .logs_url | strings | select(startswith("https://"))' \
       "${GANTRY_STATUS:-/run/gantry/status.json}" 2>/dev/null | sed -E 's#^https://##; s#[/:].*##'
   } | awk 'NF && !seen[$0]++'
 }

@@ -90,6 +90,7 @@ func (s *Syncer) writeStatus(run []*running, exps []*exp, ports map[string]int, 
 		st.Experiments = append(st.Experiments, status.Experiment{
 			Name:      r.name,
 			URL:       "https://" + r.name + "." + s.Host.Caddy.Domain,
+			Domains:   r.entry.Domains,
 			Public:    r.entry.Public,
 			Static:    r.m.Static != "",
 			Source:    r.st.Source,

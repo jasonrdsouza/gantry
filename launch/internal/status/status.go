@@ -156,11 +156,14 @@ type Sync struct {
 }
 
 type Experiment struct {
-	Name   string `json:"name"`
-	URL    string `json:"url"`
-	Public bool   `json:"public"`
-	Static bool   `json:"static,omitempty"`
-	Source string `json:"source"`
+	Name string `json:"name"`
+	URL  string `json:"url"`
+	// Domains are the other names it's served at (D111); the posture
+	// checks test each one's certificate.
+	Domains []string `json:"domains,omitempty"`
+	Public  bool     `json:"public"`
+	Static  bool     `json:"static,omitempty"`
+	Source  string   `json:"source"`
 	// Release is the deployed release directory, Commit the commit it was
 	// built from (when known).
 	Release string `json:"release,omitempty"`
