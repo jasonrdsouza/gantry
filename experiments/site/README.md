@@ -26,6 +26,14 @@ as files.
 To preview locally: `cd experiments/site/public && python3 -m http.server`,
 then open http://localhost:8000/.
 
+## What it says
+
+The site says what gantry does, and takes it as given that it works. So
+no "this is tested" or "we've done this for real": vouching for one
+feature makes a reader doubt the others. Don't bring up a problem nobody
+would expect either, just to say gantry prevents it. Evidence belongs in
+`docs/acceptance.md`, `docs/decisions.md` and the PRs.
+
 ## Keeping it current
 
 The site states facts about gantry that live elsewhere in the repo. A PR
@@ -45,7 +53,7 @@ that changes one of these updates the page in the same PR (CLAUDE.md,
 | Where state lives, what's backed up, logs kept a year | launch, Built in | spec → Experiments, D62, D63, D71 |
 | What the status page shows | Built in | `experiments/status/README.md`, D61, D73, D91; the screenshot from `screenshot.sh` |
 | Alerts: one issue per failure with a link to its logs (no log lines), a comment at most hourly, the offline queue, self-closing | Built in | `launch/internal/alert/`, D43, D51, D80 |
-| Backups: age, write-only credentials, 30 days and a year, restores tested, GCS today; `launch restore` is one command, decrypts on the laptop, streams over SSH | Built in, launch | D62, D63, D71, D82, `docs/acceptance.md` criteria 14 and 17 |
+| Backups: age, write-only credentials, 30 days and a year, GCS today; `launch restore` is one command, decrypts on the laptop, streams over SSH | Built in, launch | D62, D63, D71, D82, `docs/acceptance.md` criteria 14 and 17 |
 | The checks and their cadence: updates nightly (alert after 7 days), heartbeat daily, drift nightly, bots daily and weekly, cleanup monthly | Built in | the timers in `files/`, `.github/workflows/`, `host.toml`, D35, D68 |
 | The tracks diagram: what flows from Fedora and from your push to the box, and alerts back to you | Overview | the same sources as the two tracks, D43 |
 | The lifecycle loop: step 1 once, steps 2 to 5 every sync | launch | `host.toml` `[launch] sync_interval`, D50 |
