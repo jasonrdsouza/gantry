@@ -13,7 +13,7 @@ with Caddy's templates; no scripts, no outside requests. */ -}}
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex">
 {{if $down}}<meta http-equiv="refresh" content="15">{{end}}
-<title>{{if eq $code "401"}}{{$name}} is private{{else if $down}}{{$name}} isn't answering{{else}}Error {{$code}}{{end}} · gantry</title>
+<title>{{if eq $code "401"}}{{$name | html}} is private{{else if $down}}{{$name | html}} isn't answering{{else}}Error {{$code}}{{end}} · gantry</title>
 <style>
   :root { --bg: #f5f5f4; --card: #ffffff; --line: #e5e4e1; --text: #17181a; --muted: #67686c; --accent: #d9480f; }
   @media (prefers-color-scheme: dark) {
@@ -40,17 +40,17 @@ with Caddy's templates; no scripts, no outside requests. */ -}}
 
 <div class="card">
 {{if eq $code "401"}}
-  <h1>{{$name}} is private</h1>
+  <h1>{{$name | html}} is private</h1>
   <p>It's one of the lab's private experiments. Reload the page and sign in with the lab password to see it.</p>
 {{else if $down}}
-  <h1>{{$name}} isn't answering</h1>
+  <h1>{{$name | html}} isn't answering</h1>
   <p>It may be restarting after a deploy or an update, which takes a few seconds. This page tries again every 15 seconds.</p>
 {{else}}
   <h1>Something went wrong</h1>
   <p>The server couldn't handle this request.</p>
 {{end}}
 </div>
-<p class="meta"><span>{{$code}}</span><span>·</span><code>{{.Host}}</code></p>
+<p class="meta"><span>{{$code}}</span><span>·</span><code>{{.Host | html}}</code></p>
 </main>
 </body>
 </html>

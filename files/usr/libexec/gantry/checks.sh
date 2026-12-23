@@ -203,13 +203,13 @@ check_firewall() {
   d=$(nft list tables 2>&1 | grep -vx -e 'table inet firewalld' -e 'table inet gantry_loopback' | tr '\n' ' ')
   if [ -z "$d" ]; then ok "firewall: nftables holds only firewalld's and gantry's loopback tables"
   else bad "firewall: nftables tables neither firewalld nor gantry owns: $d"; fi
-  # The loopback rule, as loopback.nft states it: one rule, refusing
-  # experiment ports to all but root and Caddy. nft prints users by uid,
-  # and Caddy's is allocated per box.
-  local rule
-  rule="oifname \"lo\" tcp dport 10000-10999 meta skuid != { 0, $(id -u caddy 2>/dev/null) } reject with tcp reset"
-  d=$(nft list chain inet gantry_loopback output 2>/dev/null | grep -cxF $'\t\t'"$rule")
-  if [ "$d" = 1 ] && [ "$(nft list chain inet gantry_loopback output 2>/dev/null | grep -v ' policy ' | grep -cE ' (reject|accept|drop|jump|goto)')" = 1 ]; then
+  # The whole loopback table, as loopback.nft states it, so an extra rule or
+  # chain, another policy or another hook shows too (D110). nft prints
+  # users by uid, and Caddy's is allocated per box.
+  local uid want
+  uid=$(id -u caddy 2>/dev/null)
+  want=$(sed -n '/^table /,$p' /usr/share/gantry/loopback.nft | sed "s/{ root, caddy }/{ 0, $uid }/")
+  if [ -n "$uid" ] && [ -n "$want" ] && [ "$(nft list table inet gantry_loopback 2>/dev/null)" = "$want" ]; then
     ok "firewall: experiments reach each other only through Caddy (gantry_loopback)"
   else bad "firewall: gantry_loopback isn't loaded as /usr/share/gantry/loopback.nft has it (systemctl restart gantry-loopback)"; fi
 }

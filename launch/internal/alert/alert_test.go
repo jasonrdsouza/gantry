@@ -327,3 +327,22 @@ func TestConcurrentFlushesSendEachEntryOnce(t *testing.T) {
 		t.Errorf("got %d issues, %d queued; want 6 and 0", len(h.gh.issues), h.queueLen())
 	}
 }
+
+// Keys name files under the state directory, so one can't point outside it.
+// A systemd-escaped unit name has a backslash and still has to alert.
+func TestKeysArePlainFileNames(t *testing.T) {
+	a := New("http://127.0.0.1:1", "o/r", "t", "h", t.TempDir())
+	for _, k := range []string{"", ".", "..", "../last/x", "a/b", "/etc/x"} {
+		if err := a.Open(k, "t", "b"); err == nil {
+			t.Errorf("Open accepted %q", k)
+		}
+		if err := a.Resolve(k, "t", "b"); err == nil {
+			t.Errorf("Resolve accepted %q", k)
+		}
+	}
+	h := newHarness(t)
+	h.fail(`dev-disk-by\x2dlabel.service`)
+	if _, err := os.Stat(h.a.path("open", `dev-disk-by\x2dlabel.service`)); err != nil {
+		t.Errorf("a unit name with a backslash didn't alert: %v", err)
+	}
+}

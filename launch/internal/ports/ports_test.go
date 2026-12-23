@@ -40,7 +40,7 @@ func TestAllocateFull(t *testing.T) {
 }
 
 // The loopback rule guards exactly launch's port range, and drift check 7
-// looks for exactly the rule the file loads (D97).
+// compares the live table with the file (D97, D110).
 func TestLoopbackRuleMatches(t *testing.T) {
 	nft, err1 := os.ReadFile("../../../files/usr/share/gantry/loopback.nft")
 	checks, err2 := os.ReadFile("../../../files/usr/libexec/gantry/checks.sh")
@@ -51,9 +51,10 @@ func TestLoopbackRuleMatches(t *testing.T) {
 	if !strings.Contains(string(nft), "\t\t"+rule+"\n") {
 		t.Errorf("loopback.nft doesn't have the rule for ports %d-%d:\n%s", First, Last, rule)
 	}
-	// nft prints users back by uid; checks.sh fills in Caddy's on the box.
-	printed := fmt.Sprintf(`oifname \"lo\" tcp dport %d-%d meta skuid != { 0, $(id -u caddy 2>/dev/null) } reject with tcp reset`, First, Last)
-	if !strings.Contains(string(checks), `rule="`+printed+`"`) {
-		t.Errorf("checks.sh (drift check 7) doesn't look for the rule loopback.nft loads:\n%s", rule)
+	// checks.sh compares the live table with this file, after swapping the
+	// user names for uids, which is how nft prints them. The names it swaps
+	// have to be the ones here, or the check fails on every box.
+	if !strings.Contains(string(checks), `s/{ root, caddy }/{ 0, $uid }/`) || !strings.Contains(string(checks), "/usr/share/gantry/loopback.nft | sed") {
+		t.Error("checks.sh (drift check 7) doesn't compare the live table with loopback.nft")
 	}
 }
