@@ -1,0 +1,33 @@
+#!/bin/bash
+# title: Image signing keys are strong enough
+# ref: https://words.filippo.io/nsa-advisory/
+# The keys the box trusts to sign its OS image, from the signature policy.
+# The NSA's advisory of 2026-12-01 implies a classical attack on 256-bit
+# elliptic curves (P-256, Ed25519), and whoever can work out this key can
+# sign an image. RSA 3072+ is the stopgap that works here: the box's
+# containers/image refuses cosign's P-384 signatures and has no ML-DSA yet
+# (D108). Every trusted key counts, so an old one left in the policy after
+# a rotation still warns.
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+policy=${GANTRY_POLICY:-/usr/share/containers/policy.json}
+image=$(cfg updates image)
+files=$(jq -r --arg r "${image%:*}" '.transports.docker[$r][]? | select(.type == "sigstoreSigned") | .keyPath // empty, .keyPaths[]?' "$policy" 2>/dev/null)
+if [ -z "$files" ]; then
+  bad "no signing key for ${image%:*} in $policy"
+  exit 0
+fi
+while read -r f; do
+  text=$(openssl pkey -pubin -in "$f" -noout -text 2>/dev/null)
+  bits=$(sed -nE 's/^.*Public-Key: \(([0-9]+) bit.*/\1/p' <<< "$text" | head -1)
+  case "$text" in
+    *ML-DSA*) ok "${f##*/} is a post-quantum ML-DSA key" ;;
+    *"NIST CURVE: P-384"*|*"NIST CURVE: P-521"*) ok "${f##*/} is an ECDSA key on a curve over 256 bits" ;;
+    *Modulus:*)
+      if [ "${bits:-0}" -ge 3072 ]; then ok "${f##*/} is an RSA-$bits key"
+      else warn "${f##*/} is an RSA-${bits:-?} key; use RSA 3072 or more"; fi ;;
+    *"NIST CURVE: P-256"*|*ED25519*) warn "${f##*/} is on a 256-bit elliptic curve; rotate to an RSA-3072 key (docs/decisions.md, D40 and D108)" ;;
+    *) bad "couldn't read the signing key $f" ;;
+  esac
+done <<< "$files"
+exit 0
