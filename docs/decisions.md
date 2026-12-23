@@ -578,7 +578,7 @@ So:
     workflow by a certificate field (`buildSignerURI`). It also has to
     be merged, released and in the box's bootc before gantry can use it.
 
-**Rotating the key** (if it leaks, or periodically). The box trusts only
+**Rotating the key** (if it leaks, or periodically; the new one should be RSA-3072, D108). The box trusts only
 the key in the image it's running, so the new key has to be trusted
 before anything is signed with it:
 1. Generate a new pair. Commit the new public key alongside the old one,
@@ -3022,3 +3022,73 @@ would let a request's path run as script there.
   journal text.
 - **Only the log viewer.** Experiments decide their own policy: gantry
   can't know what their pages load.
+
+### D108. A posture check for the image signing key, and which key types work
+
+Jason asked on 2026-12-23 whether the signing key (D40) has the weakness
+the posture checks flag in other keys. It does. `cosign generate-key-pair`
+makes ECDSA P-256 keys, and the NSA's advisory of 2026-12-01 steers
+everyone off 256-bit elliptic curves, P-256 and Ed25519 alike. Filippo
+Valsorda reads it as a classical attack, not a quantum one, with P-384 and
+RSA-3072 as stopgaps until ML-DSA. The public key is in this public repo.
+A forged signature isn't enough by itself: getting an image to the box
+also takes write access to the GHCR package.
+
+**Which types work was tested,** not assumed: cosign v3.1.7 signing with
+CI's flags (but no transparency-log upload), throwaway keys, a local
+registry, and the box's skopeo 1.25.1 with a policy shaped like ours.
+
+| Key | The box |
+| --- | --- |
+| ECDSA P-256 | accepts |
+| **RSA-3072, RSA-4096** | **accepts** |
+| ECDSA P-384 | **refuses**: "invalid signature" |
+| Ed25519 | refuses |
+| ML-DSA-65 | not possible: cosign can't import the key |
+
+- P-384 fails because containers/image always checks against a SHA-256
+  digest, and cosign signs with SHA-384 for a P-384 key. cosign's own
+  verify passes, so only the box's policy shows the problem.
+- A policy trusting both the P-256 and an RSA-3072 key (`keyPaths`)
+  accepted signatures from either, so D40's rotation steps work.
+- **ML-DSA:** cosign has an open issue (5269) and a prototype PR (5270)
+  aimed at v4. containers/image uses a sigstore library from before
+  ML-DSA support, and would also need the new bundle format.
+
+**The check,** `image-signing-key`, reads the trusted keys from the box's
+signature policy. A 256-bit curve or RSA under 3072 warns.
+
+**Every other key now has a check too,** so none is forgotten:
+
+| Key | Check |
+| --- | --- |
+| Image signing | `image-signing-key` (new) |
+| Let's Encrypt account | `acme-account-key` (new) |
+| SSH keys on the GitHub account that owns this repo | `github-ssh-keys` (new) |
+| Backup upload (Google service account) | `backup-upload-key` (new) |
+| Site certificates and their CAs | `tls-certificates` |
+| Backup encryption | `backup-encryption` |
+| SSH admin and host keys | `ssh-admin-keys`, `ssh-host-keys` |
+
+- **The account key** isn't covered by Caddy's `key_type`, and Caddy
+  keeps it for good, so a better default won't replace it.
+- **GitHub keys** can push to this repo, and the box runs what it builds.
+  GitHub publishes them, so the check needs no token. Deploy keys aren't
+  public, so they aren't covered.
+- **The upload key** is a secret, which checks can't see (D103), so
+  `launch backup` records its type, never the key. RSA-2048 passes: it isn't
+  a 256-bit curve, it's what Google makes, and the key can only add
+  objects to the bucket.
+
+**Jason's plan (2026-12-23):** wait for vendors to change their defaults,
+and change the SSH and backup keys together once Fedora allows ML-DSA SSH
+keys. The usual 90-day deadline stays on these warnings on purpose:
+late March 2027 is about when the large vendors plan to have moved, so
+whatever hasn't been fixed by then fails, opens an issue, and gets
+decided by hand.
+
+**The two SSH checks get the same deadline,** 2027-03-23. They used to
+wait on Fedora with none, because ML-DSA was the only fix they knew of.
+RSA-3072 is one too, so they now accept it: an RSA-3072 or P-384 admin
+key, or an sshd that offers only host keys that strong. If Fedora allows
+ML-DSA first, they ask for that instead, with the usual 90 days.

@@ -1,0 +1,26 @@
+#!/bin/bash
+# title: Image signing keys are strong enough
+# ref: https://words.filippo.io/nsa-advisory/
+# The keys the box trusts to sign its OS image, from the signature policy.
+# The NSA's advisory of 2026-12-01 implies a classical attack on 256-bit
+# elliptic curves (P-256, Ed25519), and whoever can work out this key can
+# sign an image. RSA 3072+ is the stopgap that works here: the box's
+# containers/image refuses cosign's P-384 signatures and has no ML-DSA yet
+# (D108). Every trusted key counts, so an old one left in the policy after
+# a rotation still warns.
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+policy=${GANTRY_POLICY:-/usr/share/containers/policy.json}
+image=$(cfg updates image)
+files=$(jq -r --arg r "${image%:*}" '.transports.docker[$r][]? | select(.type == "sigstoreSigned") | .keyPath // empty, .keyPaths[]?' "$policy" 2>/dev/null)
+if [ -z "$files" ]; then
+  bad "no signing key for ${image%:*} in $policy"
+  exit 0
+fi
+while read -r f; do
+  k=$(openssl pkey -pubin -in "$f" -noout -text_pub 2>/dev/null | key_name)
+  if [ -z "$k" ]; then bad "couldn't read the signing key $f"
+  elif key_strong "$k"; then ok "${f##*/} is $k"
+  else warn "${f##*/} is $k; rotate to RSA-3072 (docs/decisions.md, D40 and D108)"; fi
+done <<< "$files"
+exit 0

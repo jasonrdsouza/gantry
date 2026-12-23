@@ -37,6 +37,8 @@ const (
 	JournalDir = "/var/log/journal"
 	// SentFile lists the journal files already uploaded, one name a line.
 	SentFile = "/var/lib/gantry/backup/logs-sent"
+	// UploadKeyTypeFile holds the upload key's type, never the key.
+	UploadKeyTypeFile = "/var/lib/gantry/backup/upload-key-type"
 	// WorkDir holds each archive until it's uploaded. It's on disk, not
 	// tmpfs: the first logs archive can be hundreds of MB.
 	WorkDir = "/var/tmp"

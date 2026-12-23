@@ -1,0 +1,22 @@
+#!/bin/bash
+# title: GitHub SSH keys are strong enough
+# ref: https://words.filippo.io/nsa-advisory/
+# The SSH keys that can push as the account that owns the image's repo:
+# the box runs what that account merges. GitHub publishes them for every
+# account. Deploy keys aren't public, so they aren't covered.
+set -u
+. /usr/libexec/gantry/posture-lib.sh
+owner=$(cfg alerts repo); owner=${owner%%/*}
+resp=$(curl -fsS --max-time 20 "${GANTRY_GITHUB_API:-https://api.github.com}/users/$owner/keys" 2>/dev/null)
+if ! jq -e 'type == "array"' >/dev/null 2>&1 <<< "$resp"; then
+  warn "couldn't read $owner's SSH keys from GitHub"
+  exit 0
+fi
+keys=$(jq -r '.[] | "\(.id) \(.key)"' <<< "$resp")
+if [ -z "$keys" ]; then ok "$owner has no SSH keys on GitHub"; exit 0; fi
+while read -r id key; do
+  k=$(ssh_key_name "$key")
+  if key_strong "$k"; then ok "GitHub key $id of $owner is $k"
+  else warn "GitHub key $id of $owner is $k; replace it with RSA-3072, or ML-DSA once GitHub accepts it"; fi
+done <<< "$keys"
+exit 0
