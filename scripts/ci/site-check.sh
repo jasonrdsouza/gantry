@@ -41,5 +41,13 @@ for page in "$site"/index.html "$site"/*/index.html; do
     done || fail=1
 done
 
+# The log viewer's content security policy blocks anything inline (D107),
+# so an inline script, style or on...= attribute would silently not work.
+logs=files/usr/share/gantry/logs
+if grep -nE '<script>|<style|[ "]style=|[ "]on[a-z]+="' "$logs/index.html" "$logs/app.js"; then
+  echo "FAIL the log viewer has inline script or style (above), which its content security policy blocks"
+  fail=1
+fi
+
 [ "$fail" = 0 ] && echo "site-check: all good"
 exit "$fail"

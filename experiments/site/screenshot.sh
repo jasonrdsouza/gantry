@@ -74,7 +74,7 @@ at=$(python3 -c 'import json,sys,urllib.parse; rows=[json.loads(l) for l in open
 for mode in 1:light 0:dark; do
   "$chrome" --headless=new --disable-gpu --virtual-time-budget=8000 --window-size=390,900 \
     --blink-settings=preferredColorScheme="${mode%%:*}" --dump-dom "http://127.0.0.1:18766/?unit=gantry-backup.service&at=$at" 2>/dev/null |
-    python3 -c 'import re,sys; h=sys.stdin.read(); h=re.sub(r"<script>.*?</script>", "", h, flags=re.S); h=h.replace("<option value=\"gantry-backup.service\">", "<option value=\"gantry-backup.service\" selected>"); print(h.replace("url(\"/", "url(\"http://127.0.0.1:18766/").replace("href=\"/", "href=\"http://127.0.0.1:18766/"))' > "$work/logs-${mode##*:}.html"
+    python3 -c 'import re,sys; h=sys.stdin.read(); h=re.sub(r"<script.*?</script>", "", h, flags=re.S); h=h.replace("<option value=\"gantry-backup.service\">", "<option value=\"gantry-backup.service\" selected>"); print(h.replace("url(\"/", "url(\"http://127.0.0.1:18766/").replace("href=\"/", "href=\"http://127.0.0.1:18766/"))' > "$work/logs-${mode##*:}.html"
   printf '%s' "<!doctype html><style>html,body{margin:0}iframe{border:0;width:390px;height:830px;display:block;margin-left:55px}</style><iframe src=\"logs-${mode##*:}.html\"></iframe>" > "$work/logs-frame-${mode##*:}.html"
   "$chrome" --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=2 --window-size=500,830 \
     --blink-settings=preferredColorScheme="${mode%%:*}" --screenshot="$work/logs-${mode##*:}.png" "file://$work/logs-frame-${mode##*:}.html" 2>/dev/null
