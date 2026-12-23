@@ -160,7 +160,7 @@ jobs:
         if: steps.cmp.outputs.push == 'true'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
-          cosign-release: v3.1.6
+          cosign-release: v3.1.7
 
       # Order matters (D42): push the immutable sha tag, sign that digest,
       # verify it the way the box will, and only then move :<major> and

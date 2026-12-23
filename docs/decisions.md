@@ -184,7 +184,7 @@ cosign v3 defaults to the new Sigstore bundle format. The host verifies
 with containers/image (`policy.json` plus `use-sigstore-attachments` in
 `registries.d`), which only reads the legacy attached-signature format. So
 CI signs with `--new-bundle-format=false --use-signing-config=false`, with
-cosign pinned to v3.1.6. Those flags are deprecated upstream. If a future
+cosign pinned (v3.1.7 since 2026-12-23). Those flags are deprecated upstream. If a future
 cosign drops them, either the host's containers/image will have gained
 bundle support or we pin cosign. Milestone 4 shows the host refusing an
 unsigned image either way.
@@ -571,6 +571,12 @@ So:
   image signed keylessly before this change.
 - **Revisit** if containers/image gains URI identities: going keyless
   again would be a `policy.json` and `build.yml` change.
+  - Rechecked 2026-12-23, with cosign v3.1.7: still blocked. The limit is
+    in containers/image, not cosign, so no cosign release can lift it.
+    Upstream still matches only `subjectEmail`. The request is
+    container-libs issue 34, and an open PR, 625, would match the
+    workflow by a certificate field (`buildSignerURI`). It also has to
+    be merged, released and in the box's bootc before gantry can use it.
 
 **Rotating the key** (if it leaks, or periodically). The box trusts only
 the key in the image it's running, so the new key has to be trusted
