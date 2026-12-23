@@ -3111,3 +3111,29 @@ ML-DSA one for when it exists and Fedora's crypto policy allows it.
   could still pose as the box to it. OpenSSH does that by itself after
   connecting (`UpdateHostKeys`, on by default in most setups).
 - The admin key is separate, and still waits for ML-DSA (D108).
+
+### D110. The audit's follow-up: what changed and what didn't
+
+The auditor's second pass, after its first findings landed, sent seven
+small items. None was a hole anyone outside could use. Four changed:
+
+- **Drift check 7 compares the whole loopback table** with
+  `loopback.nft`. It used to look for the one rule, and still passed with
+  an extra rule ahead of it, an extra chain, a policy of drop, or the rule
+  on the wrong hook.
+- **`gantry-loopback` starts after `systemd-sysusers`,** since its rule
+  names the `caddy` user. The image already ships that user, so this
+  couldn't fail; now it doesn't depend on that.
+- **The error page escapes the host name.** Caddy already refuses a Host
+  header with HTML in it (400).
+- **Alert keys must be plain file names.** The audit also wanted
+  backslashes refused. They're allowed: systemd uses them in unit names,
+  and refusing one would lose that unit's alert.
+
+Three didn't:
+
+- **Escaping the dates in the status page's charts:** gantry writes them
+  itself, in one fixed format.
+- **Dropping `docker-daemon` from the signature policy:** there's no
+  Docker on the box, and anyone who could add it could edit the policy.
+- **The posture count on the site:** it's a dated sample.

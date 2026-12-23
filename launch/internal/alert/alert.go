@@ -70,9 +70,22 @@ func (a *Alerter) init() error {
 // UnitTitle is the stable issue title for a failed unit.
 func (a *Alerter) UnitTitle(unit string) string { return fmt.Sprintf("[%s] %s failed", a.Host, unit) }
 
+// checkKey refuses a key that isn't a plain file name, since keys name the
+// files under State. A backslash is fine: systemd puts them in unit names
+// (dev-disk-by\x2dlabel), and refusing one would lose that unit's alert.
+func checkKey(key string) error {
+	if key == "" || key == "." || key == ".." || strings.Contains(key, "/") {
+		return fmt.Errorf("bad alert key %q: it has to be a plain file name", key)
+	}
+	return nil
+}
+
 // Open opens or updates the issue for key. Undelivered operations are
 // queued, not returned as errors: an alert is never lost to a network blip.
 func (a *Alerter) Open(key, title, body string) error {
+	if err := checkKey(key); err != nil {
+		return err
+	}
 	unlock, err := a.lock()
 	if err != nil {
 		return err
@@ -103,6 +116,9 @@ func (a *Alerter) lock() (func(), error) {
 // Resolve closes the issue for key, if one is open. With no open marker it
 // does nothing at all, so units that succeed often cost no API calls.
 func (a *Alerter) Resolve(key, title, comment string) error {
+	if err := checkKey(key); err != nil {
+		return err
+	}
 	if err := a.init(); err != nil {
 		return err
 	}

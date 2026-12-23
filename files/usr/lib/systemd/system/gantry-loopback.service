@@ -6,7 +6,8 @@ Description=Keep experiments from reaching each other on loopback
 DefaultDependencies=no
 Wants=network-pre.target
 Before=network-pre.target caddy.service launch-sync.service
-After=local-fs.target
+# The rule names the caddy user, so users have to exist first (D110).
+After=local-fs.target systemd-sysusers.service
 OnFailure=gantry-alert@%n.service
 OnSuccess=gantry-recover@%n.service
 
