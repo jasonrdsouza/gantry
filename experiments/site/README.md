@@ -39,6 +39,7 @@ that changes one of these updates the page in the same PR (CLAUDE.md,
 | Experiments are checked every 10 minutes | Overview, launch | `host.toml` `[launch] sync_interval` |
 | The eight building blocks (bootc, the repo, Actions, Issues, launch, Caddy, rollbacks, backups) | Overview | the README's "How it works" |
 | The `launch.toml` fields and what's rejected | launch | `launch/internal/manifest/manifest.go`, D44, D60 |
+| Addresses: `name.yourdomain` from one wildcard DNS record, a certificate each, and other `domains` set in `host.toml` | launch | spec → Networking (DNS, Other domains), D60, D111 |
 | The lifecycle: build to the side, swap, health check (30 s), roll back | launch | `launch/internal/syncer/`, D50 |
 | The sandbox: own user, read-only releases, one writable directory, limits, loopback only | launch | `files/usr/lib/systemd/system/launch@.service`, D50, D97; releases that link outside themselves are refused, `launch/internal/syncer/release.go`, D100; no writable-and-executable memory, D105 |
 | Where state lives, what's backed up, logs kept a year | launch, Built in | spec → Experiments, D62, D63, D71 |

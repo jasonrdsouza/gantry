@@ -3137,3 +3137,31 @@ Three didn't:
 - **Dropping `docker-daemon` from the signature policy:** there's no
   Docker on the box, and anyone who could add it could edit the policy.
 - **The posture count on the site:** it's a dated sample.
+
+### D111. An experiment can have other domains
+
+Every experiment is served at `<name>.<domain>` and nowhere else, so a
+service that already has an address couldn't move here without breaking
+its links. Jason wants to move cubby from another machine and keep
+`cubby.dsouza.io`, which public links and scripts use.
+
+**Now** an `[[experiment]]` entry can list `domains`. Caddy serves the
+experiment at all its names, with the same exposure and a certificate
+each. It's in host.toml rather than the experiment's repo, like `public`:
+which names this box answers to is the box's decision (D60).
+
+- **Not a redirect at Cloudflare,** which needs no change here but breaks
+  scripts: `curl` follows none by default, and drops the password when
+  told to. It would also live outside git.
+- **Refused:** anything but a plain lowercase name, a name listed twice,
+  and names under `<domain>`, which could take another experiment's.
+- **DNS stays by hand.** gantry holds no DNS credentials, and a name
+  changes about once. Point it at the box when the entry merges: until
+  then Caddy can't get its certificate, and the posture check on
+  certificates fails.
+- **Cloudflare's proxy can stay on.** Caddy gets certificates through it
+  over HTTP, and Cloudflare's SSL mode should be Full (strict). The box
+  then logs Cloudflare's addresses as the visitors'.
+- **The image goes first.** A box whose `launch` predates this refuses
+  the key and fails every sync, so an entry can use `domains` only once
+  the box runs an image that has it.

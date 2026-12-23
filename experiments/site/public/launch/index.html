@@ -69,7 +69,7 @@ secrets = ["api-key"]</pre>
       <li><i>2</i><b>The box notices changes</b><span>Each sync fetches the repo and compares the folder's git tree with what's deployed. Commits elsewhere in the repo don't trigger anything.</span></li>
       <li><i>3</i><b>It builds to the side</b><span>The new version is built in its own directory, in a sandbox, while the current version keeps serving.</span></li>
       <li><i>4</i><b>It swaps and checks</b><span>Only after a good build does the new release start. If it doesn't pass its health check, the previous release goes back.</span></li>
-      <li><i>5</i><b>It serves it</b><span>Caddy routes <code>name.yourdomain</code> to it over HTTPS, behind a password unless the box's config makes it public.</span></li>
+      <li><i>5</i><b>It serves it</b><span>Caddy gives it <code>name.yourdomain</code> and an HTTPS certificate, with no DNS to set up. It's behind a password unless the box's config makes it public.</span></li>
     </ol>
     <p class="note"><b>When something goes wrong,</b> whatever was running keeps running, and launch opens a GitHub issue that names the experiment and the problem. The issue closes itself once a later sync succeeds.</p>
   </div>
@@ -88,7 +88,7 @@ secrets = ["api-key"]</pre>
         <tr><th><code>health</code></th><td>A path that must answer with success within 30 seconds of starting. It defaults to <code>/healthz</code>.</td></tr>
         <tr><th><code>env</code></th><td>Environment variables that aren't secret. Names that look like secrets are rejected.</td></tr>
         <tr><th><code>secrets</code></th><td>Names of secret files placed on the box. Each is passed to the experiment as a file, never as an environment variable.</td></tr>
-        <tr><th><code>name</code>, <code>public</code></th><td>Not set here. These live in the box's <code>host.toml</code>, so a commit to an experiment can't rename itself or make itself public.</td></tr>
+        <tr><th><code>name</code>, <code>domains</code>, <code>public</code></th><td>Not set here. These live in the box's <code>host.toml</code>, so a commit to an experiment can't change its own address or make itself public. One wildcard DNS record gives every experiment <code>name.yourdomain</code>; <code>domains</code> adds other addresses, such as one it had before.</td></tr>
       </table>
     </div>
   </div>

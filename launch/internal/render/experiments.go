@@ -73,7 +73,9 @@ func caddySite(h *hostcfg.Host, d Deployed) File {
 	if d.Entry.Public {
 		exposure = "public (host.toml)"
 	}
-	fmt.Fprintf(&b, "# %s\n%s.%s {\n\timport gantry_common\n", exposure, d.Entry.Name, h.Caddy.Domain)
+	// Every name gets its own certificate, and the same login if private.
+	names := append([]string{d.Entry.Name + "." + h.Caddy.Domain}, d.Entry.Domains...)
+	fmt.Fprintf(&b, "# %s\n%s {\n\timport gantry_common\n", exposure, strings.Join(names, ", "))
 	if !d.Entry.Public {
 		b.WriteString("\timport gantry_private\n")
 	}

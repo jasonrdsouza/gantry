@@ -167,7 +167,7 @@ LOG_LEVEL = "debug"
 	}
 	var files []File
 	files = append(files, Experiment(h, Deployed{
-		Entry:    hostcfg.Experiment{Name: "hello", Repo: "github.com/example/moonshots", Path: "hello", Branch: "main", MemoryMax: "1G"},
+		Entry:    hostcfg.Experiment{Name: "hello", Repo: "github.com/example/moonshots", Path: "hello", Branch: "main", MemoryMax: "1G", Domains: []string{"hello.example.org"}},
 		Manifest: svc, Port: 10000,
 	})...)
 	files = append(files, Experiment(h, Deployed{

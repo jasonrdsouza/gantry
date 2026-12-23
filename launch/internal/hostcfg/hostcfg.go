@@ -117,6 +117,10 @@ type Experiment struct {
 	Public    bool   `toml:"public"`
 	MemoryMax string `toml:"memory_max,omitempty"`
 	CPUQuota  string `toml:"cpu_quota,omitempty"`
+	// Domains are more names Caddy serves this experiment at, besides
+	// <name>.<domain>, e.g. an address it had before it moved here
+	// (D111). Each one's DNS has to point at the box.
+	Domains []string `toml:"domains,omitempty"`
 	// ReadPaths are paths on the box mounted read-only into the
 	// experiment's sandbox, which otherwise hides the box's own state
 	// (the status page reads /run/gantry; D97). Validated against
@@ -386,6 +390,7 @@ func (h *Host) validate() []string {
 	// [[experiment]]
 	seenExp := map[string]int{}
 	seenName := map[string]int{}
+	seenDomain := map[string]string{}
 	for i, e := range h.Experiments {
 		f := fmt.Sprintf("experiment[%d]", i)
 		switch {
@@ -413,6 +418,19 @@ func (h *Host) validate() []string {
 			add(f+".branch", "%q is not a valid branch name", e.Branch)
 		}
 		errs = append(errs, limits(f, e.MemoryMax, e.CPUQuota, true)...)
+		for j, d := range e.Domains {
+			fd := fmt.Sprintf("%s.domains[%d]", f, j)
+			switch {
+			case len(d) > 253 || !reDomain.MatchString(d):
+				add(fd, "%q is not a valid domain (lowercase, no scheme, port, path or wildcard)", d)
+			case strings.HasSuffix(d, "."+h.Caddy.Domain):
+				add(fd, "%q is under caddy.domain, whose names come from the experiments' own (name = ...)", d)
+			case seenDomain[d] != "":
+				add(fd, "%q is already used by %s", d, seenDomain[d])
+			default:
+				seenDomain[d] = fd
+			}
+		}
 		errs = append(errs, readPaths(f+".read_paths", e.ReadPaths, e.Public)...)
 		// The same folder may run twice from different branches, under
 		// different names (D60), but never twice from the same branch.
