@@ -1,9 +1,42 @@
 package syncer
 
 import (
+	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jasonrdsouza/gantry/launch/internal/sandbox"
 )
+
+// Builds run third-party code, so they get every restriction the
+// experiment's own unit has (D105).
+func TestBuildSandboxMatchesRuntime(t *testing.T) {
+	unit, err := os.ReadFile("../../../files/usr/lib/systemd/system/launch@.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Settings a build has its own version of, or doesn't need.
+	differs := map[string]string{
+		"StateDirectory":      "a build can't touch the experiment's data; it has a CacheDirectory",
+		"Environment":         "HOME is the build's own",
+		"WorkingDirectory":    "the build's own directory",
+		"UMask":               "releases must be readable by Caddy",
+		"BindReadOnlyPaths":   "the staged source, not the releases",
+		"AmbientCapabilities": "none is systemd's default",
+	}
+	build := buildArgs(BuildSpec{Name: "hello", Staging: "/staging", Cmd: "true", MemoryMax: "2G", CPUQuota: "200%"})
+	for _, p := range sandbox.Properties("hello", unit) {
+		k, _, _ := strings.Cut(p, "=")
+		if _, ok := differs[k]; !ok && !slices.Contains(build, p) {
+			t.Errorf("launch@.service has %s, builds don't", p)
+		}
+	}
+	if !slices.Contains(build, "SocketBindDeny=any") {
+		t.Error("builds may listen on ports")
+	}
+}
 
 func TestParseUnit(t *testing.T) {
 	u := parseUnit("ActiveState=active\nMemoryCurrent=1937408\nMemoryMax=infinity\nNRestarts=3\nActiveEnterTimestamp=@1765217104\n")

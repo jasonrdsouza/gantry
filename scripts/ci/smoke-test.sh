@@ -115,7 +115,7 @@ fc=/etc/selinux/targeted/contexts/files/file_contexts
 check "Caddy may read rendered routes" grep -qE '^/var/cache/launch/caddy\(/\.\*\)\?\s.*:httpd_config_t:' $fc
 check "Caddy and systemd may read releases" grep -qE '^/var/cache/launch/releases\(/\.\*\)\?\s.*:usr_t:' $fc
 check "launch@ alerts on failure"   grep -qx 'OnFailure=gantry-alert@%n.service' /usr/lib/systemd/system/launch@.service
-check "launch@ is sandboxed"        bash -c 'for k in DynamicUser=yes ProtectSystem=strict ProtectHome=yes PrivateTmp=yes NoNewPrivileges=yes CapabilityBoundingSet= "StateDirectory=launch/%i"; do grep -qx "$k" /usr/lib/systemd/system/launch@.service || exit 1; done'
+check "launch@ is sandboxed"        bash -c 'for k in DynamicUser=yes ProtectSystem=strict ProtectHome=yes PrivateTmp=yes NoNewPrivileges=yes MemoryDenyWriteExecute=yes CapabilityBoundingSet= "StateDirectory=launch/%i"; do grep -qx "$k" /usr/lib/systemd/system/launch@.service || exit 1; done'
 check "launch-sync.timer enabled (preset)" systemctl is-enabled --quiet launch-sync.timer
 check "launch-sync alerts and recovers" bash -c 'systemctl cat launch-sync.service | grep -qx "OnFailure=gantry-alert@%n.service" && systemctl cat launch-sync.service | grep -qx "OnSuccess=gantry-recover@%n.service"'
 check "sync interval from host.toml" bash -c 'grep -qx "OnUnitInactiveSec=$(sed -n "s/^[[:space:]]*sync_interval = \"\(.*\)\".*/\1/p" /usr/share/gantry/host.toml)" /usr/lib/systemd/system/launch-sync.timer.d/gantry-interval.conf'

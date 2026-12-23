@@ -2941,3 +2941,56 @@ fetches nothing and runs no install scripts.
 
 **What it allows:** Node was the reason experiments couldn't be denied
 writable-and-executable memory. That follows in its own PR.
+
+### D105. Builds get the runtime sandbox, and neither gets writable-and-executable memory
+
+From the security audit (2026-12-22) and its addendum.
+
+**Builds.** D50 said a build has the same sandbox as the experiment, but
+the unit had since gained a system-call filter and more that builds
+lacked. Builds run the least trusted code on the box, so they now get
+all of it: `SystemCallFilter=@system-service`,
+`SystemCallArchitectures=native`, `RestrictAddressFamilies=`,
+`RestrictRealtime=` and `RemoveIPC=`.
+- `SystemCallErrorNumber=EPERM` comes with the filter, as in the unit.
+  Without it a blocked call kills the build instead of failing the call.
+- `SocketBindDeny=any`: a build can't listen on a port. This would have
+  broken some npm build tools, but those are gone (D104). A build that
+  runs tests against a local server fails; run those in the experiment's
+  own CI.
+- **A test compares the two.** It fails if `launch@.service` has a
+  restriction builds lack, unless the test lists why.
+
+**Both** get `MemoryDenyWriteExecute=yes`, so memory can't be writable
+and executable at once, which is how injected code usually runs. Node's
+JIT was the reason it was off (D104).
+- **The cost:** a program that compiles code as it runs won't work, such
+  as a Go program using a WebAssembly runtime with a JIT. If one is ever
+  needed, that's the time to decide whether to make it an option in
+  `host.toml`.
+
+### D106. Guardrails: what experiments may read, a live loopback test, a refused repo token
+
+The last fixes from the security audit (2026-12-22). None closes a hole
+that's open today; each catches a mistake earlier.
+
+- **More paths `read_paths` may never reach** (D97): `/var/lib/caddy`
+  (certificates' private keys), `/etc/ssh`, `/var/log/journal`, and
+  gantry's alert and backup records. File permissions already guard
+  most of these; the list stops a bad line in `host.toml` at CI.
+- **A public experiment can't read `/var/lib/gantry/posture` or
+  `/run/gantry`.** The posture report lists what's weak on the box and
+  every package version. The audit named only the report, but
+  `status.json` in `/run/gantry` carries the same findings. The status
+  page reads both and is private; making it public now fails
+  `launch validate`.
+- **verify-host tries the loopback rule for real.** The drift check
+  compares the rule's text. verify-host now also connects to an
+  experiment's port, as root (must work) and as a throwaway user (must be
+  refused).
+- **A refused repo token opens an issue.** D95 reads the token's expiry
+  from a header, but a revoked token gets HTTP 401 and no header, so
+  nothing was said about it. The heartbeat now opens "launch repo token
+  refused" on a 401 and closes it on a 200. Any other answer, such as
+  GitHub being down, changes nothing. It's a separate issue from the
+  expiry one because alerts are matched by title.

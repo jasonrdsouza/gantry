@@ -149,6 +149,16 @@ if [ -n "$last" ]; then
   check "launch ls works without sudo" bash -c 'launch ls >/dev/null'
 fi
 check "experiments listen only on loopback" bash -c '! ss -Htln | awk "{print \$4}" | grep -E ":10[0-9]{3}$" | grep -vE "^(127\.0\.0\.1|\[::1\]):"'
+# The loopback rule, tried for real (D106): curl's exit 7 is "connection
+# refused", so a probe that failed to start can't pass. Root connects to
+# the same port first, so a dead port can't pass either.
+port=$(ss -Htln | awk '{print $4}' | sed -nE 's/^127\.0\.0\.1:(10[0-9]{3})$/\1/p' | head -1)
+if [ -n "$port" ]; then
+  check "root reaches an experiment's port ($port)" curl -s -o /dev/null --max-time 5 "http://127.0.0.1:$port/"
+  check "an experiment's user can't (D97)" bash -c 'systemd-run --wait -q -p DynamicUser=yes -p CollectMode=inactive-or-failed curl -s -o /dev/null --max-time 5 "http://127.0.0.1:$0/"; [ $? = 7 ]' "$port"
+else
+  echo "skip loopback probe: no experiment is listening"
+fi
 
 echo "== units"
 failed=$(systemctl --failed --no-legend --plain | awk '{print $1}' | tr '\n' ' ')

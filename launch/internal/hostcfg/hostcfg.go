@@ -413,7 +413,7 @@ func (h *Host) validate() []string {
 			add(f+".branch", "%q is not a valid branch name", e.Branch)
 		}
 		errs = append(errs, limits(f, e.MemoryMax, e.CPUQuota, true)...)
-		errs = append(errs, readPaths(f+".read_paths", e.ReadPaths)...)
+		errs = append(errs, readPaths(f+".read_paths", e.ReadPaths, e.Public)...)
 		// The same folder may run twice from different branches, under
 		// different names (D60), but never twice from the same branch.
 		key := e.Repo + "//" + e.Path + "@" + e.Branch
@@ -462,14 +462,23 @@ var ProtectedPaths = []string{
 	"/var/lib/launch", "/var/lib/private", // every experiment's data (DynamicUser)
 	"/root", "/home", "/var/home", "/var/roothome", // homes
 	"/dev", "/proc", "/sys", // the sandbox's own views of the kernel
+	"/var/lib/caddy",                                   // certificates' private keys
+	"/etc/ssh",                                         // the host's keys
+	"/var/log/journal",                                 // every unit's logs
+	"/var/lib/gantry/alerts", "/var/lib/gantry/backup", // gantry's own records
 }
+
+// PrivateOnlyPaths say what's weak or out of date on the box, so a public
+// experiment may not read them (D106). status.json, in /run/gantry,
+// carries the posture findings too.
+var PrivateOnlyPaths = []string{"/var/lib/gantry/posture", "/run/gantry"}
 
 // rePathChars keeps a read path a single, literal unit-file word: no
 // whitespace or quotes (word splitting), % (systemd specifiers), :
 // (mount options) or backslashes (escapes).
 var rePathChars = regexp.MustCompile(`^[A-Za-z0-9._@+/-]+$`)
 
-func readPaths(field string, paths []string) []string {
+func readPaths(field string, paths []string, public bool) []string {
 	var errs []string
 	seen := map[string]bool{}
 	for i, p := range paths {
@@ -485,6 +494,12 @@ func readPaths(field string, paths []string) []string {
 			for _, q := range ProtectedPaths {
 				if within(p, q) || within(q, p) {
 					errs = append(errs, fmt.Sprintf("%s: %q would expose %s, which experiments never read", f, p, q))
+					break
+				}
+			}
+			for _, q := range PrivateOnlyPaths {
+				if public && (within(p, q) || within(q, p)) {
+					errs = append(errs, fmt.Sprintf("%s: %q would show %s to a public experiment; only a private one may read it", f, p, q))
 					break
 				}
 			}

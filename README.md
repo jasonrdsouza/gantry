@@ -179,6 +179,7 @@ run `ssh dsouza-lab sudo bash -s < scripts/verify-host.sh`.
 | `<workflow> failed` (`workflow-failed`) | A scheduled workflow failed (bumps, Fedora check, cleanup) | Read the run; the next good run closes it |
 | `Fedora N available` (`fedora-upgrade`) | A new Fedora is out; a bump PR is open | Work through the issue's checklist, then merge |
 | `BOT_TOKEN expires <date>` (`reminder`) | The bump workflows' token expires within 30 days | Regenerate it and update the Actions secret (steps in the issue) |
+| `[dsouza-lab] launch repo token refused` | GitHub rejects the token launch-sync reads private repos with: revoked or expired | Replace `launch-repo-token` (Secrets, below); the next heartbeat closes it |
 | `cosign … is out`, `bootc-image-builder … is out` (`reminder`) | A pin kept on purpose has a newer upstream version | Check the issue's caveat, then move the pin in a PR, or close the issue to skip that version |
 
 ## Secrets
@@ -196,7 +197,7 @@ ssh -t dsouza-lab 'sudo sh -c "umask 077; cat > /etc/gantry/secrets/<file>"'
 | `caddy.env` | `PRIVATE_AUTH_HASH='<bcrypt>'` from `caddy hash-password`: the private experiments' basic-auth password | Caddy |
 | `alert-token` | Fine-grained GitHub token, this repo only: Issues, Variables, Actions read/write. Expires 2027-03-03; the heartbeat opens an issue 30 days before. | gantry-alert@, gantry-recover@, heartbeat, alert-flush |
 | `gcs-backup.json` | Key for the `gantry-backup` service account: create objects in the backup bucket, nothing else. No expiry; to rotate or revoke, see `install/secrets.example` | gantry-backup.service |
-| `launch-repo-token` | Fine-grained token, Contents read-only on private experiment repos | launch-sync's git; gantry-heartbeat, for its expiry date |
+| `launch-repo-token` | Fine-grained token, Contents read-only on private experiment repos | launch-sync's git; gantry-heartbeat, to check it still works and when it expires |
 | `<experiment>/<secret>` | Whatever an experiment's `secrets` lists | that experiment |
 
 Outside the box: `BOT_TOKEN` (an Actions secret: Contents and Pull
